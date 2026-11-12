@@ -1,0 +1,220 @@
+'use client';
+import React,{useCallback,useEffect,useMemo,useState} from 'react';
+import {ChevronLeft,ChevronRight,Printer,Upload,GitMerge,Save,Download,Image as ImageIcon} from 'lucide-react';
+import {api} from '@/lib/api';
+import {useMeta,Resource,Row,Sub} from '@/lib/meta';
+import {fmtValue,money,pretty,tone,titleCase,downloadCsv,fmtDate} from '@/lib/format';
+import {parseCsv} from '@/lib/csv';
+import {useToast} from '../ui';
+
+export const Status=({s}:{s:string})=><span className={`status ${tone(s)}`}>{pretty(s)}</span>;
+const titleOf=(res:Resource,r:Row)=>String(r.payload[res.titleField]??r.id.slice(0,8));
+
+// ───────────────── Kanban
+export function KanbanView({res,rows,onOpen,onMove,renderMenu}:{res:Resource;rows:Row[];onOpen:(r:Row)=>void;onMove:(r:Row,to:string)=>void;renderMenu:(r:Row)=>React.ReactNode}){
+ const [over,setOver]=useState('');
+ return <div className='flex gap-3 overflow-x-auto pb-3'>{res.statuses.filter(s=>s!=='archived').map(st=>{const list=rows.filter(r=>r.status===st);
+  return <div key={st} onDragOver={e=>{e.preventDefault();setOver(st)}} onDragLeave={()=>setOver('')} onDrop={e=>{e.preventDefault();setOver('');const id=e.dataTransfer.getData('text/plain');const r=rows.find(x=>x.id===id);if(r&&r.status!==st)onMove(r,st)}}
+   className={`min-w-[250px] w-[250px] rounded-2xl p-3 border ${over===st?'border-gold bg-cream/60':'border-slate-100 bg-slate-50/70'}`}>
+   <div className='flex justify-between items-center mb-3'><span className='text-xs font-semibold uppercase tracking-wide text-ink'>{pretty(st)}</span><span className='text-[11px] bg-white rounded-full px-2 py-0.5 border border-slate-100'>{list.length}</span></div>
+   <div className='space-y-2 min-h-[60px]'>{list.map(r=><div key={r.id} draggable onDragStart={e=>e.dataTransfer.setData('text/plain',r.id)} className='bg-white rounded-xl border border-slate-100 p-3 shadow-sm cursor-grab active:cursor-grabbing'>
+    <button className='text-left w-full' onClick={()=>onOpen(r)}><p className='text-sm font-semibold truncate'>{titleOf(res,r)}</p><p className='text-[11px] text-muted truncate'>{[r.payload.phone,r.payload.source].filter(Boolean).join(' · ')}</p>
+    <div className='flex gap-1.5 mt-2 flex-wrap'>{r.payload.priority&&<span className={`status ${r.payload.priority==='high'?'bad':r.payload.priority==='medium'?'warn':'neutral'}`}>{r.payload.priority}</span>}{r.payload.owner&&<span className='status neutral'>{r.payload.owner}</span>}</div></button>
+    <div className='flex justify-end mt-1'>{renderMenu(r)}</div></div>)}</div></div>;})}</div>;
+}
+
+// ───────────────── Calendar (day / week / month)
+const iso=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const addDays=(d:Date,n:number)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x;};
+export function CalendarView({res,rows,dateField,onRange,onOpen,onSlot,filters}:{res:Resource;rows:Row[];dateField:string;onRange:(from:string,to:string)=>void;onOpen:(r:Row)=>void;onSlot:(dt:string)=>void;filters?:React.ReactNode}){
+ const [mode,setMode]=useState<'day'|'week'|'month'>('month');const [cursor,setCursor]=useState(()=>new Date());
+ const range=useMemo(()=>{
+  if(mode==='day')return [iso(cursor),iso(cursor)];
+  if(mode==='week'){const s=addDays(cursor,-cursor.getDay());return [iso(s),iso(addDays(s,6))];}
+  const first=new Date(cursor.getFullYear(),cursor.getMonth(),1);const s=addDays(first,-first.getDay());return [iso(s),iso(addDays(s,41))];
+ },[mode,cursor]);
+ useEffect(()=>{onRange(range[0],range[1])},[range,onRange]);
+ const days=useMemo(()=>{const out:Date[]=[];let d=new Date(range[0]+'T00:00');const end=new Date(range[1]+'T00:00');while(d<=end){out.push(d);d=addDays(d,1);}return out;},[range]);
+ const by=(day:string)=>rows.filter(r=>String(r.payload[dateField]||'').slice(0,10)===day).sort((a,b)=>String(a.payload[dateField]).localeCompare(String(b.payload[dateField])));
+ const step=(n:number)=>setCursor(c=>mode==='month'?new Date(c.getFullYear(),c.getMonth()+n,1):addDays(c,n*(mode==='week'?7:1)));
+ const label=mode==='month'?cursor.toLocaleDateString('en-GB',{month:'long',year:'numeric'}):mode==='week'?`${fmtDate(range[0])} – ${fmtDate(range[1])}`:fmtDate(iso(cursor));
+ const time=(r:Row)=>String(r.payload[dateField]||'').slice(11,16);
+ const chip=(r:Row)=><button key={r.id} onClick={e=>{e.stopPropagation();onOpen(r)}} title={`${titleOf(res,r)} — ${pretty(r.status)}`} className={`w-full text-left truncate text-[11px] rounded-md px-1.5 py-0.5 mb-0.5 border ${tone(r.status)==='good'?'bg-green-50 border-green-100 text-green-800':tone(r.status)==='bad'?'bg-red-50 border-red-100 text-red-700':tone(r.status)==='warn'?'bg-amber-50 border-amber-100 text-amber-800':'bg-slate-50 border-slate-100'}`}>{time(r)&&<b>{time(r)} </b>}{titleOf(res,r)}</button>;
+ return <div className='panel'>
+  <div className='flex flex-wrap items-center gap-2 justify-between mb-4 no-print'>
+   <div className='flex items-center gap-2'><button className='btn-outline' onClick={()=>setCursor(new Date())}>Today</button><button className='icon-btn' aria-label='Previous' onClick={()=>step(-1)}><ChevronLeft size={16}/></button><button className='icon-btn' aria-label='Next' onClick={()=>step(1)}><ChevronRight size={16}/></button><b className='text-sm ml-1'>{label}</b></div>
+   <div className='flex flex-wrap items-center gap-2'>{filters}<div className='inline-flex rounded-xl border border-slate-200 overflow-hidden'>{(['day','week','month'] as const).map(m=><button key={m} onClick={()=>setMode(m)} className={`px-3 py-1.5 text-xs capitalize ${mode===m?'bg-teal text-white':'bg-white text-muted'}`}>{m}</button>)}</div><button className='btn-outline' onClick={()=>window.print()}><Printer size={14}/> Print</button></div>
+  </div>
+  {mode==='month'?<div className='grid grid-cols-7 text-[10px] uppercase tracking-wider text-muted mb-1'>{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=><div key={d} className='px-2 py-1'>{d}</div>)}</div>:null}
+  <div className={mode==='month'?'grid grid-cols-7 gap-px bg-slate-100 border border-slate-100 rounded-xl overflow-hidden':mode==='week'?'grid grid-cols-1 md:grid-cols-7 gap-2':'grid gap-2'}>
+   {days.map(d=>{const key=iso(d);const list=by(key);const out=mode==='month'&&d.getMonth()!==cursor.getMonth();
+    return <div key={key} onClick={()=>onSlot(`${key}T10:00`)} className={`${mode==='month'?'bg-white min-h-[96px] p-1.5':'rounded-xl border border-slate-100 p-3 min-h-[120px]'} ${out?'opacity-45':''} cursor-pointer hover:bg-cream/30`}>
+     <div className={`text-[11px] mb-1 ${key===iso(new Date())?'font-bold text-gold':'text-muted'}`}>{mode==='month'?d.getDate():d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</div>
+     {list.slice(0,mode==='month'?3:50).map(chip)}{mode==='month'&&list.length>3&&<div className='text-[10px] text-muted'>+{list.length-3} more</div>}
+     {mode!=='month'&&list.length===0&&<p className='text-[11px] text-muted'>No items. Click to add.</p>}</div>;})}
+  </div></div>;
+}
+
+// ───────────────── Treatment package session tracker (ring + session dots + working one-tap buttons)
+export type CardAction='resume'|'renew'|'extend'|'invoice';
+export function SessionCard({row,big,isAdmin,canComplete,canUndo,onComplete,onUndo,onAction,onOpen}:{row:Row;big?:boolean;isAdmin:boolean;canComplete:boolean;canUndo:boolean;onComplete:(override:boolean)=>void|Promise<void>;onUndo:()=>void|Promise<void>;onAction:(a:CardAction)=>void|Promise<void>;onOpen?:()=>void}){
+ const p=row.payload;const total=Number(p.purchased||0)+Number(p.adjustments||0);const used=Number(p.redeemed||0);
+ const left=Math.max(0,total-used-Number(p.expired||0)-Number(p.refunded||0));
+ const expired=row.status==='expired';const waiting=!!p.awaitingPayment;const finished=total>0&&left===0&&!expired;
+ const days=p.expiryDate?Math.ceil((Date.parse(p.expiryDate)-Date.now())/864e5):null;
+ const [busy,setBusy]=useState(false);
+ const run=async(fn:()=>void|Promise<void>)=>{if(busy)return;setBusy(true);try{await fn()}finally{setBusy(false)}};
+ const R=big?44:30,S=big?104:72,C=2*Math.PI*R,pct=total?Math.min(1,used/total):0;
+ const color=finished?'#258653':expired?'#B94141':'#B89A63';
+ const dots=Math.min(total,14);
+ const blocked=!['active','expired','completed'].includes(row.status)&&!waiting;
+ const chip=blocked?<span className='status warn'>{pretty(row.status)}</span>:expired?<span className='status bad'>Expired</span>:waiting?<span className='status warn'>Awaiting payment</span>:finished?<span className='status good'>All sessions used</span>:days!==null&&days<=14&&left>0?<span className='status warn'>Expires in {Math.max(0,days)} day{days===1?'':'s'}</span>:<span className='status good'>Active</span>;
+ const base='w-full rounded-xl font-semibold border transition ';
+ const btn=busy?<button disabled className={base+'py-3 text-sm bg-slate-50 text-slate-400 border-slate-200'}>Saving…</button>
+  :waiting?<button onClick={()=>onAction('invoice')} className={base+'py-3 text-sm bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'}>Collect payment →</button>
+  :row.status==='suspended'?<button onClick={()=>run(()=>onAction('resume'))} className={base+'py-3 text-sm bg-amber-500 text-white border-amber-500 hover:bg-amber-600'}>Resume Package</button>
+  :blocked?<button disabled className={base+'py-3 text-sm bg-slate-50 text-slate-400 border-slate-200 capitalize'}>{pretty(row.status)}</button>
+  :expired?(isAdmin?<div className='flex gap-2'><button onClick={()=>onAction('extend')} className={base+'flex-1 py-3 text-sm bg-red-600 text-white border-red-600 hover:bg-red-700'}>Extend Validity</button><button onClick={()=>onComplete(true)} className={base+'!w-auto px-3 py-3 text-xs bg-white text-red-700 border-red-200 hover:bg-red-50'}>Override once</button></div>:<button disabled className={base+'py-3 text-sm bg-slate-50 text-slate-400 border-slate-200'}>Expired — ask an admin to extend</button>)
+  :finished?<button onClick={()=>run(()=>onAction('renew'))} className={base+'py-3 text-sm bg-green-600 text-white border-green-600 hover:bg-green-700'}>✓ All {total} used — Renew Package</button>
+  :!canComplete?<button disabled className={base+'py-3 text-sm bg-slate-50 text-slate-400 border-slate-200'}>Only doctors / authorised staff can complete</button>
+  :<button onClick={()=>run(()=>onComplete(false))} className={base+`${big?'py-4 text-base':'py-3 text-sm'} font-bold text-white bg-teal border-teal hover:bg-[#244a52] shadow-md active:scale-[.98]`}>Complete Session +1</button>;
+ return <div className={`rounded-2xl border border-slate-100 bg-white ${big?'p-5 shadow-sm':'p-4 shadow-sm hover:shadow-md hover:border-gold/50 transition'}`}>
+  <div className='flex items-start justify-between gap-2 mb-3'><button className='text-left min-w-0' onClick={onOpen} disabled={!onOpen}><p className={`font-semibold truncate ${big?'text-lg':'text-sm'}`}>{p.package}</p><p className='text-xs text-muted truncate'>{p.customer} · {total} sessions</p></button>{chip}</div>
+  <div className='flex items-center gap-4'>
+   <div className='relative shrink-0' style={{width:S,height:S}}><svg width={S} height={S} className='-rotate-90'><circle cx={S/2} cy={S/2} r={R} stroke='#EEF1F2' strokeWidth={big?10:8} fill='none'/><circle cx={S/2} cy={S/2} r={R} stroke={color} strokeWidth={big?10:8} fill='none' strokeLinecap='round' strokeDasharray={C} strokeDashoffset={C*(1-pct)} style={{transition:'stroke-dashoffset .6s ease'}}/></svg>
+    <div className='absolute inset-0 grid place-items-center text-center'><div><b className={big?'text-2xl':'text-lg'}>{used}<span className='text-muted font-normal'>/{total}</span></b><p className='text-[10px] text-muted -mt-0.5'>completed</p></div></div></div>
+   <div className='flex-1 min-w-0'>
+    <div className='flex gap-5 mb-2'><div><p className='text-[11px] text-muted'>Remaining</p><b className={big?'text-2xl':'text-lg'} style={{color:left===0?'#258653':undefined}}>{left}</b></div><div><p className='text-[11px] text-muted'>Valid until</p><b className='text-sm'>{fmtDate(p.expiryDate)}</b></div></div>
+    <div className='flex flex-wrap gap-1.5' aria-label={`${used} of ${total} sessions completed`}>{Array.from({length:dots}).map((_,i)=>{const isUsed=i<used,next=i===used&&!finished&&!expired&&!waiting&&!blocked;return <span key={i} title={`Session ${i+1}${isUsed?' — completed':''}`} className={`grid place-items-center rounded-full text-[10px] font-bold ${big?'w-7 h-7':'w-5 h-5'} ${isUsed?'bg-gold text-white':next?'border-2 border-gold text-gold bg-cream animate-pulse':'bg-slate-100 text-slate-400'}`}>{isUsed?'✓':i+1}</span>;})}{total>dots&&<span className='text-[11px] text-muted self-center'>+{total-dots}</span>}</div></div></div>
+  <div className='mt-4 flex gap-2 items-stretch'><div className='flex-1'>{btn}</div>{canUndo&&used>0&&<button disabled={busy} onClick={()=>run(()=>{if(window.confirm('Reverse the most recent completed session?'))return onUndo();})} className='px-4 rounded-xl border border-slate-200 text-sm text-muted hover:text-ink hover:border-gold bg-white'>Undo</button>}</div>
+  {big&&<p className='text-[11px] text-muted mt-3'>A session is deducted only when authorised staff complete the treatment — booking an appointment never deducts.</p>}
+ </div>;
+}
+export function SessionGrid({rows,res,isAdmin,canComplete,canUndo,onComplete,onUndo,onAction,onOpen}:{rows:Row[];res:Resource;isAdmin:boolean;canComplete:boolean;canUndo:boolean;onComplete:(r:Row,override:boolean)=>void|Promise<void>;onUndo:(r:Row)=>void|Promise<void>;onAction:(r:Row,a:CardAction)=>void|Promise<void>;onOpen:(r:Row)=>void}){
+ void res;
+ if(!rows.length)return <div className='panel text-center text-muted py-14'>No customer packages match. Use “Assign Package” to sell one.</div>;
+ return <div className='grid md:grid-cols-2 2xl:grid-cols-3 gap-4'>{rows.map(r=><SessionCard key={r.id} row={r} isAdmin={isAdmin} canComplete={canComplete} canUndo={canUndo} onComplete={o=>onComplete(r,o)} onUndo={()=>onUndo(r)} onAction={a=>onAction(r,a)} onOpen={()=>onOpen(r)}/>)}</div>;
+}
+
+// ───────────────── Today's appointment report (shown above the calendar)
+export function TodayReport({doctor,refreshKey}:{doctor:string;refreshKey:number}){
+ const [rows,setRows]=useState<Row[]|null>(null);
+ const day=new Date().toISOString().slice(0,10);
+ useEffect(()=>{const f=doctor?`&f=${encodeURIComponent(JSON.stringify({doctor}))}`:'';
+  api<any>(`/modules/appointments?limit=500&dateField=dateTime&from=${day}&to=${day}${f}`).then(r=>setRows(r.data)).catch(()=>setRows([]));},[doctor,refreshKey,day]);
+ if(!rows)return <div className='panel mb-4 text-muted text-sm'>Loading today's report…</div>;
+ const c=(s:string[])=>rows.filter(r=>s.includes(r.status)).length;
+ const attended=c(['completed','checked_in','in_progress']),noShow=c(['no_show']);
+ const byDoc=new Map<string,number>();rows.forEach(r=>byDoc.set(r.payload.doctor||'Unassigned',(byDoc.get(r.payload.doctor||'Unassigned')||0)+1));
+ const items:[string,number|string,string][]=[['Total today',rows.length,''],['Pending',c(['pending']),'warn'],['Confirmed',c(['confirmed','rescheduled']),''],['Checked-in / in progress',c(['checked_in','in_progress']),''],['Completed',c(['completed']),'good'],['Cancelled / no-show',c(['cancelled','no_show']),'bad'],['Show rate',attended+noShow?`${Math.round(attended/(attended+noShow)*100)}%`:'—','']];
+ return <div className='panel mb-4 no-print'>
+  <div className='flex flex-wrap justify-between items-baseline gap-2 mb-3'><h3 className='font-semibold text-sm'>Today's report{doctor?` — ${doctor}`:''} <span className='text-muted font-normal'>· {fmtDate(day)}</span></h3>
+   <span className='text-[11px] text-muted'>{[...byDoc.entries()].map(([d,n])=>`${d}: ${n}`).join(' · ')||'No appointments today'}</span></div>
+  <div className='grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3'>{items.map(([l,v,t])=><div key={l} className='stat'><span>{l}</span><b className={t==='good'?'text-green-700':t==='bad'?'text-red-600':t==='warn'?'text-amber-700':''}>{v}</b></div>)}</div></div>;
+}
+
+// ───────────────── Gallery (patient photos / files)
+export function GalleryView({res,rows,onOpen}:{res:Resource;rows:Row[];onOpen:(r:Row)=>void}){
+ void res;
+ if(!rows.length)return <div className='panel text-center text-muted py-14'>No photos yet. Use “Upload File” (a photo consent must be recorded for the patient).</div>;
+ return <div className='grid grid-cols-2 md:grid-cols-4 xl:grid-cols-5 gap-4'>{rows.map(r=>{const url=r.payload.file?.dataUrl;
+  return <button key={r.id} onClick={()=>onOpen(r)} className='panel !p-0 overflow-hidden text-left hover:border-gold/60'><div className='aspect-square bg-cream/60 grid place-items-center overflow-hidden'>{url?<img src={url} alt={r.payload.fileName} className='w-full h-full object-cover'/>:<ImageIcon className='text-gold' size={34}/>}</div>
+   <div className='p-3'><p className='text-xs font-semibold truncate'>{r.payload.fileName}</p><p className='text-[11px] text-muted truncate'>{r.payload.patient} · {r.payload.category}</p></div></button>;})}</div>;
+}
+
+// ───────────────── Analytics (group by)
+export function AnalyticsView({res,sub,refreshKey}:{res:Resource;sub:Sub;refreshKey:number}){
+ const [d,setD]=useState<any>(null);const [err,setErr]=useState('');
+ useEffect(()=>{setErr('');api(`/modules/${res.key}/stats?groupBy=${encodeURIComponent(sub.groupBy||'status')}${sub.filter?.status?`&statuses=${sub.filter.status.join(',')}`:''}`).then(setD).catch(e=>setErr(e.message))},[res.key,sub.groupBy,sub.filter,refreshKey]);
+ if(err)return <div className='panel text-red-600 text-sm'>{err}</div>;if(!d)return <div className='panel text-muted'>Loading…</div>;
+ const max=Math.max(1,...d.groups.map((g:any)=>g.count));const cols:string[]=d.numeric||[];const fieldOf=(k:string)=>res.fields.find(f=>f.key===k);
+ const fmt=(k:string,v:number)=>k==='stockValue'||fieldOf(k)?.type==='currency'?money(v):String(v);
+ const exp=()=>downloadCsv(`${res.key}-${sub.slug}.csv`,[{key:'key',label:titleCase(d.groupBy)},{key:'count',label:'Count'},...cols.map(c=>({key:c,label:titleCase(c)}))],d.groups.map((g:any)=>({key:g.key,count:g.count,...g.sums})));
+ return <div className='panel'><div className='flex justify-between items-center mb-4'><div><h3 className='font-semibold'>By {titleCase(d.groupBy).toLowerCase()}</h3><p className='text-xs text-muted'>{d.total} record(s)</p></div><button className='btn-outline' onClick={exp}><Download size={14}/> Export CSV</button></div>
+  {d.groups.length===0?<p className='text-muted text-sm py-8 text-center'>No data for this view yet.</p>:<div className='overflow-x-auto'><table className='w-full min-w-[640px]'><thead><tr><th className='text-left'>{titleCase(d.groupBy)}</th><th className='text-left w-[28%]'>Volume</th><th className='text-right'>Count</th>{cols.map(c=><th key={c} className='text-right'>{titleCase(c)}</th>)}<th className='text-left'>Status mix</th></tr></thead>
+  <tbody>{d.groups.map((g:any)=><tr key={g.key}><td className='font-medium'>{g.key}</td><td><div className='h-2 rounded-full bg-slate-100'><div className='h-2 rounded-full bg-gold' style={{width:`${g.count/max*100}%`}}/></div></td><td className='text-right'>{g.count}</td>{cols.map(c=><td key={c} className='text-right'>{fmt(c,g.sums[c]||0)}</td>)}<td><div className='flex flex-wrap gap-1'>{Object.entries(g.statuses).map(([s,n])=><span key={s} className={`status ${tone(s)}`}>{pretty(s)} {String(n)}</span>)}</div></td></tr>)}</tbody></table></div>}
+  {sub.help&&<p className='text-xs text-muted mt-4'>{sub.help}</p>}</div>;
+}
+
+// ───────────────── Availability
+export function AvailabilityView({onPick}:{onPick:(p:{doctor:string;dateTime:string;service:string})=>void}){
+ const [docs,setDocs]=useState<string[]>([]);const [svcs,setSvcs]=useState<string[]>([]);const [doctor,setDoctor]=useState('');const [service,setService]=useState('');const [date,setDate]=useState(new Date().toISOString().slice(0,10));const [d,setD]=useState<any>(null);const [err,setErr]=useState('');
+ useEffect(()=>{api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>{const n=r.data.map((x:Row)=>x.payload.name);setDocs(n);setDoctor(n[0]||'')});api<any>('/modules/services?limit=100&statuses=active').then(r=>setSvcs(r.data.map((x:Row)=>x.payload.name)))},[]);
+ useEffect(()=>{if(!doctor)return;setErr('');api(`/modules/appointments/availability?doctor=${encodeURIComponent(doctor)}&date=${date}&service=${encodeURIComponent(service)}`).then(setD).catch(e=>setErr(e.message))},[doctor,date,service]);
+ return <div className='panel'><div className='grid md:grid-cols-3 gap-3 mb-5'><div><label className='label'>Doctor</label><select className='field' value={doctor} onChange={e=>setDoctor(e.target.value)}>{docs.map(x=><option key={x}>{x}</option>)}</select></div><div><label className='label'>Date</label><input type='date' className='field' value={date} onChange={e=>setDate(e.target.value)}/></div><div><label className='label'>Service (sets slot length)</label><select className='field' value={service} onChange={e=>setService(e.target.value)}><option value=''>Any (30 min)</option>{svcs.map(x=><option key={x}>{x}</option>)}</select></div></div>
+  {err&&<p className='text-red-600 text-sm'>{err}</p>}{d?.message&&<div className='bg-amber-50 text-amber-800 rounded-xl p-3 text-sm'>{d.message}</div>}
+  {d&&!d.message&&<><p className='text-xs text-muted mb-3'>Source: {d.source==='schedule'?'configured doctor schedule':'default clinic hours (no schedule set)'} · slot {d.step} min. Click a free slot to book.</p>
+  <div className='grid grid-cols-3 md:grid-cols-6 xl:grid-cols-8 gap-2'>{d.slots.map((s:any)=><button key={s.time} disabled={!s.available} title={s.reason} onClick={()=>onPick({doctor,service,dateTime:`${date}T${s.time}`})} className={`rounded-xl border px-2 py-2 text-xs ${s.available?'border-green-200 bg-green-50 text-green-800 hover:bg-green-100':'border-slate-100 bg-slate-50 text-slate-400 line-through cursor-not-allowed'}`}>{s.time}</button>)}</div></>}</div>;
+}
+
+// ───────────────── Duplicates (review & merge)
+export function DuplicatesView({res,refreshKey,onChanged}:{res:Resource;refreshKey:number;onChanged:()=>void}){
+ const [d,setD]=useState<any>(null);const [keep,setKeep]=useState<Record<number,string>>({});const [sel,setSel]=useState<Record<string,boolean>>({});const toast=useToast();
+ useEffect(()=>{api(`/modules/${res.key}/duplicates`).then(setD).catch(e=>toast.push('err',e.message))},[res.key,refreshKey]); // eslint-disable-line
+ const merge=async(gi:number,g:any)=>{const keepId=keep[gi]||g.members[0].id;const ids=g.members.filter((m:any)=>m.id!==keepId&&sel[m.id]!==false).map((m:any)=>m.id);if(!ids.length)return;
+  if(!confirm(`Merge ${ids.length} record(s) into the selected one? This is audited.`))return;
+  try{const r=await api<any>(`/modules/${res.key}/merge`,{method:'POST',body:JSON.stringify({keepId,mergeIds:ids})});toast.push('ok',r.message);onChanged();}catch(e:any){toast.push('err',e.message)}};
+ if(!d)return <div className='panel text-muted'>Loading…</div>;
+ if(!d.groups.length)return <div className='panel text-center text-muted py-14'>No likely duplicates found (matched on normalized phone / email).</div>;
+ return <div className='space-y-4'>{d.groups.map((g:any,gi:number)=><div key={gi} className='panel'><div className='flex justify-between items-center mb-3'><p className='text-sm'><b>{g.matchedOn}</b> match: {g.value}</p><button className='btn-primary' onClick={()=>merge(gi,g)}><GitMerge size={15}/> Merge selected into kept record</button></div>
+  <table className='w-full'><thead><tr><th>Keep</th><th>Merge</th><th className='text-left'>Name</th><th className='text-left'>Phone</th><th className='text-left'>Email</th><th className='text-left'>Source</th><th className='text-left'>Status</th></tr></thead>
+  <tbody>{g.members.map((m:any)=>{const keepId=keep[gi]||g.members[0].id;return <tr key={m.id}><td><input type='radio' name={`k${gi}`} checked={keepId===m.id} onChange={()=>setKeep(k=>({...k,[gi]:m.id}))}/></td><td><input type='checkbox' disabled={keepId===m.id} checked={keepId!==m.id&&sel[m.id]!==false} onChange={e=>setSel(s=>({...s,[m.id]:e.target.checked}))}/></td><td className='font-medium'>{m.name}</td><td>{m.phone}</td><td>{m.email||'—'}</td><td>{m.source||'—'}</td><td><Status s={m.status}/></td></tr>;})}</tbody></table></div>)}</div>;
+}
+
+// ───────────────── Roles & permissions matrix
+export function MatrixView(){
+ const meta=useMeta();const toast=useToast();const [roles,setRoles]=useState<Row[]>([]);const [sel,setSel]=useState('');const [perm,setPerm]=useState<Record<string,string[]>>({});const [dirty,setDirty]=useState(false);
+ const load=useCallback(()=>api<any>('/modules/roles?limit=100').then(r=>{setRoles(r.data);if(!sel&&r.data[0]){setSel(r.data[0].id);setPerm(r.data[0].payload.permissions||{});}}),[sel]);
+ useEffect(()=>{load()},[]); // eslint-disable-line
+ const role=roles.find(r=>r.id===sel);const locked=role?.payload.roleKey==='super_admin';
+ const pick=(id:string)=>{if(dirty&&!confirm('Discard unsaved permission changes?'))return;setSel(id);setPerm(roles.find(r=>r.id===id)?.payload.permissions||{});setDirty(false);};
+ const toggle=(a:string,x:string)=>{if(locked||!meta.can('roles','manage'))return;setPerm(p=>{const cur=new Set(p[a]||[]);cur.has(x)?cur.delete(x):cur.add(x);return {...p,[a]:[...cur]};});setDirty(true);};
+ const save=async()=>{try{await api(`/modules/roles/${sel}/permissions`,{method:'PUT',body:JSON.stringify({permissions:perm})});toast.push('ok','Permissions saved (applies within ~30s) and audited');setDirty(false);load();}catch(e:any){toast.push('err',e.message)}};
+ return <div className='panel'><div className='flex flex-wrap gap-2 items-end justify-between mb-5'><div className='min-w-[240px]'><label className='label'>Role</label><select className='field' value={sel} onChange={e=>pick(e.target.value)}>{roles.map(r=><option key={r.id} value={r.id}>{pretty(r.payload.roleKey)}</option>)}</select></div>
+  <button className='btn-primary' disabled={!dirty||locked||!meta.can('roles','manage')} onClick={save}><Save size={15}/> Save permissions</button></div>
+  {locked&&<p className='text-xs text-amber-700 bg-amber-50 rounded-lg p-2 mb-3'>Super Admin always has full access and cannot be edited.</p>}
+  <div className='overflow-x-auto'><table className='w-full min-w-[720px]'><thead><tr><th className='text-left'>Area</th>{meta.actions.map(a=><th key={a} className='capitalize'>{a}</th>)}</tr></thead>
+  <tbody>{meta.areas.map(a=><tr key={a.key}><td className='font-medium'>{a.label}</td>{meta.actions.map(x=><td key={x} className='text-center'><input type='checkbox' aria-label={`${a.label} ${x}`} disabled={locked} checked={locked||(perm[a.key]||[]).includes(x)} onChange={()=>toggle(a.key,x)}/></td>)}</tr>)}</tbody></table></div>
+  <p className='text-xs text-muted mt-3'>Permissions are enforced by the API on every request, not only in the UI. Users cannot grant more than they hold.</p></div>;
+}
+
+// ───────────────── Audit log
+export function AuditView(){
+ const [q,setQ]=useState('');const [page,setPage]=useState(1);const [d,setD]=useState<any>(null);const [err,setErr]=useState('');
+ useEffect(()=>{const t=setTimeout(()=>{setErr('');api(`/system/audit?q=${encodeURIComponent(q)}&page=${page}&limit=50`).then(setD).catch(e=>setErr(e.message))},200);return()=>clearTimeout(t)},[q,page]);
+ const exportCsv=()=>d&&downloadCsv('audit-log.csv',[{key:'created_at',label:'Time'},{key:'user_email',label:'User'},{key:'action',label:'Action'},{key:'module_key',label:'Module'},{key:'record_id',label:'Record'},{key:'details',label:'Details'}],d.data.map((r:any)=>({...r,details:typeof r.details==='string'?r.details:JSON.stringify(r.details)})));
+ const pages=d?Math.max(1,Math.ceil(d.pagination.total/50)):1;
+ return <div className='panel'><div className='flex flex-wrap gap-2 justify-between mb-4'><input className='field max-w-sm' placeholder='Search action, module or user…' value={q} onChange={e=>{setPage(1);setQ(e.target.value)}}/><button className='btn-outline' onClick={exportCsv}><Download size={14}/> Export Audit</button></div>
+  {err&&<p className='text-red-600 text-sm'>{err}</p>}
+  <div className='overflow-x-auto'><table className='w-full min-w-[760px]'><thead><tr><th className='text-left'>Time</th><th className='text-left'>User</th><th className='text-left'>Action</th><th className='text-left'>Module</th><th className='text-left'>Details</th></tr></thead>
+  <tbody>{(d?.data||[]).map((r:any)=><tr key={r.id}><td className='whitespace-nowrap'>{fmtDate(r.created_at)}</td><td>{r.user_email||'system'}</td><td><span className='status neutral'>{r.action}</span></td><td>{r.module_key||'—'}</td><td className='max-w-[360px] truncate text-muted' title={typeof r.details==='string'?r.details:JSON.stringify(r.details)}>{typeof r.details==='string'?r.details:JSON.stringify(r.details)}</td></tr>)}{d&&!d.data.length&&<tr><td colSpan={5} className='text-center text-muted py-10'>No audit events match.</td></tr>}</tbody></table></div>
+  <div className='flex justify-between items-center pt-4 text-xs text-muted'><span>{d?.pagination.total??0} event(s) · append-only</span><div className='flex items-center gap-2'><button className='icon-btn' disabled={page<=1} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={16}/></button>Page {page}/{pages}<button className='icon-btn' disabled={page>=pages} onClick={()=>setPage(p=>p+1)}><ChevronRight size={16}/></button></div></div></div>;
+}
+
+// ───────────────── Organization overview
+export function OverviewView(){
+ const [d,setD]=useState<any>(null);const [b,setB]=useState<Row[]>([]);
+ useEffect(()=>{api('/system/dashboard?scope=org').then(setD).catch(()=>{});api<any>('/modules/branches?limit=50').then(r=>setB(r.data)).catch(()=>{})},[]);
+ const k=d?.kpis;
+ return <div className='space-y-5'><div className='grid grid-cols-2 xl:grid-cols-4 gap-3'>{[['Branches',b.length],['Active branches',b.filter(x=>x.status==='active').length],['Customers',k?.customers??'—'],['Patients',k?.patients??'—'],['Invoiced',k?money(k.revenue):'—'],['Collected',k?money(k.collected):'—'],['Outstanding',k?money(k.outstanding):'—'],['Appointments',k?.appointments??'—']].map(([l,v])=><div className='stat' key={String(l)}><span>{l}</span><b>{v}</b></div>)}</div>
+  <div className='panel'><h3 className='font-semibold mb-3'>Branches</h3><table className='w-full'><thead><tr><th className='text-left'>Branch</th><th className='text-left'>Code</th><th className='text-left'>Manager</th><th className='text-left'>Hours</th><th className='text-left'>Status</th></tr></thead><tbody>{b.map(x=><tr key={x.id}><td className='font-medium'>{x.payload.name}</td><td>{x.payload.code}</td><td>{x.payload.manager||'—'}</td><td>{x.payload.openingHours||'—'}</td><td><Status s={x.status}/></td></tr>)}</tbody></table>
+  <p className='text-xs text-muted mt-3'>One organization, multiple branches. Customer identity is organization-wide; appointments, invoices, stock and cash sessions are branch-scoped. Deactivating a branch preserves history.</p></div></div>;
+}
+
+// ───────────────── CSV import (dialog body and full page)
+export function ImportPanel({res,onDone}:{res:Resource;onDone:()=>void}){
+ const toast=useToast();const [headers,setHeaders]=useState<string[]>([]);const [data,setData]=useState<string[][]>([]);const [map,setMap]=useState<Record<string,string>>({});const [prev,setPrev]=useState<any>(null);const [busy,setBusy]=useState(false);
+ const fields=res.fields.filter(f=>!f.readOnly&&!f.hidden&&f.type!=='file'&&f.type!=='secret');
+ const onFile=async(f:File)=>{const rows=parseCsv(await f.text());if(rows.length<2){toast.push('err','The file needs a header row and at least one data row');return;}
+  const h=rows[0].map(x=>x.trim());setHeaders(h);setData(rows.slice(1));setPrev(null);
+  const m:Record<string,string>={};for(const fl of fields){const hit=h.find(x=>x.toLowerCase().replace(/[^a-z]/g,'')===fl.key.toLowerCase()||x.toLowerCase().replace(/[^a-z]/g,'')===fl.label.toLowerCase().replace(/[^a-z]/g,''));if(hit)m[fl.key]=hit;}setMap(m);};
+ const build=()=>data.map(r=>{const o:Record<string,any>={};for(const [k,h] of Object.entries(map)){const i=headers.indexOf(h);if(i>=0&&r[i]!=='')o[k]=r[i];}return o;});
+ const run=async(preview:boolean)=>{setBusy(true);try{const r=await api<any>(`/modules/${res.key}/import`,{method:'POST',body:JSON.stringify({rows:build(),preview})});if(preview)setPrev(r);else{toast.push(r.failed?'info':'ok',`${r.created} imported, ${r.failed} failed${r.warnings?.length?`. Duplicates flagged: ${r.warnings.length}`:''}`);onDone();setData([]);setHeaders([]);setPrev(null);}}catch(e:any){toast.push('err',e.message)}finally{setBusy(false)}};
+ const template=()=>downloadCsv(`${res.key}-template.csv`,fields.map(f=>({key:f.key,label:f.label})),[]);
+ return <div className='p-6'><div className='flex flex-wrap gap-2 items-center mb-4'><label className='btn-outline cursor-pointer'><Upload size={14}/> Choose CSV file<input type='file' accept='.csv,text/csv' className='hidden' onChange={e=>{const f=e.target.files?.[0];if(f)onFile(f);e.target.value='';}}/></label><button className='btn-outline' onClick={template}><Download size={14}/> Download template</button><span className='text-xs text-muted'>Excel files: save as CSV (UTF-8) first. Max 2,000 rows.</span></div>
+  {headers.length>0&&<><h4 className='font-semibold text-sm mb-2'>Map columns</h4><div className='grid md:grid-cols-2 gap-3 mb-4'>{fields.map(f=><div key={f.key}><label className='label'>{f.label}{f.required&&' *'}</label><select className='field' value={map[f.key]||''} onChange={e=>setMap(m=>({...m,[f.key]:e.target.value}))}><option value=''>— not imported —</option>{headers.map(h=><option key={h}>{h}</option>)}</select></div>)}</div>
+  <div className='flex gap-2 mb-3'><button className='btn-outline' disabled={busy} onClick={()=>run(true)}>Preview validation</button><button className='btn-primary' disabled={busy||!prev||prev.valid===0} onClick={()=>run(false)}>Import {prev?`${prev.valid} valid row(s)`:''}</button></div>
+  {prev&&<div className='rounded-xl border border-slate-100 p-3 text-sm'><p><b>{prev.total}</b> rows · <span className='text-green-700'>{prev.valid} valid</span> · <span className='text-red-600'>{prev.invalid} invalid</span> (invalid rows are skipped on import)</p>{prev.errors.slice(0,8).map((e:any)=><p key={e.row} className='text-xs text-red-600 mt-1'>Row {e.row}: {e.message}</p>)}</div>}</>}</div>;
+}
+export function ImportPage({res,onDone}:{res:Resource;onDone:()=>void}){return <div className='panel !p-0'><ImportPanel res={res} onDone={onDone}/></div>;}
+export {fmtValue};

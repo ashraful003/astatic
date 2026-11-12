@@ -1,0 +1,1 @@
+export default function NotFound(){return <main className='p-16 text-center'><h1 className='text-2xl font-semibold'>Page not found</h1><a href='/dashboard' className='text-teal underline mt-3 inline-block'>Return to dashboard</a></main>}

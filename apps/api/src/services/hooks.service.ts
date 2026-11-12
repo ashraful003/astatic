@@ -1,0 +1,223 @@
+// Cross-cutting business rules: validation hooks, derived data, automation events and shared helpers.
+import {ResourceDef} from '../modules/registry';
+import {Actor,Row,loadAll,saveRow,insertRow} from './store';
+import {createRecord,HttpError,normalizePhone,normalizeEmail,today,nowIso,money,addActivity} from './record.service';
+
+export const SYSTEM:Actor={id:'system',role:'super_admin',branchId:null,email:'system'};
+const lc=(v:any)=>String(v??'').trim().toLowerCase();
+const same=(a:any,b:any)=>lc(a)!==''&&lc(a)===lc(b);
+export const ACTIVE_APPT=['pending','confirmed','checked_in','in_progress','rescheduled'];
+export const PROVIDER_NOTE='Provider not configured — message logged and queued, nothing left the system.';
+export const sys=(key:string,payload:Record<string,any>,status?:string,actor:Actor=SYSTEM)=>createRecord(key,payload,actor,{system:true,status});
+export async function find(key:string,pred:(r:Row)=>boolean,actor:Actor=SYSTEM){return (await loadAll(key,actor)).find(pred)||null;}
+export async function findAll(key:string,pred:(r:Row)=>boolean=()=>true,actor:Actor=SYSTEM){return (await loadAll(key,actor)).filter(pred);}
+export async function patchRow(row:Row,patch:Record<string,any>,actor:Actor,activity?:[string,string?],status?:string){
+ row.payload={...row.payload,...patch};if(status){row.status=status;}row.payload.status=row.status;
+ if(activity)addActivity(row.payload,actor,activity[0],activity[1]||'');
+ return saveRow(row,actor);
+}
+export async function notify(actor:Actor,recipient:string,title:string,message:string,type='system',priority='normal'){
+ return sys('notifications',{title,type,recipient,message,priority},'unread',actor);
+}
+export async function logDelivery(actor:Actor,channel:string,recipient:string,subject:string,error=PROVIDER_NOTE){
+ return sys('deliverylog',{channel,recipient,subject,providerId:'',error,sentAt:nowIso()},'queued',actor);
+}
+export async function isSuppressed(contact:string,channel:string){
+ const c=lc(contact);const n=normalizePhone(contact);
+ return !!(await find('suppression',r=>r.status==='suppressed'&&(same(r.payload.contact,c)||normalizePhone(r.payload.contact)===n&&n!=='')&&['All',channel,'',undefined].includes(r.payload.channel)));
+}
+export async function sendMessage(actor:Actor,o:{channel:string;to:string;name:string;message:string;marketing?:boolean;consent?:boolean;subject?:string}){
+ if(!o.to)throw new HttpError(400,`No ${o.channel==='Email'?'email address':'phone number'} on record for ${o.name}`);
+ if(await isSuppressed(o.to,o.channel))throw new HttpError(409,`${o.name} is on the suppression list (opted out). Message blocked.`);
+ if(o.marketing&&!o.consent)throw new HttpError(409,`No recorded marketing consent for ${o.name}. Message blocked.`);
+ let conv=await find('conversations',r=>same(r.payload.customer,o.name)&&r.payload.channel===o.channel&&['open','pending'].includes(r.status),actor);
+ const msg={dir:'out',text:o.message,at:new Date().toISOString(),by:actor.email||actor.id,status:'queued'};
+ if(!conv){const c=await sys('conversations',{customer:o.name,channel:o.channel,subject:o.subject||'Outbound message',lastMessage:o.message,assignedTo:actor.email||'',consent:!!o.consent,messages:[msg]},'open',actor);
+  await logDelivery(actor,o.channel,o.to,o.subject||o.message.slice(0,60));return c;}
+ conv.payload.messages=[msg,...(conv.payload.messages||[])];
+ await patchRow(conv,{lastMessage:o.message},actor,['Message queued',o.channel]);
+ await logDelivery(actor,o.channel,o.to,o.subject||o.message.slice(0,60));return conv;
+}
+
+// ───────────── finance helpers
+export async function vatRate(){const s=await find('settings',r=>r.payload.key==='vat_rate');return Number(s?.payload.value)||0;}
+export async function recalcInvoice(p:Record<string,any>){
+ const lines=Array.isArray(p.lines)?p.lines:[];
+ p.subtotal=money(lines.reduce((s:number,l:any)=>s+Number(l.amount||0),0));
+ const taxable=Math.max(0,p.subtotal-Number(p.discount||0));p.tax=money(taxable*(await vatRate())/100);
+ const credit=Array.isArray(p.creditNotes)?p.creditNotes.reduce((s:number,c:any)=>s+Number(c.amount||0),0):0;
+ p.total=money(p.subtotal-Number(p.discount||0)+p.tax-credit);p.paid=money(p.paid||0);p.balance=money(p.total-p.paid);
+}
+export async function refundedSoFar(invoiceNo:string,exceptId?:string){
+ const rs=await findAll('refunds',r=>same(r.payload.invoiceNo,invoiceNo)&&r.id!==exceptId&&['requested','approved','processed'].includes(r.status));
+ return money(rs.reduce((s,r)=>s+Number(r.payload.amount||0),0));
+}
+export async function applyPayment(inv:Row,amount:number,actor:Actor,ref=''){
+ const p=inv.payload;p.paid=money(Number(p.paid||0)+amount);await recalcInvoice(p);
+ const status=p.balance<=0.005?'paid':'partially_paid';
+ await patchRow(inv,{},actor,['Payment applied',`৳${amount} ${ref}`.trim()],status);
+ const cust=await find('customers',r=>same(r.payload.name,p.customer));
+ if(cust)await patchRow(cust,{lifetimeValue:money(Number(cust.payload.lifetimeValue||0)+amount)},actor);
+ if(status==='paid'){
+  const waiting=await findAll('customerpackages',r=>r.payload.awaitingPayment===true&&same(r.payload.invoiceNo,p.invoiceNo));
+  for(const w of waiting)await patchRow(w,{awaitingPayment:false},actor,['Activated','Invoice paid'],'active');
+ }
+ await emit('payment_received',inv,actor);
+}
+export async function syncOverdue(actor:Actor){
+ const rows=await findAll('invoices',r=>['finalized','partially_paid'].includes(r.status)&&!!r.payload.dueDate&&String(r.payload.dueDate)<today()&&Number(r.payload.balance)>0,actor);
+ for(const r of rows){await patchRow(r,{},SYSTEM,['Marked overdue','Due date passed'],'overdue');await emit('invoice_overdue',r,SYSTEM);}
+}
+export async function syncExpiry(actor:Actor){
+ const rows=await findAll('customerpackages',r=>r.status==='active'&&!!r.payload.expiryDate,actor);
+ for(const r of rows){const exp=String(r.payload.expiryDate);
+  if(exp<today()){ // sessions stay on the balance but cannot be used unless an admin extends validity or overrides
+   await patchRow(r,{},SYSTEM,['Expired','Validity ended — unused sessions locked until an admin extends validity'],'expired');}
+  else if(Date.parse(exp)-Date.now()<7*864e5&&Number(r.payload.available)>0){
+   if(!r.payload.expiryNotified){await notify(SYSTEM,'receptionist','Package expiring soon',`${r.payload.customer}: ${r.payload.available} session(s) of ${r.payload.package} left, expires ${exp}`,'follow-up','high');await patchRow(r,{expiryNotified:true},SYSTEM);}
+   await emit('package_expiring',r,SYSTEM);}}
+}
+export async function applyDuePrices(actor:Actor){
+ const due=await findAll('pricehistory',r=>r.status==='scheduled'&&String(r.payload.effectiveFrom)<=today(),actor);
+ for(const h of due){const s=await find('services',r=>same(r.payload.name,h.payload.service));if(s)await patchRow(s,{price:h.payload.newPrice},SYSTEM,['Price changed',`${h.payload.oldPrice} → ${h.payload.newPrice}`]);await patchRow(h,{},SYSTEM,undefined,'applied');}
+}
+export async function beforeList(key:string,actor:Actor){
+ if(process.env.NODE_ENV==='test')return;
+ if(key==='invoices')await syncOverdue(actor);else if(key==='customerpackages'||key==='notifications')await syncExpiry(actor);else if(key==='services')await applyDuePrices(actor);
+}
+
+// ───────────── automation runtime
+const TRIGGER_FIELDS=(r:Row):Record<string,any>=>({...r.payload,status:r.status});
+function condOk(conds:any,r:Row){
+ const f=TRIGGER_FIELDS(r);
+ for(const c of (Array.isArray(conds)?conds:[])){const m=String(c).match(/^(\S+)\s+(=|!=|contains)\s+(.*)$/);if(!m)continue;const [,k,op,v]=m;const val=lc(f[k]);
+  if(op==='='&&val!==lc(v))return false;if(op==='!='&&val===lc(v))return false;if(op==='contains'&&!val.includes(lc(v)))return false;}
+ return true;
+}
+export async function emit(event:string,row:Row,actor:Actor){
+ try{
+  const rules=await findAll('automations',r=>r.status==='active'&&r.payload.trigger===event);
+  for(const rule of rules){
+   const ref=`${row.module_key}:${row.id}`;const runs=await findAll('automationruns',r=>r.payload.rule===rule.payload.name);
+   const log=(outcome:string,detail:string)=>sys('automationruns',{rule:rule.payload.name,event,recordRef:ref,outcome,detail,ranAt:nowIso()},outcome);
+   if(!condOk(rule.payload.conditions,row)){await log('skipped','Conditions not met');continue;}
+   if(runs.some(r=>r.payload.recordRef===ref&&r.payload.event===event&&r.status==='success')){await log('skipped','Duplicate prevented (idempotency)');continue;}
+   const cap=Number(rule.payload.frequencyCapPerDay)||100;if(runs.filter(r=>r.status==='success'&&String(r.payload.ranAt).slice(0,10)===today()).length>=cap){await log('skipped','Daily frequency cap reached');continue;}
+   const q=String(rule.payload.quietHours||'').match(/^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/);
+   if(q){const mins=new Date().getHours()*60+new Date().getMinutes(),a=+q[1]*60+ +q[2],b=+q[3]*60+ +q[4];if(a<=b?mins>=a&&mins<b:mins>=a||mins<b){await log('skipped','Quiet hours');continue;}}
+   try{
+    const target=String(rule.payload.actionTarget||'');const label=row.payload.name||row.payload.customer||row.payload.invoiceNo||row.payload.title||row.id;
+    if(rule.payload.actionType==='notify')await notify(actor,target||'branch_manager',`${rule.payload.name}`,`${event}: ${label}`,'system');
+    else if(rule.payload.actionType==='create_task')await sys('tasks',{title:target||`Follow up: ${label}`,type:'Call',relatedType:'Lead',relatedTo:String(label),assignee:row.payload.owner||'',dueDate:new Date(Date.now()+(Number(rule.payload.delayMinutes)||60)*6e4).toISOString().slice(0,16),priority:'medium'},'pending',actor);
+    else if(rule.payload.actionType==='send_message'){const to=row.payload.phone||row.payload.email||'';if(await isSuppressed(to,'WhatsApp')){await log('skipped','Recipient suppressed');continue;}
+     if(!(row.payload.consent||row.payload.marketingConsent)){await log('skipped','No consent recorded');continue;}await logDelivery(actor,'WhatsApp',to,target||rule.payload.name);}
+    await log('success',`Action ${rule.payload.actionType} executed`);await patchRow(rule,{lastRunAt:nowIso()},SYSTEM);
+   }catch(e:any){await log('failed',e.message);}
+  }
+ }catch(e){console.error('automation emit failed',e);}
+}
+
+// ───────────── per-resource hooks
+async function nextNumber(def:ResourceDef){
+ const {field,prefix}=def.autoNumber!;const rows=await loadAll(def.key,SYSTEM);
+ const max=rows.reduce((m,r)=>Math.max(m,Number(String(r.payload[field]||'').split('-').pop())||0),0);
+ return `${prefix}-${String(max+1).padStart(5,'0')}`;
+}
+async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ctx:{warnings:string[]}){
+ const svc=await find('services',r=>same(r.payload.name,p.service));
+ if(svc&&svc.status!=='active')throw new HttpError(400,`Service "${p.service}" is ${svc.status} and cannot be booked`);
+ if(!p.duration)p.duration=Number(svc?.payload.duration)||30;
+ const start=Date.parse(p.dateTime);if(isNaN(start))throw new HttpError(400,'Date and time are required');
+ const dur=Number(p.duration)+(Number(svc?.payload.bufferMinutes)||0),end=start+dur*6e4;
+ const override=p.override===true&&['super_admin','clinic_admin','branch_manager'].includes(actor.role);
+ delete p.override;
+ if(p.doctor&&!override){
+  const others=await findAll('appointments',r=>r.id!==old?.id&&ACTIVE_APPT.includes(r.status)&&same(r.payload.doctor,p.doctor));
+  const hit=others.find(o=>{const s=Date.parse(o.payload.dateTime),e=s+(Number(o.payload.duration)||30)*6e4;return start<e&&s<end;});
+  if(hit)throw new HttpError(409,`${p.doctor} already has an appointment at ${String(hit.payload.dateTime).replace('T',' ')}. Choose another slot or ask an admin to override.`);
+  const blocks=await findAll('schedules',r=>['blocked','leave','holiday'].includes(r.payload.type)&&r.status==='active'&&same(r.payload.doctor,p.doctor));
+  const d=String(p.dateTime).slice(0,10);const b=blocks.find(x=>String(x.payload.dateFrom||'')<=d&&d<=String(x.payload.dateTo||x.payload.dateFrom||''));
+  if(b)throw new HttpError(409,`${p.doctor} is unavailable (${b.payload.type}${b.payload.reason?': '+b.payload.reason:''}) on ${d}`);
+ }
+ if(old&&String(old.payload.dateTime)!==String(p.dateTime)&&old.status!=='pending')ctx.warnings.push('Date/time changed — use Reschedule to keep history.');
+}
+export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|null,actor:Actor,ctx:{warnings:string[]},status:string):Promise<string|void>{
+ const k=def.key;
+ if(!old&&def.autoNumber&&!p[def.autoNumber.field])p[def.autoNumber.field]=await nextNumber(def);
+ if(['leads','customers','patients','staff','suppliers','branches'].includes(k)&&p.phone)p.phone=normalizePhone(p.phone);
+ if(p.email)p.email=normalizeEmail(p.email);
+ if(k==='leads'||k==='customers'||k==='patients'){
+  const others=await findAll(k,r=>r.id!==old?.id&&r.status!=='archived'&&r.status!=='merged'&&((p.phone&&normalizePhone(r.payload.phone)===p.phone)||(p.email&&normalizeEmail(r.payload.email)===p.email)));
+  if(others.length)ctx.warnings.push(`Possible duplicate of "${others[0].payload.name}" (same phone/email). Use Duplicate Review to merge.`);
+ }
+ if(k==='services'&&p.discountPercent!==undefined&&(Number(p.discountPercent)<0||Number(p.discountPercent)>100))throw new HttpError(400,'Discount must be between 0 and 100%');
+ if(k==='packages'){
+  const m=Number(p.validityMonths)||0;if(m&&!Number(p.validityDays))p.validityDays=m*30;
+  const d=Number(p.discountPercent)||0;if(d<0||d>100)throw new HttpError(400,'Discount must be between 0 and 100%');
+  if(!Number(p.listPrice)&&Array.isArray(p.services)&&p.services.length){
+   let sum=0;for(const n of p.services){const s=await find('services',r=>same(r.payload.name,n));sum+=Number(s?.payload.price||0);}
+   if(sum)p.listPrice=money(sum*Number(p.sessions||1)/p.services.length);
+  }
+  if(d>0&&Number(p.listPrice))p.price=money(Number(p.listPrice)*(1-d/100));
+  if(!(Number(p.price)>0))throw new HttpError(400,'Package price is required (or add services/list price with a discount so it can be calculated)');
+ }
+ if(k==='leads'&&!old&&!p.phone&&!p.email&&!p.platformUserId)throw new HttpError(400,'Phone or email is required (social leads may carry a platform user id instead)');
+ if(k==='campaigns'&&p.startDate&&p.endDate&&p.endDate<p.startDate)throw new HttpError(400,'End date cannot be before start date');
+ if(k==='appointments')await checkAppointment(p,old,actor,ctx);
+ if(k==='branches'||k==='products'||k==='settings'){
+  const f=k==='branches'?'code':k==='products'?'sku':'key';
+  if(p[f]&&(await find(k,r=>r.id!==old?.id&&same(r.payload[f],p[f]))))throw new HttpError(409,`${def.fields.find(x=>x.key===f)?.label} "${p[f]}" already exists`);
+ }
+ if(k==='products'){
+  if(old&&p.quantity!==undefined&&Number(p.quantity)!==Number(old.payload.quantity))throw new HttpError(409,'Stock quantity cannot be overwritten. Use Adjust Stock (reason required).');
+  if(!old){p.quantity=Number(p.quantity)||0;if(p.quantity<0)throw new HttpError(400,'Quantity cannot be negative');}
+ }
+ if(k==='patients'&&!old){
+  const phone=p.phone;const existing=await find('customers',r=>r.status!=='merged'&&(normalizePhone(r.payload.phone)===phone||(p.email&&normalizeEmail(r.payload.email)===p.email)));
+  if(existing){p.customerId=existing.id;ctx.warnings.push(`Linked to existing customer "${existing.payload.name}".`);}
+  else{const c=await sys('customers',{name:p.name,phone,email:p.email||'',source:'Patient registration',tags:[],vip:false,lifetimeValue:0,marketingConsent:false,branchVisits:1},'active',actor);p.customerId=c.id;ctx.warnings.push('A linked CRM customer was created.');}
+ }
+ if(k==='invoices'&&!old){p.lines=[];p.discount=0;p.paid=0;p.issueDate=p.issueDate||today();await recalcInvoice(p);return 'draft';}
+ if(k==='encounters'&&!old){p.visitDate=p.visitDate||nowIso();return 'draft';}
+ if(k==='payments'&&!old){
+  p.paidAt=p.paidAt||nowIso();if(Number(p.amount)<=0)throw new HttpError(400,'Amount must be greater than zero');
+  if(p.invoiceNo){const inv=await find('invoices',r=>same(r.payload.invoiceNo,p.invoiceNo));
+   if(!inv)throw new HttpError(404,`Invoice ${p.invoiceNo} not found`);
+   if(!['finalized','partially_paid','overdue'].includes(inv.status))throw new HttpError(409,`Invoice ${p.invoiceNo} is ${inv.status} and cannot take payments`);
+   if(Number(p.amount)>inv.payload.balance+0.005)throw new HttpError(400,`Amount exceeds invoice balance (৳${inv.payload.balance})`);
+   p.customer=p.customer||inv.payload.customer;}
+  if(p.method==='online_gateway')return 'pending';
+  p.verifiedBy=actor.email||actor.id;return 'verified';
+ }
+ if(k==='refunds'&&!old){
+  const inv=await find('invoices',r=>same(r.payload.invoiceNo,p.invoiceNo));if(!inv)throw new HttpError(404,`Invoice ${p.invoiceNo} not found`);
+  const refundable=money(Number(inv.payload.paid||0)-await refundedSoFar(p.invoiceNo));
+  if(Number(p.amount)<=0||Number(p.amount)>refundable+0.005)throw new HttpError(400,`Refund cannot exceed the refundable captured amount (৳${refundable})`);
+  p.customer=p.customer||inv.payload.customer;p.requestedBy=actor.email||actor.id;return 'requested';
+ }
+ if(k==='transfers'&&!old){
+  if(same(p.fromBranch,p.toBranch))throw new HttpError(400,'Source and destination branch must be different');
+  if(Number(p.quantity)<=0)throw new HttpError(400,'Quantity must be greater than zero');
+  const prod=await find('products',r=>(same(r.payload.name,p.product)||same(r.payload.sku,p.product))&&(!r.payload.location||same(r.payload.location,p.fromBranch)||true));
+  if(!prod)throw new HttpError(404,`Product "${p.product}" not found`);
+  if(Number(prod.payload.quantity)<Number(p.quantity))throw new HttpError(409,`Insufficient stock (${prod.payload.quantity} available)`);
+  p.requestedBy=actor.email||actor.id;p.received=0;return 'requested';
+ }
+ if(k==='purchaseorders'&&!old){p.lines=[];p.total=0;p.orderDate=p.orderDate||today();return 'draft';}
+ if(k==='tasks'&&!old&&String(p.dueDate||'')==='')throw new HttpError(400,'Due date is required');
+ if(k==='memberships'&&p.endDate&&p.startDate&&p.endDate<p.startDate)throw new HttpError(400,'End date cannot be before start date');
+ if(k==='feedback'&&p.rating!==undefined&&(Number(p.rating)<1||Number(p.rating)>5))throw new HttpError(400,'Rating must be between 1 and 5');
+}
+export async function afterSave(def:ResourceDef,row:Row,old:Row|null,actor:Actor,ctx:{warnings:string[]}){
+ const k=def.key;
+ if(k==='leads'&&!old){await emit('lead_created',row,actor);if(row.payload.owner)await notify(actor,row.payload.owner,'New lead assigned',`${row.payload.name} (${row.payload.source||'manual'})`,'lead');}
+ if(k==='appointments'&&!old){await emit('appointment_created',row,actor);if(row.payload.doctor)await notify(actor,row.payload.doctor,'New appointment',`${row.payload.customer} – ${row.payload.service} at ${String(row.payload.dateTime).replace('T',' ')}`,'appointment');}
+ if(k==='payments'&&!old&&row.status==='verified'&&row.payload.invoiceNo){const inv=await find('invoices',r=>same(r.payload.invoiceNo,row.payload.invoiceNo));if(inv)await applyPayment(inv,Number(row.payload.amount),actor,row.payload.receiptNo);}
+ if(k==='schedules'&&['blocked','leave','holiday'].includes(row.payload.type)){
+  const from=String(row.payload.dateFrom||''),to=String(row.payload.dateTo||from);
+  const hits=await findAll('appointments',r=>ACTIVE_APPT.includes(r.status)&&same(r.payload.doctor,row.payload.doctor)&&String(r.payload.dateTime).slice(0,10)>=from&&String(r.payload.dateTime).slice(0,10)<=to);
+  if(hits.length)ctx.warnings.push(`${hits.length} existing booking(s) fall in this period and need rescheduling: ${hits.slice(0,5).map(h=>`${h.payload.customer} (${String(h.payload.dateTime).replace('T',' ')})`).join(', ')}`);
+ }
+ if(k==='notifications'&&old===null)void 0;
+}
+
