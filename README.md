@@ -88,6 +88,11 @@ Module **Social Media Integration** + **Communication Center → Unified Inbox**
 - **Without Meta credentials** use *Connect Account → demo mode* and *Send Test Event*: it runs the same pipeline with realistic Meta payloads (records are tagged `test`, nothing is sent to Meta).
 - Not verified against live Meta here (needs your Meta app, review and accounts). Access tokens are stored in the database and masked in the API; use a secrets manager in production. Voice calls on Messenger/Instagram are not delivered as webhooks: log them as a manual lead / call.
 
+## Reports & Analytics
+195 reports in 15 categories (Executive, Lead & CRM, Social & Communication, Customer, Appointment, Patient & Treatment, Doctor & Staff, Service, Package, Pharmacy & Inventory, Purchase & Supplier, Sales & Billing, Financial & Accounts, Marketing Automation & Retention, Feedback). Each report is computed live from the module data (`apps/api/src/services/reports/*`), shows definitions/assumptions, and supports date presets, branch / employee / doctor / service / package / keyword filters, summary cards, charts, sortable tables, PDF (print), Excel (.xls) and CSV export.
+- API: `GET /api/system/reports/catalog`, `/reports/options`, `/reports/run/:key?from&to&branch&employee&doctor&service&package&q&days` (permission-checked per report).
+- Commission uses the settings `commission_rate_doctor`; VAT uses `vat_rate`. The balance sheet and P&L are management views, not statutory statements.
+
 ## QA
 ```bash
 npm run typecheck

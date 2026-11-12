@@ -6,7 +6,7 @@ export type ActionDef={key:string;label:string;scope:'row'|'page'|'bulk';inputs?
  client?:'create'|'export'|'print'|'import'|'link'|'preview'|'detail';link?:string;preset?:Record<string,any>;tone?:'danger'|'primary'|'good'};
 export type ResourceDef={key:string;label:string;singular:string;fields:FieldDef[];statuses:string[];titleField:string;columns:string[];immutable?:boolean;archiveOnly?:boolean;
  lockedStatuses?:string[];lockedAllow?:string[];autoNumber?:{field:string;prefix:string};clinical?:boolean;dateField?:string;noCreate?:boolean;confirmEdit?:boolean;actions:ActionDef[]};
-export type SubDef={slug:string;label:string;resource:string;view?:'table'|'kanban'|'calendar'|'analytics'|'gallery'|'availability'|'duplicates'|'matrix'|'audit'|'overview'|'import'|'inbox'|'platforms';
+export type SubDef={slug:string;label:string;resource:string;view?:'table'|'kanban'|'calendar'|'analytics'|'gallery'|'availability'|'duplicates'|'matrix'|'audit'|'overview'|'import'|'inbox'|'platforms'|'report';
  filter?:{status?:string[];where?:Record<string,any>;whereNot?:Record<string,any>;special?:'overdue'|'lowstock'|'expiring'|'pkgexpiring'|'social'};columns?:string[];groupBy?:string;dateField?:string;openCreate?:boolean;help?:string};
 export type ModuleDef={key:string;label:string;group:string;icon:string;submodules:SubDef[]};
 
@@ -80,7 +80,7 @@ def('customers','Customers','Customer',['name*','phone*:p','email:e','source','b
 def('segments','Segments','Segment',['name*','type:s(Static|Dynamic)','rule','members:n!','refreshedAt:dt!'],['active','archived'],['name','type','rule','members','refreshedAt','status'],[
  page('create','Create Segment',{client:'create'}),exportPage,row('refresh','Refresh Count',{}),archive]);
 def('tags','Tags','Tag',['name*','color','usage:n!'],['active','archived'],['name','color','usage','status'],[page('create','Add Tag',{client:'create'}),row('recount','Recount Usage',{}),archive]);
-def('feedback','Feedback','Feedback',['customer*','rating:n','comment:x','branch','service','respondedBy'],['new','reviewed','resolved'],['customer','rating','comment','service','status'],[
+def('feedback','Feedback','Feedback',['customer*','rating:n','comment:x','branch','service','doctor','source:s(In-clinic|Google|Facebook|Instagram|Website|WhatsApp)','respondedBy'],['new','reviewed','resolved'],['customer','rating','comment','service','status'],[
  page('create','Add Feedback',{client:'create'}),exportPage,row('review','Mark Reviewed',{from:['new'],to:'reviewed'}),row('resolve','Resolve',{from:['new','reviewed'],to:'resolved',in:['note']})]);
 
 // ───────────── Communication
@@ -296,7 +296,11 @@ export const MODULES:ModuleDef[]=[
   S('payment-collection','Payment Collection','payments',{openCreate:false}),S('payment-history','Payment History','payments'),S('refund-requests','Refund Requests','refunds')]},
  {key:'expenses',label:'Expenses & Cash Register',group:'Finance',icon:'Wallet',submodules:[S('expense-list','Expense List','expenses'),S('expense-categories','Expense Categories','expensecategories'),S('cash-register','Cash Register','cashsessions',{filter:{status:['open']}}),
   S('cash-closing','Cash Closing','cashsessions',{filter:{status:['closed','pending_review','approved']}}),S('reconciliation','Reconciliation','reconciliations')]},
- {key:'reports',label:'Reports & Analytics',group:'Insights',icon:'BarChart3',submodules:[]},
+ {key:'reports',label:'Reports & Analytics',group:'Insights',icon:'BarChart3',submodules:[
+  S('executive','Executive Dashboard','invoices',{view:'report'}),S('lead-crm','Lead & CRM Reports','leads',{view:'report'}),S('social','Social Media & Communication','conversations',{view:'report'}),S('customer','Customer Reports','customers',{view:'report'}),
+  S('appointment','Appointment Reports','appointments',{view:'report'}),S('patient','Patient & Treatment Reports','patients',{view:'report'}),S('staff','Doctor & Staff Reports','staff',{view:'report'}),S('service','Service Reports','services',{view:'report'}),
+  S('package','Package Reports','packages',{view:'report'}),S('inventory','Pharmacy & Inventory Reports','products',{view:'report'}),S('purchase','Purchase & Supplier Reports','purchaseorders',{view:'report'}),S('sales','Sales & Billing Reports','invoices',{view:'report'}),
+  S('finance','Financial & Accounts Reports','invoices',{view:'report'}),S('automation','Marketing Automation & Retention','conversations',{view:'report'}),S('feedback','Feedback & Reviews','feedback',{view:'report'})]},
  {key:'notifications',label:'Notifications',group:'Insights',icon:'Bell',submodules:[S('notification-center','Notification Center','notifications'),S('notification-rules','Notification Rules','automations'),S('delivery-log','Delivery Log','deliverylog')]},
  {key:'branches',label:'Branches & Organization',group:'Administration',icon:'Building2',submodules:[S('organization-overview','Organization Overview','branches',{view:'overview'}),S('branch-list','Branch List','branches'),S('branch-detail','Branch Detail','branches',{columns:['name','code','address','manager','email','invoicePrefix','status']}),
   S('working-hours','Working Hours','branches',{columns:['name','openingHours','holidays','timezone','status']})]},
