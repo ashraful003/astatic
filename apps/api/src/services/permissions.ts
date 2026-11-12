@@ -2,7 +2,7 @@
 import {Actor,loadAll} from './store';
 export const ACTIONS=['view','create','edit','archive','approve','export','print','manage'] as const;
 export const AREAS:{key:string;label:string;resources:string[]}[]=[
- {key:'organization',label:'Organization & settings',resources:['branches','integrations','settings','jobs','backups']},
+ {key:'organization',label:'Organization & settings',resources:['branches','integrations','settings','jobs','backups','dropdownoptions']},
  {key:'campaigns',label:'Marketing & campaigns',resources:['campaigns','channels']},
  {key:'crm',label:'Leads & CRM',resources:['leads','tasks','customers','segments','tags','feedback']},
  {key:'communication',label:'Communication',resources:['conversations','templates','bulkmessages','suppression','automations','automationruns','deliverylog']},

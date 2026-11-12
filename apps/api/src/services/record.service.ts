@@ -2,6 +2,7 @@ import {resourceByKey,ResourceDef,FieldDef} from '../modules/registry';
 import {audit} from './audit.service';
 import {Actor,Row,loadAll,loadOne,insertRow,saveRow,removeRow,resetMemory as resetStore} from './store';
 import {beforeSave,afterSave,beforeList} from './hooks.service';
+import {knownOptions,loadOptionOverrides} from './options.service';
 export type {Actor,Row};
 export class HttpError extends Error{constructor(public status:number,message:string){super(message)}}
 export const resetMemory=()=>resetStore();
@@ -14,7 +15,7 @@ export const res=(key:string):ResourceDef=>{const r=resourceByKey(key);if(!r)thr
 const MASK='••••••';
 
 // ───────────── validation / coercion
-function coerce(f:FieldDef,v:any,errors:string[]){
+function coerce(f:FieldDef,v:any,errors:string[],resKey?:string){
  if(v===undefined||v===null||v==='')return v===''?'':v;
  switch(f.type){
   case 'number':case 'currency':{const n=Number(String(v).replace(/,/g,''));if(!Number.isFinite(n)){errors.push(`${f.label} must be a number`);return v;}if(f.type==='currency')return money(n);return n;}
@@ -24,20 +25,20 @@ function coerce(f:FieldDef,v:any,errors:string[]){
   case 'date':{const s=String(v).slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||isNaN(Date.parse(s)))errors.push(`${f.label} must be a valid date`);return s;}
   case 'datetime':{const s=String(v).slice(0,16);if(isNaN(Date.parse(s)))errors.push(`${f.label} must be a valid date and time`);return s;}
   case 'time':{const s=String(v);if(!/^\d{2}:\d{2}$/.test(s))errors.push(`${f.label} must be a time (HH:MM)`);return s;}
-  case 'select':{const s=String(v);if(f.options&&!f.options.includes(s))errors.push(`${f.label} must be one of: ${f.options.join(', ')}`);return s;}
+  case 'select':{const s=String(v);if(f.options&&!f.options.includes(s)&&!(resKey&&knownOptions(resKey,f.key).includes(s)))errors.push(`${f.label} must be one of: ${[...new Set([...f.options,...(resKey?knownOptions(resKey,f.key):[])])].join(', ')}`);return s;}
   case 'list':return Array.isArray(v)?v:String(v).split(',').map(x=>x.trim()).filter(Boolean);
   case 'file':return typeof v==='object'?v:{name:String(v)};
   default:return typeof v==='string'?v.trim():v;
  }
 }
-export function validate(def:{fields?:FieldDef[]},data:any,opts:{partial?:boolean;system?:boolean;skipRequired?:boolean}={}):Record<string,any>{
+export function validate(def:{fields?:FieldDef[];key?:string},data:any,opts:{partial?:boolean;system?:boolean;skipRequired?:boolean}={}):Record<string,any>{
  const out:Record<string,any>={};const errors:string[]=[];const fields=def.fields||[];
  for(const f of fields){
   if(!opts.system&&(f.readOnly||f.hidden)&&f.type!=='secret'){continue;}
   const has=Object.prototype.hasOwnProperty.call(data,f.key);
   if(!has){if(!opts.partial&&!opts.skipRequired&&f.required)errors.push(`${f.label} is required`);continue;}
   if(f.type==='secret'&&String(data[f.key])===MASK)continue;
-  const v=coerce(f,data[f.key],errors);
+  const v=coerce(f,data[f.key],errors,def.key);
   if(f.required&&(v===''||v===null||v===undefined)&&!opts.skipRequired)errors.push(`${f.label} is required`);
   out[f.key]=v;
  }
@@ -81,6 +82,7 @@ export async function allRecords(key:string,actor:Actor){return loadAll(key,acto
 // ───────────── create / update / delete
 export async function createRecord(key:string,input:any,actor:Actor,opts:{system?:boolean;status?:string}={}):Promise<Row&{warnings?:string[]}>{
  const def=res(key);const data=input||{};
+ await loadOptionOverrides();
  const payload=validate(def,data,{system:opts.system});
  if(opts.system)for(const [k,v] of Object.entries(data))if(k!=='status'&&!(k in payload)&&!def.fields.some(f=>f.key===k)&&v!==undefined)payload[k]=v;
  let status=String(opts.status||data.status||def.statuses[0]);
@@ -96,6 +98,7 @@ export async function createRecord(key:string,input:any,actor:Actor,opts:{system
 }
 export async function updateRecord(key:string,id:string,input:any,actor:Actor){
  const def=res(key);const old=await loadOne(key,id,actor);if(!old)return null;
+ await loadOptionOverrides();
  if(def.immutable)throw new HttpError(409,`${def.label} entries are immutable. Use the available actions instead.`);
  const data={...(input||{})};
  const locked=def.lockedStatuses?.includes(old.status);

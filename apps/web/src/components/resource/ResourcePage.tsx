@@ -28,6 +28,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const [lookups,setLookups]=useState<Record<string,string[]>>({});
  const lookupCache=useRef<Record<string,string[]>>({});
  const LOOKUP:Record<string,[string,Record<string,string>|null]>={customer:['customers',null],patient:['patients',null],doctor:['staff',{role:'doctor'}],service:['services',null],supplier:['suppliers',null],product:['products',null],package:['packages',null]};
+ const lookupRes=useMemo(()=>Object.fromEntries(Object.entries(LOOKUP).map(([k,v])=>[k,v[0]])) as Record<string,string>,[]); // eslint-disable-line
  const needLookups=useCallback(async(fields:Field[])=>{
   const out:Record<string,string[]>={};
   for(const f of fields){const L=LOOKUP[f.key];if(!L||f.type!=='text'||!meta.can(L[0],'view'))continue;
@@ -36,6 +37,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    out[f.key]=lookupCache.current[ck];}
   setLookups(out);
  },[meta]); // eslint-disable-line
+ const refreshLookups=()=>{lookupCache.current={};needLookups(form&&res?res.fields:(act?.action.inputs||[]));};
  const limit=view==='table'?20:view==='gallery'?60:1000;
  const bump=()=>setTick(t=>t+1);
  const formFields=form&&res?res.fields.filter(f=>!f.readOnly&&!f.hidden):[];
@@ -220,14 +222,14 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  return <div>{bar}{res.key==='customerpackages'&&view==='table'&&layout==='table'&&<div className='mb-3 no-print'>{layoutToggle}</div>}{main}
 
  {form&&<Modal title={`${form.mode==='create'?'Create':'Edit'} ${res.singular.toLowerCase()}`} eyebrow={res.label} onClose={closeForm}>
-  <form onSubmit={saveForm} className='p-6'><FormFields lookups={lookups} fields={writable(res.fields)} values={form.values} onChange={(k,v)=>setForm(f=>f&&({...f,values:{...f.values,[k]:v},dirty:true}))}/>
+  <form onSubmit={saveForm} className='p-6'><FormFields lookups={lookups} resourceKey={res.key} lookupRes={lookupRes} onLookupChanged={refreshLookups} fields={writable(res.fields)} values={form.values} onChange={(k,v)=>setForm(f=>f&&({...f,values:{...f.values,[k]:v},dirty:true}))}/>
    {res.lockedStatuses?.includes(form.row?.status||'')&&<p className='text-xs text-amber-700 mt-3'>This record is locked ({pretty(form.row!.status)}). Use the adjustment/amendment actions for changes.</p>}
    {formErr&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-2 mt-4'>{formErr}</p>}
    <div className='flex justify-end gap-2 mt-7'><button type='button' className='btn-outline' onClick={closeForm}>Cancel</button><button className='btn-primary' disabled={busy}><CheckCircle2 size={15}/> {busy?'Saving…':'Save'}</button></div></form></Modal>}
 
  {act&&<Modal title={act.action.label} eyebrow={act.ids?`${act.ids.length} records`:act.row?titleOf(act.row):res.label} onClose={()=>setAct(null)}>
   <div className='p-6'>{act.action.confirm&&<p className='text-sm bg-amber-50 text-amber-800 rounded-xl p-3 mb-4'>{act.action.confirm}</p>}
-   {act.action.inputs&&act.action.inputs.length>0&&<FormFields lookups={lookups} fields={act.action.inputs} values={act.values} onChange={(k,v)=>setAct(a=>a&&({...a,values:{...a.values,[k]:v}}))}/>}
+   {act.action.inputs&&act.action.inputs.length>0&&<FormFields lookups={lookups} resourceKey={res.key} lookupRes={lookupRes} onLookupChanged={refreshLookups} fields={act.action.inputs} values={act.values} onChange={(k,v)=>setAct(a=>a&&({...a,values:{...a.values,[k]:v}}))}/>}
    {formErr&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-2 mt-4'>{formErr}</p>}
    <div className='flex justify-end gap-2 mt-6'><button className='btn-outline' onClick={()=>setAct(null)}>Cancel</button><button className={act.action.tone==='danger'?'btn-primary !bg-red-700':'btn-primary'} disabled={busy} onClick={submitAction}>{busy?'Working…':act.action.label}</button></div></div></Modal>}
 

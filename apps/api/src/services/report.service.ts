@@ -84,7 +84,7 @@ export async function buildReport(type:string,actor:Actor,q:{from?:string;to?:st
  throw new Error('Unknown report');
 }
 export async function dashboard(actor:Actor,scope:string){
- const keys=['leads','appointments','patients','invoices','payments','campaigns','tasks','products','customers','expenses','customerpackages'];
+ const keys=['conversations','leads','appointments','patients','invoices','payments','campaigns','tasks','products','customers','expenses','customerpackages'];
  const d:Record<string,Row[]>={};for(const k of keys)d[k]=await loadAll(k,actor);
  const month=today().slice(0,7);const inv=d.invoices.filter(i=>!['draft','cancelled'].includes(i.status));
  const collected=d.payments.filter(p=>p.status==='verified').reduce((s,p)=>s+num(p.payload.amount),0);
@@ -97,6 +97,8 @@ export async function dashboard(actor:Actor,scope:string){
  return {scope,kpis:{leads:d.leads.length,appointments:d.appointments.length,patients:d.patients.length,revenue:r2(inv.reduce((s,i)=>s+num(i.payload.total),0)),collected:r2(collected),outstanding:r2(inv.reduce((s,i)=>s+num(i.payload.balance),0)),
   conversionRate:pct(conv,d.leads.length),costPerLead:d.campaigns.reduce((s,c)=>s+num(c.payload.leads),0)?r2(spent/d.campaigns.reduce((s,c)=>s+num(c.payload.leads),0)):0,showRate:pct(attended,attended+noShow),appointmentsToday:todayAppts.length,activeCampaigns:d.campaigns.filter(c=>c.status==='active').length,
   overdueTasks:d.tasks.filter(t=>t.status==='pending'&&String(t.payload.dueDate)<new Date().toISOString().slice(0,16)).length,lowStock:low.length,customers:d.customers.length,newLeadsThisMonth:d.leads.filter(l=>l.created_at.slice(0,7)===month).length,
+  unanswered:d.conversations.filter(c=>['new','open','pending'].includes(c.status)&&(c.payload.messages||[])[0]?.dir==='in').length,
+  expiringPackages:d.customerpackages.filter(c=>c.status==='active'&&num(c.payload.available)>0&&String(c.payload.expiryDate||'')>=today()&&String(c.payload.expiryDate||'')<=new Date(Date.now()+30*864e5).toISOString().slice(0,10)).length,
   activePackages:d.customerpackages.filter(c=>c.status==='active').length,expenses:r2(d.expenses.filter(e=>e.status!=='rejected').reduce((s,e)=>s+num(e.payload.amount),0))},
   stages,sources:[...srcMap.entries()].map(([source,count])=>({source,count})).sort((a,b)=>b.count-a.count).slice(0,6),
   today:todayAppts.slice(0,8).map(a=>({id:a.id,customer:a.payload.customer,service:a.payload.service,doctor:a.payload.doctor,time:String(a.payload.dateTime).slice(11,16),status:a.status})),

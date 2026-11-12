@@ -254,6 +254,9 @@ def('settings','General Settings','Setting',['key*','value*','group:s(organizati
 def('jobs','Failed Jobs','Job',['jobName*','type','error:x','attempts:n','lastRunAt:dt'],['failed','retrying','resolved'],['jobName','type','error','attempts','lastRunAt','status'],[exportPage,row('retry','Retry',{from:['failed'],to:'retrying',roles:ADMIN}),row('resolve','Resolve',{from:['failed','retrying'],to:'resolved',in:['note']})],{noCreate:true});
 def('backups','Backup Status','Backup',['backupId*','type:s(full|incremental)','sizeMb:n','completedAt:dt','location'],['succeeded','failed'],['backupId','type','sizeMb','completedAt','location','status'],[exportPage],{immutable:true,noCreate:true});
 
+def('dropdownoptions','Dropdown Options','Option',['resource*','field*','value*','kind:s(custom|hidden)'],['active'],['resource','field','value','kind'],[],{noCreate:true,immutable:true,titleField:'value'});
+/** Business-taxonomy dropdowns the clinic may extend / rename / remove. Workflow dropdowns (status, payment method, movement type…) stay fixed because system logic depends on them. */
+export const EDITABLE_OPTIONS=['leads.source','leads.priority','leads.lostReason','campaigns.objective','campaigns.channel','tasks.type','tasks.priority','appointments.source','feedback.source','templates.category','templates.language','patients.gender','patientfiles.category','integrations.category','automations.actionType'];
 export const RESOURCES=R;
 export const resourceByKey=(key:string)=>R.find(r=>r.key===key);
 export const moduleByKey=resourceByKey; // backwards compatible name

@@ -1,6 +1,7 @@
 // Executes page/row/bulk buttons defined in the registry. Each handler implements the SRS "expected behaviour".
 import {randomBytes} from 'crypto';
 import jwt from 'jsonwebtoken';
+import {loadOptionOverrides} from './options.service';
 import bcrypt from 'bcryptjs';
 import {ActionDef} from '../modules/registry';
 import {pool} from '../db/pool';
@@ -717,7 +718,8 @@ export async function runAction(key:string,id:string|null,actionKey:string,raw:a
  let rec:Row|null=null;
  if(def.scope==='row'){rec=await loadOne(key,String(id),actor);if(!rec)throw new HttpError(404,'Record not found');
   if(def.from&&!def.from.includes(rec.status))throw new HttpError(409,`"${def.label}" is not available while the record is ${rec.status.replace(/_/g,' ')}`);}
- const input=validate({fields:def.inputs||[]},raw||{},{system:true});
+ await loadOptionOverrides();
+ const input=validate({fields:def.inputs||[],key},raw||{},{system:true});
  const h=H[`${key}.${actionKey}`]||H[`*.${actionKey}`];
  const out:any=(h?await h({rec:rec as Row,input,actor,def}):{})||{};
  let status=out.status;let patch=out.patch||{};

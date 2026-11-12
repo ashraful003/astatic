@@ -1,0 +1,99 @@
+'use client';
+import React,{useEffect,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {Plus,Pencil,Trash2,Check,X} from 'lucide-react';
+import {api} from '@/lib/api';
+import {useMeta,Field,Row} from '@/lib/meta';
+import {titleCase} from '@/lib/format';
+import {Modal,useToast} from './ui';
+
+const readFile=(file:File):Promise<any>=>new Promise(res=>{
+ if(file.size>1024*1024){res({name:file.name,type:file.type,size:file.size});return;}
+ const r=new FileReader();r.onload=()=>res({name:file.name,type:file.type,size:file.size,dataUrl:r.result});r.readAsDataURL(file);
+});
+const PRESET:Record<string,Record<string,any>>={doctor:{role:'doctor',designation:'Doctor'}};
+
+// ───────── "+" next to a dropdown: add a value, rename it, delete it
+function OptionsManager({resource,field,label,onClose,onAdded,onRenamed}:{resource:string;field:string;label:string;onClose:()=>void;onAdded:(v:string)=>void;onRenamed:(from:string,to:string)=>void}){
+ const meta=useMeta();const toast=useToast();
+ const base=meta.resources[resource]?.fields.find(f=>f.key===field)?.options||meta.resources[resource]?.actions.flatMap(a=>a.inputs||[]).find(f=>f.key===field)?.options||[];
+ const [list,setList]=useState<string[]>(()=>meta.optionsFor(resource,field,base));
+ const [val,setVal]=useState('');const [edit,setEdit]=useState<{from:string;to:string}|null>(null);const [busy,setBusy]=useState(false);const [err,setErr]=useState('');
+ const url=`/modules/_options/${resource}/${field}`;
+ const canEdit=meta.can(resource,'edit'),canDelete=meta.can(resource,'archive'),canAdd=meta.can(resource,'create');
+ const run=async(fn:()=>Promise<void>)=>{setBusy(true);setErr('');try{await fn();}catch(e:any){setErr(e.message);}finally{setBusy(false);}};
+ const add=()=>run(async()=>{const r:any=await api(url,{method:'POST',body:JSON.stringify({value:val})});setList(r.list);setVal('');onAdded(r.value);meta.reload();toast.push('ok',`“${r.value}” added`);});
+ const rename=()=>edit&&run(async()=>{const r:any=await api(url,{method:'PATCH',body:JSON.stringify(edit)});setList(r.list);onRenamed(edit.from,edit.to);setEdit(null);meta.reload();toast.push('ok',`Renamed${r.recordsUpdated?` — ${r.recordsUpdated} existing record(s) updated`:''}`);});
+ const del=(v:string)=>{if(!confirm(`Delete “${v}” from this dropdown?\nExisting records that already use it keep their value.`))return;run(async()=>{const r:any=await api(`${url}?value=${encodeURIComponent(v)}`,{method:'DELETE'});setList(r.list);meta.reload();toast.push('ok',`“${v}” removed${r.recordsUsing?` (${r.recordsUsing} record(s) still use it)`:''}`);});};
+ return <Modal title={`${label} options`} eyebrow='Dropdown' onClose={onClose}>
+  <div className='p-6'>
+   {canAdd&&<form onSubmit={e=>{e.preventDefault();e.stopPropagation();if(val.trim())add();}} className='flex gap-2 mb-4'><input autoFocus aria-label='New option' className='field' placeholder={`Add a new ${label.toLowerCase()}…`} value={val} onChange={e=>setVal(e.target.value)} maxLength={60}/><button className='btn-primary shrink-0' disabled={busy||!val.trim()}><Plus size={15}/> Add</button></form>}
+   {err&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-2 mb-3'>{err}</p>}
+   <ul className='border border-slate-100 rounded-xl divide-y divide-slate-100 max-h-[320px] overflow-y-auto'>
+    {list.length===0&&<li className='p-4 text-sm text-muted'>No options yet.</li>}
+    {list.map(o=><li key={o} className='flex items-center gap-2 px-3 py-2'>
+     {edit?.from===o?<><input autoFocus aria-label={`Rename ${o}`} className='field !py-1.5' value={edit.to} onChange={e=>setEdit({from:o,to:e.target.value})} onKeyDown={e=>{if(e.key==='Enter')rename();if(e.key==='Escape')setEdit(null);}}/><button className='icon-btn text-green-700' aria-label='Save' disabled={busy} onClick={rename}><Check size={15}/></button><button className='icon-btn' aria-label='Cancel' onClick={()=>setEdit(null)}><X size={15}/></button></>
+      :<><span className='flex-1 text-sm'>{o.replace(/_/g,' ')}</span>{canEdit&&<button className='icon-btn' title='Rename' aria-label={`Rename ${o}`} onClick={()=>setEdit({from:o,to:o})}><Pencil size={14}/></button>}{canDelete&&<button className='icon-btn danger' title='Delete' aria-label={`Delete ${o}`} disabled={busy} onClick={()=>del(o)}><Trash2 size={14}/></button>}</>}
+    </li>)}</ul>
+   <p className='text-[11px] text-muted mt-3'>Renaming updates existing records. Deleting only removes the value from the list; records that already use it are not changed.</p>
+   <div className='flex justify-end mt-4'><button className='btn-outline' onClick={onClose}>Done</button></div>
+  </div></Modal>;
+}
+
+// ───────── "+" next to a lookup dropdown (customer, doctor, service…): add / rename / delete the records themselves
+function LookupManager({resource,presetKey,onClose,onAdded,onRenamed,onChanged}:{resource:string;presetKey:string;onClose:()=>void;onAdded:(name:string)=>void;onRenamed:(from:string,to:string)=>void;onChanged:()=>void}){
+ const meta=useMeta();const toast=useToast();const res=meta.resources[resource];
+ const [rows,setRows]=useState<Row[]|null>(null);const [vals,setVals]=useState<Record<string,any>>({});const [edit,setEdit]=useState<{id:string;from:string;to:string}|null>(null);const [busy,setBusy]=useState(false);const [err,setErr]=useState('');
+ const preset=PRESET[presetKey]||{};const need=res?.fields.filter(f=>f.required&&!f.readOnly&&!f.hidden)||[];
+ const load=()=>api<any>(`/modules/${resource}?limit=300&sort=${res?.titleField}&dir=ASC${preset.role?`&where=${encodeURIComponent(JSON.stringify({role:preset.role}))}`:''}`).then(r=>setRows(r.data.filter((x:Row)=>x.status!=='archived'))).catch(e=>setErr(e.message));
+ useEffect(()=>{load()},[]); // eslint-disable-line
+ if(!res)return null;
+ const tf=res.titleField;const canAdd=meta.can(resource,'create'),canEdit=meta.can(resource,'edit'),canDelete=meta.can(resource,'archive');
+ const run=async(fn:()=>Promise<void>)=>{setBusy(true);setErr('');try{await fn();}catch(e:any){setErr(e.message);}finally{setBusy(false);}};
+ const add=()=>run(async()=>{const missing=need.filter(f=>!vals[f.key]);if(missing.length)throw new Error(`Required: ${missing.map(f=>f.label).join(', ')}`);
+  const r:any=await api(`/modules/${resource}`,{method:'POST',body:JSON.stringify({...preset,...vals})});toast.push('ok',`${res.singular} added`);(r.warnings||[]).forEach((w:string)=>toast.push('info',w));onAdded(String(r.payload[tf]));setVals({});onChanged();await load();});
+ const rename=()=>edit&&run(async()=>{if(!edit.to.trim())throw new Error('Enter a name');await api(`/modules/${resource}/${edit.id}`,{method:'PATCH',body:JSON.stringify({[tf]:edit.to.trim()})});onRenamed(edit.from,edit.to.trim());setEdit(null);toast.push('ok','Renamed');onChanged();await load();});
+ const del=(r:Row)=>{if(!confirm(`Delete “${r.payload[tf]}”? It is archived and its history is kept.`))return;run(async()=>{await api(`/modules/${resource}/${r.id}`,{method:'DELETE'});toast.push('ok','Deleted (archived)');onChanged();await load();});};
+ return <Modal title={`Manage ${res.label.toLowerCase()}`} eyebrow='Dropdown data' onClose={onClose}>
+  <div className='p-6'>
+   {canAdd&&<form onSubmit={e=>{e.preventDefault();e.stopPropagation();add();}} className='mb-4'><p className='text-xs font-semibold text-muted mb-2'>Add new {res.singular.toLowerCase()}</p>
+    <div className='grid sm:grid-cols-2 gap-2'>{need.map(f=><input key={f.key} aria-label={f.label} className='field' placeholder={`${f.label}${f.required?' *':''}`} type={f.type==='number'||f.type==='currency'?'number':'text'} value={vals[f.key]??''} onChange={e=>setVals(v=>({...v,[f.key]:e.target.value}))}/>)}</div>
+    <div className='flex justify-end mt-2'><button className='btn-primary' disabled={busy}><Plus size={15}/> Add</button></div></form>}
+   {err&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-2 mb-3'>{err}</p>}
+   <ul className='border border-slate-100 rounded-xl divide-y divide-slate-100 max-h-[300px] overflow-y-auto'>
+    {!rows&&<li className='p-4 text-sm text-muted'>Loading…</li>}{rows&&rows.length===0&&<li className='p-4 text-sm text-muted'>Nothing here yet.</li>}
+    {(rows||[]).map(r=><li key={r.id} className='flex items-center gap-2 px-3 py-2'>
+     {edit?.id===r.id?<><input autoFocus aria-label='Rename' className='field !py-1.5' value={edit.to} onChange={e=>setEdit({...edit,to:e.target.value})} onKeyDown={e=>{if(e.key==='Enter')rename();if(e.key==='Escape')setEdit(null);}}/><button className='icon-btn text-green-700' aria-label='Save' disabled={busy} onClick={rename}><Check size={15}/></button><button className='icon-btn' aria-label='Cancel' onClick={()=>setEdit(null)}><X size={15}/></button></>
+      :<><span className='flex-1 text-sm truncate'>{String(r.payload[tf]??'')}</span>{canEdit&&!res.immutable&&<button className='icon-btn' title='Rename' aria-label={`Rename ${r.payload[tf]}`} onClick={()=>setEdit({id:r.id,from:String(r.payload[tf]),to:String(r.payload[tf])})}><Pencil size={14}/></button>}{canDelete&&<button className='icon-btn danger' title='Delete' aria-label={`Delete ${r.payload[tf]}`} disabled={busy} onClick={()=>del(r)}><Trash2 size={14}/></button>}</>}
+    </li>)}</ul>
+   <p className='text-[11px] text-muted mt-3'>These are the actual {res.label.toLowerCase()} records. Deleting archives them (history is kept). Full details can be edited on the {res.label} page.</p>
+   <div className='flex justify-end mt-4'><button className='btn-outline' onClick={onClose}>Done</button></div>
+  </div></Modal>;
+}
+
+export function FormFields({fields,values,onChange,disabled,lookups,resourceKey,lookupRes,onLookupChanged}:{fields:Field[];values:Record<string,any>;onChange:(k:string,v:any)=>void;disabled?:boolean;lookups?:Record<string,string[]>;resourceKey?:string;lookupRes?:Record<string,string>;onLookupChanged?:()=>void}){
+ const meta=useMeta();const [mgr,setMgr]=useState<{kind:'opt'|'rec';f:Field}|null>(null);
+ const plusBtn=(f:Field,kind:'opt'|'rec')=><button type='button' disabled={disabled} className='shrink-0 w-10 h-10 rounded-[10px] border border-slate-200 bg-white text-teal grid place-items-center hover:border-gold hover:bg-cream/50' title={kind==='opt'?'Add, rename or delete options':'Add, rename or delete records'} aria-label={`Add or manage ${f.label||titleCase(f.key)}`} onClick={()=>setMgr({kind,f})}><Plus size={16}/></button>;
+ const label=(f:Field,id:string)=><label htmlFor={id} className='label'>{f.label||titleCase(f.key)}{f.required&&<span className='text-red-500'> *</span>}</label>;
+ return <><div className='grid md:grid-cols-2 gap-4'>{fields.map(f=>{
+  const v=values[f.key];const id=`f_${f.key}`;const common={id,disabled,required:f.required,className:'field'};
+  const lres=f.type==='text'?lookupRes?.[f.key]:undefined;
+  if(lres){const can=meta.can(lres,'create');return <div key={f.key}>{label(f,id)}<div className='flex gap-2'><input id={id} list={`dl_${f.key}`} disabled={disabled} required={f.required} autoComplete='off' className='field' placeholder='Type to search…' value={v??''} onChange={e=>onChange(f.key,e.target.value)}/>{can&&plusBtn(f,'rec')}</div><datalist id={`dl_${f.key}`}>{(lookups?.[f.key]||[]).map(o=><option key={o} value={o}/>)}</datalist></div>;}
+  const wide=f.type==='textarea'||f.type==='list';
+  const opts=f.type==='select'?(resourceKey?meta.optionsFor(resourceKey,f.key,f.options):f.options||[]):[];
+  const editable=f.type==='select'&&!!resourceKey&&meta.editableOptions.includes(`${resourceKey}.${f.key}`)&&meta.can(resourceKey,'create');
+  return <div key={f.key} className={wide?'md:col-span-2':''}>
+   {f.type==='boolean'?<label className='flex items-center gap-2 text-sm mt-6'><input type='checkbox' disabled={disabled} checked={!!v} onChange={e=>onChange(f.key,e.target.checked)}/> {f.label||titleCase(f.key)}</label>:<>
+   {label(f,id)}
+   {f.type==='select'?<div className='flex gap-2'><select {...common} value={v??''} onChange={e=>onChange(f.key,e.target.value)}><option value=''>{f.required?'Select…':'—'}</option>{v&&!opts.includes(v)&&<option value={v}>{String(v).replace(/_/g,' ')}</option>}{opts.map(o=><option key={o} value={o}>{o.replace(/_/g,' ')}</option>)}</select>{editable&&plusBtn(f,'opt')}</div>
+   :f.type==='textarea'?<textarea {...common} rows={3} value={v??''} onChange={e=>onChange(f.key,e.target.value)}/>
+   :f.type==='list'?<input {...common} placeholder='Comma separated' value={Array.isArray(v)?v.join(', '):v??''} onChange={e=>onChange(f.key,e.target.value)}/>
+   :f.type==='file'?<div><input id={id} disabled={disabled} type='file' className='field' onChange={async e=>{const file=e.target.files?.[0];if(file)onChange(f.key,await readFile(file));}}/>{v?.name&&<p className='text-[11px] text-muted mt-1'>{v.name} {v.dataUrl?'(stored)':'(metadata only — over 1 MB)'}</p>}</div>
+   :<input {...common} type={f.type==='number'||f.type==='currency'?'number':f.type==='date'?'date':f.type==='datetime'?'datetime-local':f.type==='time'?'time':f.type==='email'?'email':f.type==='secret'?'password':f.type==='phone'?'tel':'text'} step={f.type==='currency'?'0.01':f.type==='number'?'any':undefined} autoComplete='off' value={v??''} onChange={e=>onChange(f.key,e.target.value)}/>}
+   </>}
+  </div>;})}</div>
+  {/* rendered in a portal: the manager has its own forms and must not sit inside the record form */}
+  {typeof document!=='undefined'&&mgr?.kind==='opt'&&resourceKey&&createPortal(<OptionsManager resource={resourceKey} field={mgr.f.key} label={mgr.f.label||titleCase(mgr.f.key)} onClose={()=>setMgr(null)} onAdded={val=>onChange(mgr.f.key,val)} onRenamed={(from,to)=>{if(values[mgr.f.key]===from)onChange(mgr.f.key,to);}}/>,document.body)}
+  {typeof document!=='undefined'&&mgr?.kind==='rec'&&lookupRes?.[mgr.f.key]&&createPortal(<LookupManager resource={lookupRes[mgr.f.key]} presetKey={mgr.f.key} onClose={()=>setMgr(null)} onAdded={name=>onChange(mgr.f.key,name)} onRenamed={(from,to)=>{if(values[mgr.f.key]===from)onChange(mgr.f.key,to);}} onChanged={()=>onLookupChanged?.()}/>,document.body)}
+ </>;
+}

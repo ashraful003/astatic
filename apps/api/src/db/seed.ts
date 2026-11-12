@@ -18,7 +18,7 @@ const day=(n:number)=>new Date(Date.now()+n*864e5).toISOString().slice(0,10);
 const dt=(n:number,h=10,m=0)=>`${day(n)}T${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
 const pick=<T,>(a:T[],i:number)=>a[i%a.length];
 const phone=(i:number)=>`+8801${7+(i%3)}${String(10000000+i*7919).slice(-8)}`;
-const COUNT:Record<string,number>={socialaccounts:4,webhookevents:0,integrationlogs:0,roles:12,users:12,integrations:13,settings:12,templates:8,automations:4,jobs:5,backups:10,servicecategories:6,expensecategories:8,tags:8,segments:6,customers:24,leads:24,staff:12,services:12,products:14,suppliers:6,branches:2,schedules:12,automationruns:8,deliverylog:12};
+const COUNT:Record<string,number>={dropdownoptions:0,socialaccounts:4,webhookevents:0,integrationlogs:0,roles:12,users:12,integrations:13,settings:12,templates:8,automations:4,jobs:5,backups:10,servicecategories:6,expensecategories:8,tags:8,segments:6,customers:24,leads:24,staff:12,services:12,products:14,suppliers:6,branches:2,schedules:12,automationruns:8,deliverylog:12};
 const skip=new Set(['roles','users']); void skip;
 
 function generic(f:FieldDef,i:number,key:string):any{
