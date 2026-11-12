@@ -5,9 +5,9 @@ export type FieldDef={key:string;label:string;type:FieldType;required?:boolean;o
 export type ActionDef={key:string;label:string;scope:'row'|'page'|'bulk';inputs?:FieldDef[];confirm?:string;roles?:string[];from?:string[];to?:string;set?:Record<string,string>;note?:string;
  client?:'create'|'export'|'print'|'import'|'link'|'preview'|'detail';link?:string;preset?:Record<string,any>;tone?:'danger'|'primary'|'good'};
 export type ResourceDef={key:string;label:string;singular:string;fields:FieldDef[];statuses:string[];titleField:string;columns:string[];immutable?:boolean;archiveOnly?:boolean;
- lockedStatuses?:string[];lockedAllow?:string[];autoNumber?:{field:string;prefix:string};clinical?:boolean;dateField?:string;noCreate?:boolean;confirmEdit?:boolean;actions:ActionDef[]};
-export type SubDef={slug:string;label:string;resource:string;view?:'table'|'kanban'|'calendar'|'analytics'|'gallery'|'availability'|'duplicates'|'matrix'|'audit'|'overview'|'import'|'inbox'|'platforms'|'report';
- filter?:{status?:string[];where?:Record<string,any>;whereNot?:Record<string,any>;special?:'overdue'|'lowstock'|'expiring'|'pkgexpiring'|'social'};columns?:string[];groupBy?:string;dateField?:string;openCreate?:boolean;help?:string};
+ formFields?:string[];lockedStatuses?:string[];lockedAllow?:string[];autoNumber?:{field:string;prefix:string};clinical?:boolean;dateField?:string;noCreate?:boolean;confirmEdit?:boolean;actions:ActionDef[]};
+export type SubDef={slug:string;label:string;resource:string;view?:'table'|'kanban'|'calendar'|'analytics'|'gallery'|'availability'|'duplicates'|'matrix'|'audit'|'overview'|'import'|'inbox'|'platforms'|'report'|'workspace';
+ filter?:{status?:string[];where?:Record<string,any>;whereNot?:Record<string,any>;special?:'overdue'|'lowstock'|'expiring'|'pkgexpiring'|'social'|'unassigned'};columns?:string[];groupBy?:string;dateField?:string;openCreate?:boolean;help?:string};
 export type ModuleDef={key:string;label:string;group:string;icon:string;submodules:SubDef[]};
 
 const T:Record<string,FieldType>={t:'text',n:'number',c:'currency',d:'date',dt:'datetime',tm:'time',b:'boolean',e:'email',p:'phone',s:'select',x:'textarea',l:'list',f:'file',k:'secret'};
@@ -20,7 +20,7 @@ export function F(spec:string):FieldDef{
  return {key,label:title(key),type,required:/\*/.test(flags)||undefined,readOnly:/!/.test(flags)||undefined,hidden:/#/.test(flags)||undefined,options:opt?opt[1].split('|'):undefined};
 }
 const FS=(...s:string[])=>s.map(F);
-export const ROLES=['super_admin','clinic_admin','branch_manager','marketing_manager','marketing_executive','receptionist','doctor','nurse','therapist','accountant','inventory_manager','management_viewer'];
+export const ROLES=['super_admin','clinic_admin','branch_manager','marketing_manager','marketing_executive','receptionist','call_center_agent','doctor','nurse','therapist','accountant','inventory_manager','management_viewer'];
 const ADMIN=['clinic_admin','branch_manager'];const FIN=['accountant','clinic_admin','branch_manager'];const INV=['inventory_manager','clinic_admin','branch_manager'];const MKT=['marketing_manager','clinic_admin','branch_manager'];
 const CLIN=['doctor','clinic_admin'];
 type AO=Partial<Omit<ActionDef,'key'|'label'|'scope'|'inputs'>>&{in?:string[]};
@@ -52,16 +52,18 @@ def('channels','Channel Accounts','Channel account',['name*','provider:s(Meta|In
 
 // ───────────── Leads / CRM
 const LEAD_STAGES=['new','contacted','interested','consultation_requested','appointment_booked','visited','converted','lost'];
-def('leads','Leads','Lead',['name*','phone:p','email:e','source:s(Facebook|Messenger|Instagram|Website|WhatsApp|Google Ads|Manual|Import|Referral)','campaign','adId','adName','formId!','externalId!','platformUserId!','conversationId!#','utm','interestedService','priority:s(low|medium|high)','score:n','owner','nextFollowUp:dt','lastContactedAt:dt!','lostReason!','customerId!#','consent:b','notes:x'],
+def('leads','Leads','Lead',['name*','phone:p','email:e','source:s(Facebook|Messenger|Instagram|Website|WhatsApp|Google Ads|Manual|Import|Referral)','campaign','adId','adName','formId!','externalId!','platformUserId!','conversationId!#','utm','interestedService:l','priority:s(low|medium|high)','score:n','owner','nextFollowUp:dt','lastContactedAt:dt!','lostReason!','customerId!#','consent:b','notes:x'],
  [...LEAD_STAGES,'archived'],['name','phone','source','interestedService','priority','owner','nextFollowUp','status'],[
- page('create','Add Lead',{client:'create'}),page('import','Import Leads',{client:'import'}),page('review','Review Duplicates',{client:'link',link:'duplicate-review'}),exportPage,
+ page('create','Add Lead',{client:'create'}),page('import','Import Excel',{client:'import'}),page('review','Review Duplicates',{client:'link',link:'duplicate-review'}),page('distribute','Distribute Unassigned',{tone:'primary',confirm:'Share all unassigned open leads equally between the active call-center agents?'}),exportPage,
  row('assign','Assign',{in:['owner*'],set:{owner:'$owner'},note:'Assigned to $owner'}),
+
  row('change_stage','Change Stage',{in:['stage*:s('+LEAD_STAGES.filter(s=>s!=='lost'&&s!=='converted').join('|')+')']}),
- note,row('log_call','Log Call',{in:['outcome*:s(Answered|No answer|Busy|Wrong number|Call back later)','note:x']}),
+ note,row('log_call','Log Call',{in:['outcome*:s(Connected - Interested|Connected - Needs time|Connected - Not interested|Appointment booked|No answer|Busy|Switched off|Wrong number|Call back later)','summary*:x','durationMin:n','nextStage:s(contacted|interested|consultation_requested|appointment_booked)','nextFollowUp:dt']}),
  row('schedule_followup','Schedule Follow-up',{in:['title*','dueDate*:dt','priority:s(low|medium|high)']}),
  row('send_message','Send Message',{in:['channel*:s(WhatsApp|Email|SMS)','message*:x']}),
  row('convert','Convert',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),tone:'good',confirm:'Convert this lead to a customer? Lead history is kept.'}),
- row('mark_lost','Mark Lost',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),in:['lostReason*:s(Price|Not interested|No response|Chose competitor|Location|Timing|Other)','note:x'],tone:'danger'}),archive],{archiveOnly:true});
+ row('mark_lost','Mark Lost',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),in:['lostReason*:s(Price|Not interested|No response|Chose competitor|Location|Timing|Other)','note:x'],tone:'danger'}),archive],{archiveOnly:true,formFields:['name','phone','email','source','interestedService','priority','nextFollowUp','notes']});
+def('calllogs','Call Log','Call',['lead*','phone:p','agent','outcome','summary:x','durationMin:n','stageAfter','nextFollowUp:dt','calledAt:dt'],['connected','not_connected'],['calledAt','lead','agent','outcome','summary','durationMin','stageAfter','status'],[exportPage],{immutable:true,noCreate:true,titleField:'lead',dateField:'calledAt'});
 def('tasks','Follow-ups & Tasks','Task',['title*','type:s(Call|WhatsApp|Email|Visit|Other)','relatedType:s(Lead|Customer|Appointment|Campaign)','relatedTo','assignee','dueDate*:dt','priority:s(low|medium|high)','outcome!','nextAction','completedAt:dt!'],
  ['pending','completed','unreachable','escalated'],['title','type','relatedTo','assignee','dueDate','priority','status'],[
  page('create','Add Follow-up',{client:'create'}),exportPage,
@@ -157,7 +159,7 @@ def('treatmentsessions','Treatment Sessions','Session',['patient*','procedure*',
  page('create','Record Session',{client:'create'}),exportPage,row('complete','Complete',{from:['scheduled'],to:'completed',tone:'good'}),row('cancel','Cancel',{from:['scheduled'],to:'cancelled'})],{clinical:true});
 
 // ───────────── People
-def('staff','Doctors & Staff','Staff member',['name*','email:e','phone:p','designation','role:s(doctor|nurse|therapist|receptionist|accountant|inventory_manager|marketing_manager|marketing_executive|branch_manager)','specialty','branch','consultationMinutes:n','services:l','joinDate:d','accessRole!'],['active','on_leave','inactive'],['name','designation','role','specialty','branch','consultationMinutes','status'],[
+def('staff','Doctors & Staff','Staff member',['name*','email:e','phone:p','designation','role:s(doctor|nurse|therapist|receptionist|call_center_agent|accountant|inventory_manager|marketing_manager|marketing_executive|branch_manager)','specialty','branch','consultationMinutes:n','services:l','joinDate:d','accessRole!'],['active','on_leave','inactive'],['name','designation','role','specialty','branch','consultationMinutes','status'],[
  page('create','Add Doctor / Staff',{client:'create'}),exportPage,
  row('set_schedule','Set Schedule',{client:'link',link:'@staff:schedule',preset:{doctor:'$name'}}),row('block_time','Block Time',{in:['dateFrom*:d','dateTo*:d','reason*']}),row('assign_service','Assign Service',{in:['service*']}),
  row('assign_role','Assign Role',{in:['accessRole*:s('+ROLES.join('|')+')'],roles:ADMIN}),row('record_attendance','Record Attendance',{in:['date*:d','attendance*:s(present|absent|late|leave)']}),
@@ -239,7 +241,7 @@ def('branches','Branches','Branch',['name*','code*','phone:p','email:e','address
  page('create','Add Branch',{client:'create',roles:['super_admin']}),exportPage,row('assign_manager','Assign Manager',{in:['manager*']}),row('configure_hours','Configure Hours',{in:['openingHours*','holidays']}),row('configure_services','Configure Services',{in:['services*']}),
  row('activate','Activate',{from:['inactive'],to:'active',tone:'good'}),row('deactivate','Deactivate',{from:['active'],to:'inactive',confirm:'Deactivate branch? New operations are blocked but history is preserved.',tone:'danger'})],{archiveOnly:true});
 def('users','Users','User',['name*','email*:e','role*:s('+ROLES.join('|')+')','branch','phone:p','mfaEnabled:b','lastLogin:dt!'],['invited','active','disabled'],['name','email','role','branch','mfaEnabled','lastLogin','status'],[
- page('invite','Invite User',{in:['name*','email*:e','role*:s('+ROLES.join('|')+')','branch'],tone:'primary',roles:ADMIN}),exportPage,
+ page('invite','Create Login',{in:['name*','email*:e','password','role*:s('+ROLES.join('|')+')','branch'],tone:'primary',roles:ADMIN}),exportPage,
  row('assign_role','Assign Role',{in:['role*:s('+ROLES.join('|')+')'],roles:ADMIN}),row('assign_branch','Assign Branch',{in:['branch*'],roles:ADMIN}),
  row('reset_access','Reset Access',{in:[],confirm:'Generate a new temporary password?',roles:ADMIN}),row('disable','Disable',{from:['active','invited'],to:'disabled',confirm:'Revoke access and sessions?',roles:ADMIN,tone:'danger'}),row('enable','Reactivate',{from:['disabled'],to:'active',roles:ADMIN})],{noCreate:true,archiveOnly:true});
 def('roles','Roles','Role',['roleKey*','label','description:x','permissions:l!#'],['active'],['roleKey','label','description'],[exportPage],{noCreate:true});
@@ -263,13 +265,14 @@ export const moduleByKey=resourceByKey; // backwards compatible name
 
 const S=(slug:string,label:string,resource:string,o:Partial<SubDef>={}):SubDef=>({slug,label,resource,...o});
 export const MODULES:ModuleDef[]=[
- {key:'campaigns',label:'Marketing & Campaigns',group:'Marketing',icon:'Megaphone',submodules:[S('campaigns','Campaigns','campaigns'),S('channel-accounts','Channel Accounts','channels'),S('campaign-calendar','Campaign Calendar','campaigns',{view:'calendar',dateField:'startDate'}),
-  S('budget-tracker','Budget Tracker','campaigns',{view:'analytics',groupBy:'channel',help:'Budget is planned spend, not verified platform spend.'}),S('campaign-analytics','Campaign Analytics','campaigns',{view:'analytics',groupBy:'status',help:'Platform-reported metrics are distinguished from manual estimates via the Metrics Source field.'}),
-  S('source-analytics','Source Analytics','leads',{view:'analytics',groupBy:'source'})]},
- {key:'leads',label:'Leads & Pipeline',group:'CRM',icon:'ClipboardList',submodules:[S('lead-list','Lead List','leads'),S('pipeline','Pipeline Kanban','leads',{view:'kanban'}),S('follow-up-queue','Follow-up Queue','tasks',{filter:{status:['pending','escalated']}}),
-  S('import-leads','Import Leads','leads',{view:'import'}),S('duplicate-review','Duplicate Review','leads',{view:'duplicates'}),S('lost-reasons','Lost Reasons','leads',{view:'analytics',groupBy:'lostReason',filter:{status:['lost']}})]},
- {key:'customers',label:'Customers & CRM',group:'CRM',icon:'Users',submodules:[S('customer-list','Customer List','customers'),S('customer-360','Customer 360','customers',{help:'Use “View 360” on a customer to see leads, appointments, invoices, packages and conversations.'}),
-  S('segments','Segments','segments'),S('tags','Tags','tags'),S('feedback','Feedback','feedback'),S('duplicate-merge','Duplicate Merge','customers',{view:'duplicates'})]},
+ {key:'leads',label:'Leads & Pipeline',group:'CRM',icon:'ClipboardList',submodules:[S('lead-list','Leads','leads',{view:'workspace',help:'Everything about your leads in one place: switch between List and Board, filter, and see the numbers.'}),S('follow-up-queue','Follow-up Queue','tasks',{filter:{status:['pending','escalated']}}),
+S('duplicate-review','Duplicate Review','leads',{view:'duplicates'}),S('source-analytics','Lead Sources','leads',{view:'analytics',groupBy:'source',filter:{status:[...LEAD_STAGES]},help:'Where your leads come from and which channel converts best.'}),S('lost-reasons','Lost Reasons','leads',{view:'analytics',groupBy:'lostReason',filter:{status:['lost']}})]},
+ {key:'callcenter',label:'Call Center',group:'CRM',icon:'Phone',submodules:[S('lead-queue','Lead Queue','leads',{filter:{status:['new','contacted','interested','consultation_requested','appointment_booked']},columns:['name','phone','source','owner','status','lastContactedAt','nextFollowUp'],help:'Open this to work leads: use Log Call on a lead after every call. Stage, follow-up and history update automatically.'}),
+  S('unassigned','Unassigned Leads','leads',{filter:{special:'unassigned'},columns:['name','phone','source','priority','campaign','status']}),
+  S('agent-performance','Agent Performance','leads',{view:'analytics',groupBy:'owner',filter:{status:[...LEAD_STAGES]},help:'Leads handed to each agent and how many became customers.'}),
+  S('call-log','Call Log','calllogs'),S('calls-by-agent','Calls by Agent','calllogs',{view:'analytics',groupBy:'agent'}),S('call-outcomes','Call Outcomes','calllogs',{view:'analytics',groupBy:'outcome'}),
+  S('follow-ups','Follow-up Queue','tasks',{filter:{status:['pending','escalated']}})]},
+ {key:'customers',label:'Customers & CRM',group:'CRM',icon:'Users',submodules:[S('customer-list','Customers','customers',{view:'workspace',help:'All your customers in one place. Use “View 360” on a row to see their leads, appointments, invoices, packages and messages.'})]},
  {key:'tasks',label:'Follow-ups & Tasks',group:'CRM',icon:'CalendarCheck',submodules:[S('task-list','Task List','tasks'),S('follow-up-calendar','Follow-up Calendar','tasks',{view:'calendar',dateField:'dueDate'}),S('overdue-tasks','Overdue Tasks','tasks',{filter:{special:'overdue'}}),S('team-workload','Team Workload','tasks',{view:'analytics',groupBy:'assignee'})]},
  {key:'conversations',label:'Communication Center',group:'Communication',icon:'MessageSquare',submodules:[S('unified-inbox','Unified Inbox','conversations',{view:'inbox',help:'Facebook, Messenger, Instagram and WhatsApp messages in one place. Replies follow each channel\'s 24-hour messaging window.'}),S('all-conversations','All Conversations','conversations'),S('templates','Templates','templates'),S('bulk-messaging','Bulk Messaging','bulkmessages'),
   S('automation','Automation','automations'),S('automation-runs','Automation Runs','automationruns'),S('suppression-list','Suppression List','suppression'),S('consent-center','Consent Center','customers',{columns:['name','phone','email','marketingConsent','status'],help:'Opted-out customers are excluded from marketing sends.'})]},

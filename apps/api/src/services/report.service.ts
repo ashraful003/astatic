@@ -83,6 +83,22 @@ export async function buildReport(type:string,actor:Actor,q:{from?:string;to?:st
  }
  throw new Error('Unknown report');
 }
+
+// ── Call-center "My Work": everything assigned that still needs action. The goal is to bring "toDo" to zero each day.
+export async function myWork(actor:Actor,agentName?:string){
+ const a=agentName&&actor.role!=='call_center_agent'?{...actor,role:'call_center_agent',name:agentName}:actor;
+ const now=new Date().toISOString().slice(0,16);const day=now.slice(0,10);
+ const leads=(await loadAll('leads',a)).filter(r=>!['archived','lost','converted'].includes(r.status));
+ const tasks=(await loadAll('tasks',a)).filter(r=>['pending','escalated'].includes(r.status)&&String(r.payload.dueDate||'').slice(0,10)<=day);
+ const calls=(await loadAll('calllogs',a)).filter(r=>String(r.payload.calledAt||'').slice(0,10)===day);
+ const fresh=leads.filter(l=>l.status==='new'&&!(Number(l.payload.callCount)>0)).sort((x,y)=>x.created_at.localeCompare(y.created_at));
+ const lead=(r:Row)=>({id:r.id,name:r.payload.name,phone:r.payload.phone,source:r.payload.source,interestedService:r.payload.interestedService,status:r.status,priority:r.payload.priority,lastContactedAt:r.payload.lastContactedAt,callCount:Number(r.payload.callCount)||0});
+ const follow=tasks.map(t=>{const l=leads.find(x=>x.payload.name===t.payload.relatedTo);return {id:t.id,title:t.payload.title,type:t.payload.type,dueDate:t.payload.dueDate,overdue:String(t.payload.dueDate||'')<now,lead:l?lead(l):null,relatedTo:t.payload.relatedTo};}).sort((x,y)=>String(x.dueDate).localeCompare(String(y.dueDate)));
+ const done=calls.length;const toDo=fresh.length+follow.length;
+ return {agent:a.name||'',toDo,newLeads:fresh.map(lead),followUps:follow,callsToday:done,connectedToday:calls.filter(c=>c.status==='connected').length,openLeads:leads.length,
+  byStage:['new','contacted','interested','consultation_requested','appointment_booked','visited'].map(s=>({stage:s,count:leads.filter(l=>l.status===s).length})),
+  recentCalls:calls.sort((x,y)=>String(y.payload.calledAt).localeCompare(String(x.payload.calledAt))).slice(0,8).map(c=>({lead:c.payload.lead,outcome:c.payload.outcome,summary:c.payload.summary,calledAt:c.payload.calledAt}))};
+}
 export async function dashboard(actor:Actor,scope:string){
  const keys=['conversations','leads','appointments','patients','invoices','payments','campaigns','tasks','products','customers','expenses','customerpackages'];
  const d:Record<string,Row[]>={};for(const k of keys)d[k]=await loadAll(k,actor);

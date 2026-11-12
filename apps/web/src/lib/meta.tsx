@@ -6,7 +6,7 @@ import {useAuth} from '@/components/AuthProvider';
 export type FieldType='text'|'number'|'currency'|'date'|'datetime'|'time'|'boolean'|'email'|'phone'|'select'|'textarea'|'list'|'file'|'secret';
 export type Field={key:string;label:string;type:FieldType;required?:boolean;options?:string[];readOnly?:boolean;hidden?:boolean};
 export type Action={key:string;label:string;scope:'row'|'page'|'bulk';inputs?:Field[];confirm?:string;roles?:string[];from?:string[];to?:string;client?:'create'|'export'|'print'|'import'|'link'|'preview'|'detail';link?:string;preset?:Record<string,any>;tone?:'danger'|'primary'|'good'};
-export type Resource={key:string;label:string;singular:string;fields:Field[];statuses:string[];titleField:string;columns:string[];immutable?:boolean;archiveOnly?:boolean;lockedStatuses?:string[];lockedAllow?:string[];noCreate?:boolean;confirmEdit?:boolean;clinical?:boolean;dateField?:string;actions:Action[]};
+export type Resource={key:string;label:string;singular:string;fields:Field[];statuses:string[];titleField:string;columns:string[];immutable?:boolean;archiveOnly?:boolean;formFields?:string[];lockedStatuses?:string[];lockedAllow?:string[];noCreate?:boolean;confirmEdit?:boolean;clinical?:boolean;dateField?:string;actions:Action[]};
 export type Sub={slug:string;label:string;resource:string;view?:string;filter?:{status?:string[];where?:Record<string,any>;whereNot?:Record<string,any>;special?:string};columns?:string[];groupBy?:string;dateField?:string;openCreate?:boolean;help?:string};
 export type Mod={key:string;label:string;group:string;icon:string;submodules:Sub[]};
 export type Row={id:string;module_key:string;branch_id?:string|null;payload:Record<string,any>;status:string;created_at:string;updated_at:string};

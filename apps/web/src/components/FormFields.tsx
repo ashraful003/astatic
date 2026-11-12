@@ -41,6 +41,24 @@ function OptionsManager({resource,field,label,onClose,onAdded,onRenamed}:{resour
 }
 
 // ───────── "+" next to a lookup dropdown (customer, doctor, service…): add / rename / delete the records themselves
+// Dropdown with checkboxes: pick several values; chips show what is selected.
+function MultiPick({id,options,value,onChange,disabled,placeholder}:{id:string;options:string[];value:string[];onChange:(v:string[])=>void;disabled?:boolean;placeholder?:string}){
+ const [open,setOpen]=useState(false);const [q,setQ]=useState('');
+ const all=[...options,...value.filter(v=>!options.includes(v))];
+ const shown=all.filter(o=>o.toLowerCase().includes(q.toLowerCase()));
+ const toggle=(o:string)=>onChange(value.includes(o)?value.filter(x=>x!==o):[...value,o]);
+ return <div className='relative flex-1 min-w-0'>
+  <button id={id} type='button' disabled={disabled} aria-haspopup='listbox' aria-expanded={open} onClick={()=>setOpen(o=>!o)} className='field w-full min-h-[40px] flex items-center gap-1.5 flex-wrap text-left !py-1.5'>
+   {value.length===0?<span className='text-muted'>{placeholder||'Select…'}</span>:value.map(v=><span key={v} className='inline-flex items-center gap-1 bg-cream text-teal rounded-md pl-2 pr-1 py-0.5 text-[12.5px]'>{v}<span role='button' aria-label={`Remove ${v}`} className='w-4 h-4 grid place-items-center rounded hover:bg-white/70' onClick={e=>{e.stopPropagation();toggle(v);}}>×</span></span>)}
+   <span className='ml-auto text-muted text-xs'>▾</span></button>
+  {open&&<><div className='fixed inset-0 z-30' onClick={()=>setOpen(false)}/>
+   <div className='absolute z-40 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl'>
+    <div className='p-2 border-b border-slate-100'><input autoFocus className='field !py-1.5 text-[13px]' placeholder='Search…' value={q} onChange={e=>setQ(e.target.value)}/></div>
+    <ul role='listbox' aria-multiselectable='true' className='max-h-56 overflow-y-auto py-1'>{shown.length===0?<li className='px-3 py-3 text-sm text-muted'>Nothing found. Use + to add one.</li>:shown.map(o=><li key={o}><label className='flex items-center gap-2.5 px-3 py-2 text-sm hover:bg-slate-50 cursor-pointer'><input type='checkbox' checked={value.includes(o)} onChange={()=>toggle(o)}/>{o}</label></li>)}</ul>
+    <div className='flex justify-between items-center px-3 py-2 border-t border-slate-100 text-[12px] text-muted'><span>{value.length} selected</span><button type='button' className='text-teal font-medium' onClick={()=>setOpen(false)}>Done</button></div></div></>}
+ </div>;
+}
+
 function LookupManager({resource,presetKey,onClose,onAdded,onRenamed,onChanged}:{resource:string;presetKey:string;onClose:()=>void;onAdded:(name:string)=>void;onRenamed:(from:string,to:string)=>void;onChanged:()=>void}){
  const meta=useMeta();const toast=useToast();const res=meta.resources[resource];
  const [rows,setRows]=useState<Row[]|null>(null);const [vals,setVals]=useState<Record<string,any>>({});const [edit,setEdit]=useState<{id:string;from:string;to:string}|null>(null);const [busy,setBusy]=useState(false);const [err,setErr]=useState('');
@@ -77,7 +95,9 @@ export function FormFields({fields,values,onChange,disabled,lookups,resourceKey,
  const label=(f:Field,id:string)=><label htmlFor={id} className='label'>{f.label||titleCase(f.key)}{f.required&&<span className='text-red-500'> *</span>}</label>;
  return <><div className='grid md:grid-cols-2 gap-4'>{fields.map(f=>{
   const v=values[f.key];const id=`f_${f.key}`;const common={id,disabled,required:f.required,className:'field'};
-  const lres=f.type==='text'?lookupRes?.[f.key]:undefined;
+  const lres=f.type==='text'||f.type==='list'?lookupRes?.[f.key]:undefined;
+  if(lres&&f.type==='list'){const can=meta.can(lres,'create');const sel:string[]=Array.isArray(v)?v.map(String):v?String(v).split(/[,;]/).map(x=>x.trim()).filter(Boolean):[];
+   return <div key={f.key}>{label(f,id)}<div className='flex gap-2'><MultiPick id={id} disabled={disabled} options={lookups?.[f.key]||[]} value={sel} onChange={n=>onChange(f.key,n)} placeholder='Select one or more…'/>{can&&plusBtn(f,'rec')}</div></div>;}
   if(lres){const can=meta.can(lres,'create');return <div key={f.key}>{label(f,id)}<div className='flex gap-2'><input id={id} list={`dl_${f.key}`} disabled={disabled} required={f.required} autoComplete='off' className='field' placeholder='Type to search…' value={v??''} onChange={e=>onChange(f.key,e.target.value)}/>{can&&plusBtn(f,'rec')}</div><datalist id={`dl_${f.key}`}>{(lookups?.[f.key]||[]).map(o=><option key={o} value={o}/>)}</datalist></div>;}
   const wide=f.type==='textarea'||f.type==='list';
   const opts=f.type==='select'?(resourceKey?meta.optionsFor(resourceKey,f.key,f.options):f.options||[]):[];
@@ -94,6 +114,6 @@ export function FormFields({fields,values,onChange,disabled,lookups,resourceKey,
   </div>;})}</div>
   {/* rendered in a portal: the manager has its own forms and must not sit inside the record form */}
   {typeof document!=='undefined'&&mgr?.kind==='opt'&&resourceKey&&createPortal(<OptionsManager resource={resourceKey} field={mgr.f.key} label={mgr.f.label||titleCase(mgr.f.key)} onClose={()=>setMgr(null)} onAdded={val=>onChange(mgr.f.key,val)} onRenamed={(from,to)=>{if(values[mgr.f.key]===from)onChange(mgr.f.key,to);}}/>,document.body)}
-  {typeof document!=='undefined'&&mgr?.kind==='rec'&&lookupRes?.[mgr.f.key]&&createPortal(<LookupManager resource={lookupRes[mgr.f.key]} presetKey={mgr.f.key} onClose={()=>setMgr(null)} onAdded={name=>onChange(mgr.f.key,name)} onRenamed={(from,to)=>{if(values[mgr.f.key]===from)onChange(mgr.f.key,to);}} onChanged={()=>onLookupChanged?.()}/>,document.body)}
+  {typeof document!=='undefined'&&mgr?.kind==='rec'&&lookupRes?.[mgr.f.key]&&createPortal(<LookupManager resource={lookupRes[mgr.f.key]} presetKey={mgr.f.key} onClose={()=>setMgr(null)} onAdded={name=>onChange(mgr.f.key,mgr.f.type==='list'?[...(Array.isArray(values[mgr.f.key])?values[mgr.f.key]:values[mgr.f.key]?String(values[mgr.f.key]).split(/[,;]/).map((x:string)=>x.trim()):[]),name]:name)} onRenamed={(from,to)=>{if(Array.isArray(values[mgr.f.key]))onChange(mgr.f.key,values[mgr.f.key].map((x:string)=>x===from?to:x));else if(values[mgr.f.key]===from)onChange(mgr.f.key,to);}} onChanged={()=>onLookupChanged?.()}/>,document.body)}
  </>;
 }

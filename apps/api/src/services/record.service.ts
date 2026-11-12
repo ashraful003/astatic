@@ -60,10 +60,11 @@ export function matches(row:Row,def:ResourceDef,q:string,status:string,o:ListOpt
  for(const [k,v] of Object.entries(o.f||{}))if(v!==''&&!(Array.isArray(p[k])?p[k].map(String).includes(v):eq(p[k],v)))return false;
  if(o.special==='overdue'&&!(row.status==='pending'&&String(p.dueDate||'')<nowIso()))return false;
  if(o.special==='lowstock'&&!(Number(p.quantity)<=Number(p.reorderLevel)&&row.status!=='archived'))return false;
+ if(o.special==='unassigned'&&(String(p.owner||'').trim()!==''||['converted','lost','archived'].includes(row.status)))return false;
  if(o.special==='social'&&!['Facebook','Messenger','Instagram','WhatsApp'].includes(String(p.source)))return false;
  if(o.special==='expiring'&&!(['available','blocked','expired'].includes(row.status)&&Number(p.quantity)>0&&String(p.expiryDate||'')<=new Date(Date.now()+60*864e5).toISOString().slice(0,10)))return false;
  if(o.special==='pkgexpiring'&&!(['active','expired'].includes(row.status)&&Number(p.available)>0&&String(p.expiryDate||'')<=new Date(Date.now()+30*864e5).toISOString().slice(0,10)))return false;
- if(o.dateField&&(o.from||o.to)){const d=String(p[o.dateField]||'').slice(0,10);if(!d||(o.from&&d<o.from)||(o.to&&d>o.to))return false;}
+ if(o.dateField&&(o.from||o.to)){const d=String(o.dateField==='created_at'?row.created_at:p[o.dateField]||'').slice(0,10);if(!d||(o.from&&d<o.from)||(o.to&&d>o.to))return false;}
  if(q){const s=q.toLowerCase();if(!def.fields.some(f=>f.type!=='secret'&&JSON.stringify(p[f.key]??'').toLowerCase().includes(s))&&!row.status.includes(s))return false;}
  return true;
 }

@@ -2,7 +2,7 @@
 // → CRM leads + Unified Inbox conversations. One engine for all platforms.
 import crypto from 'crypto';
 import {Row} from './store';
-import {SYSTEM,sys,find,findAll,patchRow,notify} from './hooks.service';
+import {SYSTEM,sys,find,findAll,patchRow,notify,pickAgent} from './hooks.service';
 import {HttpError,normalizePhone,nowIso} from './record.service';
 
 export type Platform='facebook'|'messenger'|'instagram'|'whatsapp';
@@ -53,13 +53,7 @@ const seen=(key:string)=>find('webhookevents',r=>r.payload.eventKey===key&&['pro
 void seen;
 
 // ── lead capture + assignment
-async function autoAssign():Promise<string>{
- const staff=await findAll('staff',r=>r.status==='active'&&['marketing_executive','receptionist'].includes(r.payload.role));
- if(!staff.length)return '';
- const leads=await findAll('leads',r=>!['archived','lost','converted'].includes(r.status));
- const load=(n:string)=>leads.filter(l=>same(l.payload.owner,n)).length;
- return staff.map(s=>String(s.payload.name)).sort((a,b)=>load(a)-load(b))[0];
-}
+const autoAssign=()=>pickAgent();
 type LeadIn={source:string;name?:string;phone?:string;email?:string;campaign?:string;adId?:string;adName?:string;formId?:string;externalId?:string;platformUserId?:string;note?:string;simulated?:boolean};
 export async function captureLead(o:LeadIn):Promise<{lead:Row;duplicate:boolean}>{
  const phone=o.phone?normalizePhone(o.phone):'';const email=lc(o.email);

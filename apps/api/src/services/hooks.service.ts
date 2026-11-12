@@ -141,11 +141,23 @@ async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ct
  }
  if(old&&String(old.payload.dateTime)!==String(p.dateTime)&&old.status!=='pending')ctx.warnings.push('Date/time changed — use Reschedule to keep history.');
 }
+
+// ── call-center distribution: new leads go to the active call-center agent with the fewest open leads
+export async function pickAgent():Promise<string>{
+ const all=await findAll('staff',r=>r.status==='active');
+ const agents=all.filter(r=>r.payload.role==='call_center_agent');
+ const pool=agents.length?agents:all.filter(r=>['marketing_executive','receptionist'].includes(r.payload.role));
+ if(!pool.length)return '';
+ const open=await findAll('leads',r=>!['archived','lost','converted'].includes(r.status));
+ const load=(n:string)=>open.filter(l=>same(l.payload.owner,n)).length;
+ return pool.map(s=>String(s.payload.name)).sort((a,b)=>load(a)-load(b)||a.localeCompare(b))[0];
+}
 export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|null,actor:Actor,ctx:{warnings:string[]},status:string):Promise<string|void>{
  const k=def.key;
  if(!old&&def.autoNumber&&!p[def.autoNumber.field])p[def.autoNumber.field]=await nextNumber(def);
  if(['leads','customers','patients','staff','suppliers','branches'].includes(k)&&p.phone)p.phone=normalizePhone(p.phone);
  if(p.email)p.email=normalizeEmail(p.email);
+ if(k==='leads'&&!old&&!String(p.owner||'').trim()){const o=actor.role==='call_center_agent'&&actor.name?actor.name:await pickAgent();if(o)p.owner=o;}
  if(k==='leads'||k==='customers'||k==='patients'){
   const others=await findAll(k,r=>r.id!==old?.id&&r.status!=='archived'&&r.status!=='merged'&&((p.phone&&normalizePhone(r.payload.phone)===p.phone)||(p.email&&normalizeEmail(r.payload.email)===p.email)));
   if(others.length)ctx.warnings.push(`Possible duplicate of "${others[0].payload.name}" (same phone/email). Use Duplicate Review to merge.`);

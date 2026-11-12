@@ -45,7 +45,7 @@ export class Ctx{
   const f=this.f,p=r.payload;
   if(f.employee){const has=EMP.filter(k=>p[k]!==undefined);if(has.length&&!has.some(k=>same(p[k],f.employee)))return false;}
   if(f.doctor&&p.doctor!==undefined&&!same(p.doctor,f.doctor))return false;
-  if(f.service){const has=SVC.filter(k=>p[k]!==undefined);if(has.length&&!has.some(k=>same(p[k],f.service)))return false;}
+  if(f.service){const has=SVC.filter(k=>p[k]!==undefined);if(has.length&&!has.some(k=>Array.isArray(p[k])?p[k].some((x:any)=>same(x,f.service)):same(p[k],f.service)))return false;}
   if(f.package&&p.package!==undefined&&!same(p.package,f.package))return false;
   if(f.q&&!JSON.stringify(p).toLowerCase().includes(lc(f.q))&&!r.status.includes(lc(f.q)))return false;
   return true;

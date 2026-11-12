@@ -83,7 +83,27 @@ H['channels.sync']=async()=>({message:'Sync adapter is not configured, so no rem
 H['channels.connect']=async({input})=>({patch:{accountId:input.accountId,lastSync:undefined},message:'Connection details saved. Live API verification needs Revere-owned provider credentials.'});
 // ───────────── leads
 H['leads.change_stage']=async({rec,input,actor})=>{await emit('lead_stage_changed',{...rec,status:input.stage},actor);return {status:input.stage,activity:['Stage changed',`${rec.status} → ${input.stage}`]};};
-H['leads.log_call']=async({rec,input})=>({patch:{lastContactedAt:nowIso()},status:rec.status==='new'?'contacted':undefined,activity:['Call logged',`${input.outcome}${input.note?': '+input.note:''}`],message:'Call outcome recorded'});
+const ORDER=['new','contacted','interested','consultation_requested','appointment_booked','visited'];
+const NOT_CONNECTED=['No answer','Busy','Switched off','Wrong number','Call back later'];
+H['leads.log_call']=async({rec,input,actor})=>{
+ const connected=!NOT_CONNECTED.includes(input.outcome);
+ const target=input.nextStage||(input.outcome==='Appointment booked'?'appointment_booked':input.outcome==='Connected - Interested'?'interested':'contacted');
+ const cur=ORDER.indexOf(rec.status);const next=cur>=0&&ORDER.indexOf(target)>cur?target:(rec.status==='new'?'contacted':rec.status);
+ const agent=rec.payload.owner||who(actor);const created:any[]=[];
+ const log=await sys('calllogs',{lead:rec.payload.name,phone:rec.payload.phone||'',agent,outcome:input.outcome,summary:input.summary,durationMin:Number(input.durationMin)||0,stageAfter:next,nextFollowUp:input.nextFollowUp||'',calledAt:nowIso(),leadId:rec.id},connected?'connected':'not_connected',actor);created.push(link(log));
+ if(input.nextFollowUp){const t=await sys('tasks',{title:`Call back ${rec.payload.name}`,type:'Call',relatedType:'Lead',relatedTo:rec.payload.name,assignee:agent,dueDate:input.nextFollowUp,priority:'medium'},'pending',actor);created.push(link(t));}
+ return {patch:{lastContactedAt:nowIso(),callCount:(Number(rec.payload.callCount)||0)+1,nextFollowUp:input.nextFollowUp||rec.payload.nextFollowUp},status:next!==rec.status?next:undefined,created,
+  activity:[`Call — ${input.outcome}`,`${agent}${input.durationMin?` · ${input.durationMin} min`:''}: ${input.summary}${input.nextFollowUp?` · next call ${String(input.nextFollowUp).replace('T',' ')}`:''}`],message:`Call logged${next!==rec.status?` · stage → ${next.replace(/_/g,' ')}`:''}`};
+};
+H['leads.distribute']=async({actor})=>{
+ const agents=(await findAll('staff',r=>r.status==='active'&&r.payload.role==='call_center_agent')).map(r=>String(r.payload.name));
+ if(!agents.length)throw new HttpError(409,'No active call-center agents. Add staff with the role "call center agent" first.');
+ const open=await findAll('leads',r=>!['archived','lost','converted'].includes(r.status));
+ const load=new Map(agents.map(n=>[n,open.filter(l=>same(l.payload.owner,n)).length]));
+ const un=open.filter(l=>!String(l.payload.owner||'').trim()).sort((a,b)=>a.created_at.localeCompare(b.created_at));
+ for(const l of un){const to=[...load.entries()].sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0]))[0][0];load.set(to,(load.get(to)||0)+1);await patchRow(l,{owner:to},actor,['Assigned',`Auto-distributed to ${to}`]);await notify(actor,to,'New lead assigned',String(l.payload.name),'assignment');}
+ return {message:un.length?`${un.length} lead(s) shared between ${agents.length} agent(s).`:'No unassigned leads — everything already has an owner.'};
+};
 H['leads.schedule_followup']=async({rec,input,actor})=>{
  const t=await sys('tasks',{title:input.title,type:'Call',relatedType:'Lead',relatedTo:rec.payload.name,assignee:rec.payload.owner||who(actor),dueDate:input.dueDate,priority:input.priority||'medium'},'pending',actor);
  return {patch:{nextFollowUp:input.dueDate},created:[link(t)],activity:['Follow-up scheduled',`${input.title} — ${String(input.dueDate).replace('T',' ')}`],message:'Follow-up task created'};
@@ -622,12 +642,14 @@ H['branches.configure_hours']=async({input})=>({patch:{openingHours:input.openin
 H['branches.configure_services']=async({input})=>({patch:{services:input.services.split?input.services.split(','):input.services},activity:['Services configured','']});
 H['users.invite']=async({input,actor})=>{
  const email=normalizeEmail(input.email);if(await find('users',r=>same(r.payload.email,email)))throw new HttpError(409,'A user with this email already exists');
- const pw=tempPassword();
+ const given=String(input.password||'').trim();if(given&&given.length<8)throw new HttpError(400,'Password must be at least 8 characters');const pw=given||tempPassword();
  if(!inTest()){const [b]:any=await pool.query('SELECT id FROM branches WHERE name=? OR code=? LIMIT 1',[input.branch||'',input.branch||'']);const [e]:any=await pool.query('SELECT id FROM users WHERE email=?',[email]);
   if(e.length)throw new HttpError(409,'A login account with this email already exists');
   await pool.query('INSERT INTO users(id,name,email,password_hash,role,branch_id) VALUES(UUID(),?,?,?,?,?)',[input.name,email,await bcrypt.hash(pw,12),input.role,b[0]?.id||actor.branchId||null]);}
  const u=await sys('users',{name:input.name,email,role:input.role,branch:input.branch||'',mfaEnabled:false},'invited',actor);
- return {created:[link(u)],message:`Invitation created for ${email}.`,data:view('Invitation — share this once',[['Email',email],['Role',input.role],['Temporary password',pw],['Note','Shown once. The user should change it after first login.']])};
+ const created=[link(u)];
+ if(input.role==='call_center_agent'&&!(await find('staff',r=>same(r.payload.name,input.name)))){const st=await sys('staff',{name:input.name,email,designation:'Call Center Agent',role:'call_center_agent',accessRole:'call_center_agent',branch:input.branch||'',consultationMinutes:0,services:[]},'active',actor);created.push(link(st));}
+ return {created,message:`Login created for ${email}.`,data:view('Login created — share these details',[['Portal','/login'],['Email',email],['Role',input.role],[given?'Password (as set)':'Temporary password',pw],['Note','Share securely. The user can sign in right away.']])};
 };
 H['users.assign_role']=async({rec,input})=>{const ok=await syncUser(rec.payload.email,{role:input.role});return {patch:{role:input.role},activity:['Role changed',input.role],message:ok?'Role updated on the login account':'Role updated (demo record, no login account)'};};
 H['users.assign_branch']=async({rec,input})=>{const ok=await syncUser(rec.payload.email,{branchName:input.branch});return {patch:{branch:input.branch},activity:['Branch assigned',input.branch],message:ok?'Branch access updated on the login account':'Branch recorded'};};

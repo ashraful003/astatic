@@ -29,6 +29,7 @@ export const DEFAULT_MATRIX:Record<string,M>={
  marketing_manager:base({social:['view','create','edit','export'],campaigns:ALL,crm:[...RW,'archive'],communication:ALL,appointments:V,catalog:V,notifications:['view','edit'],people:V}),
  marketing_executive:base({social:V,campaigns:V,crm:['view','create','edit'],communication:['view','create','edit'],notifications:V}),
  receptionist:base({social:V,crm:['view','create','edit'],communication:['view','create'],appointments:[...RW,'archive'],patients:['view','create','edit','print'],catalog:V,finance:['view','create','print'],people:V,notifications:['view','edit']}),
+ call_center_agent:base({crm:['view','create','edit'],communication:['view','create'],appointments:['view','create'],catalog:V,notifications:['view','edit']}),
  doctor:base({appointments:['view','edit'],patients:['view','edit','print'],emr:['view','create','edit','approve','print'],catalog:V,people:V,notifications:['view','edit']}),
  nurse:base({appointments:V,patients:['view','edit'],emr:['view','create','edit'],catalog:V,notifications:['view','edit']}),
  therapist:base({appointments:V,patients:['view','edit'],emr:['view','create','edit'],catalog:V,notifications:['view','edit']}),

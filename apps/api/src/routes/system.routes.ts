@@ -1,7 +1,8 @@
 ﻿import {Router} from 'express';import {auth} from '../middleware/auth';import {pool} from '../db/pool';
-import {dashboard} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
+import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
 const router=Router();
 router.get('/health',async(_req,res)=>{try{if(process.env.NODE_ENV!=='test')await pool.query('SELECT 1');res.json({status:'ok',service:'revere-api',database:process.env.NODE_ENV==='test'?'test-adapter':'connected'});}catch{res.status(503).json({status:'degraded',database:'unavailable'});}});
+router.get('/my-work',auth,async(req,res)=>{try{res.json(await myWork(req.user!,req.query.agent?String(req.query.agent):undefined));}catch(e:any){console.error(e);res.status(500).json({message:'Could not load your work'});}});
 router.get('/dashboard',auth,async(req,res)=>{try{res.json(await dashboard(req.user!,String(req.query.scope||'org')));}catch(e:any){console.error(e);res.status(500).json({message:'Could not build dashboard'});}});
 // Reports & Analytics: catalog (permission-aware), filter options, and the report runner
 router.get('/reports/catalog',auth,async(req,res)=>{try{res.json({categories:await reportCatalog(req.user!.role)});}catch(e:any){console.error(e);res.status(500).json({message:'Could not load reports'});}});

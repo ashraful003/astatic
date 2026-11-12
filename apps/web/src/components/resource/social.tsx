@@ -1,6 +1,6 @@
 'use client';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {Search,Send,Copy,Link2,PlugZap,Unplug,Radio,ShieldCheck,ScrollText,FlaskConical,Plus,Clock,CheckCircle2,AlertTriangle,Inbox as InboxIcon} from 'lucide-react';
+import {Search,Send,Copy,Link2,PlugZap,Unplug,Radio,ShieldCheck,ScrollText,FlaskConical,Plus,Clock,CheckCircle2,AlertTriangle,Inbox as InboxIcon,Facebook,Instagram,MessageCircle,MessagesSquare,ChevronDown,Wifi} from 'lucide-react';
 import {api} from '@/lib/api';
 import {Row,Resource,Action} from '@/lib/meta';
 import {fmtDate,pretty,tone} from '@/lib/format';
@@ -12,42 +12,76 @@ const rel=(iso?:string)=>{if(!iso)return '';const d=Date.parse(iso);if(isNaN(d))
 const Chip=({s}:{s:string})=><span className={`status ${tone(s)}`}>{pretty(s)}</span>;
 const SOCIAL=['Messenger','Instagram','WhatsApp','Facebook'];
 
-// ───────────────── Platforms overview (Connect / Disconnect / Webhook status / Last sync / Permissions / Logs)
+// ───────────────── Channels hub: connect Facebook, Messenger, Instagram and WhatsApp in a few clicks
+const CH:Record<string,{icon:any;color:string;tag:string;gets:string;test:string}>={
+ facebook:{icon:Facebook,color:'#1877F2',tag:'Facebook Lead Ads',gets:'New leads from your Facebook ads',test:'Send test lead'},
+ messenger:{icon:MessagesSquare,color:'#0084FF',tag:'Messenger',gets:'Messages from your Facebook Page',test:'Send test message'},
+ instagram:{icon:Instagram,color:'#E1306C',tag:'Instagram',gets:'Direct messages from Instagram',test:'Send test message'},
+ whatsapp:{icon:MessageCircle,color:'#25D366',tag:'WhatsApp Business',gets:'Chats from your WhatsApp number',test:'Send test message'}
+};
 export function PlatformsView({refreshKey,accountRows,canAct,onAction,onCreate}:{refreshKey:number;accountRows:Row[];canAct:(key:string)=>boolean;onAction:(key:string,row:Row|null)=>void;onCreate:(preset:Record<string,any>)=>void}){
- const toast=useToast();const [d,setD]=useState<any>(null);const [err,setErr]=useState('');
+ const toast=useToast();const [d,setD]=useState<any>(null);const [err,setErr]=useState('');const [tech,setTech]=useState(false);
  useEffect(()=>{setErr('');api('/integrations/social/overview').then(setD).catch(e=>setErr(e.message))},[refreshKey]);
  const copy=(t:string)=>{navigator.clipboard?.writeText(t).then(()=>toast.push('ok','Copied'),()=>toast.push('err','Copy failed'));};
- if(err)return <div className='panel text-red-600 text-sm'>{err}</div>;if(!d)return <div className='panel text-muted'>Loading…</div>;
- const rowOf=(id:string)=>accountRows.find(r=>r.id===id)||null;
- const rd=d.readiness;
- return <div className='space-y-5'>
-  <div className='panel flex flex-wrap items-center justify-between gap-3'>
-   <div><h3 className='font-semibold'>Meta connection</h3><p className='text-xs text-muted mt-1 max-w-2xl'>Admin connects Revere's Meta account once, then selects the Facebook Page, Instagram account and WhatsApp Business number to use. Without a configured Meta app you can still use “Connect Account” with a System User token, or demo mode.</p></div>
-   {canAct('oauth')&&<button className='btn-primary' onClick={()=>onAction('oauth',null)}><Link2 size={15}/> Connect with Meta</button>}
-  </div>
-  <div className='grid sm:grid-cols-3 gap-3'>{[['Meta App ID',rd.appIdConfigured],['App secret (signature check)',rd.appSecretConfigured],['OAuth redirect URI',rd.redirectConfigured]].map(([l,v])=><div key={String(l)} className='stat flex items-center gap-2'>{v?<CheckCircle2 size={16} className='text-green-600'/>:<AlertTriangle size={16} className='text-amber-600'/>}<div><span>{l}</span><b className='!text-sm'>{v?'Configured':'Not configured'}</b></div></div>)}</div>
-  {!rd.appSecretConfigured&&<div className='bg-amber-50 text-amber-800 rounded-xl p-3 text-sm'>Webhooks from Meta are rejected until <b>META_APP_SECRET</b> is set (or a <code>meta_app_secret</code> setting), because their signature cannot be verified.{rd.unsignedAllowed?' Unsigned webhooks are currently ALLOWED (development only).':''}</div>}
-  <div className='grid md:grid-cols-2 gap-5'>{d.platforms.map((p:any)=>{const connected=p.accounts.some((a:any)=>a.status==='connected');const anyErr=p.accounts.some((a:any)=>a.status==='error');
-   return <section key={p.key} className='panel'>
-    <div className='flex items-center justify-between mb-4'><div className='flex items-center gap-3'><span className='w-10 h-10 rounded-xl grid place-items-center text-white font-bold' style={{background:colorOf(p.label)}}>{p.label[0]}</span><div><h3 className='font-semibold'>{p.label}</h3><p className='text-[11px] text-muted'>{p.key==='facebook'?'Instant-form leads → CRM':p.key==='whatsapp'?'WhatsApp Cloud API → Inbox':'Direct messages → Inbox'}</p></div></div>
-     <span className={`status ${connected?'good':anyErr?'bad':'neutral'}`}>{connected?'Connected':anyErr?'Error':'Not connected'}</span></div>
-    {p.accounts.length===0&&<p className='text-sm text-muted mb-3'>No account added yet.</p>}
-    {p.accounts.map((a:any)=>{const row=rowOf(a.id);return <div key={a.id} className='rounded-xl border border-slate-100 p-3 mb-3'>
-     <div className='flex justify-between gap-2'><div className='min-w-0'><p className='font-medium text-sm truncate'>{a.accountName}</p><p className='text-[11px] text-muted truncate'>ID: {a.accountId||'—'}{a.simulated?' · demo mode':''}</p></div><Chip s={a.status}/></div>
-     <dl className='grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] mt-2'><dt className='text-muted'>Webhook</dt><dd>{pretty(a.webhookStatus)}</dd><dt className='text-muted'>Last sync</dt><dd>{a.lastSync?fmtDate(a.lastSync):'—'}</dd><dt className='text-muted'>Last event</dt><dd>{a.lastEventAt?fmtDate(a.lastEventAt):'—'}</dd><dt className='text-muted'>Permissions</dt><dd className='truncate' title={a.permissionStatus}>{a.permissionStatus||'—'}</dd></dl>
-     {a.lastError&&<p className='text-[11px] text-red-600 mt-2 break-words'>{a.lastError}</p>}
-     {row&&<div className='flex flex-wrap gap-1.5 mt-3'>
-      {a.status!=='connected'&&canAct('connect')&&<button className='btn-primary !py-1.5 !text-xs' onClick={()=>onAction('connect',row)}><PlugZap size={13}/> Connect</button>}
-      {a.status==='connected'&&canAct('disconnect')&&<button className='btn-outline !py-1 !text-xs !text-red-600' onClick={()=>onAction('disconnect',row)}><Unplug size={13}/> Disconnect</button>}
-      <button className='btn-outline !py-1 !text-xs' onClick={()=>onAction('webhook_status',row)}><Radio size={13}/> Webhook</button>
-      <button className='btn-outline !py-1 !text-xs' onClick={()=>onAction('verify_permissions',row)}><ShieldCheck size={13}/> Permissions</button>
-      <button className='btn-outline !py-1 !text-xs' onClick={()=>onAction('test_event',row)}><FlaskConical size={13}/> Test event</button>
-      <button className='btn-outline !py-1 !text-xs' onClick={()=>onAction('view_logs',row)}><ScrollText size={13}/> Logs</button></div>}
-    </div>;})}
-    {canAct('create')&&<button className='text-xs text-teal underline inline-flex items-center gap-1' onClick={()=>onCreate({platform:p.label})}><Plus size={12}/> Add another {p.label} account</button>}
-    <div className='mt-4 pt-3 border-t border-slate-100'><p className='text-[11px] text-muted mb-1'>Webhook callback URL (paste in Meta App → Webhooks; must be public HTTPS)</p>
-     <div className='flex gap-2 items-center'><code className='text-[11px] bg-slate-50 rounded-lg px-2 py-1.5 flex-1 truncate'>{p.webhookUrl}</code><button className='icon-btn' aria-label='Copy URL' onClick={()=>copy(p.webhookUrl)}><Copy size={14}/></button></div></div>
-   </section>;})}</div></div>;
+ if(err)return <div className='panel text-red-600 text-sm'>{err}</div>;
+ if(!d)return <div className='grid md:grid-cols-2 gap-4'>{[0,1,2,3].map(i=><div key={i} className='h-52 rounded-2xl bg-white border border-slate-100 animate-pulse'/>)}</div>;
+ const rowOf=(id:string)=>accountRows.find(r=>r.id===id)||null;const rd=d.readiness;
+ const isConn=(p:any)=>p.accounts.some((a:any)=>a.status==='connected');
+ const done=d.platforms.filter(isConn).length;const metaReady=rd.appIdConfigured&&rd.appSecretConfigured&&rd.redirectConfigured;
+ const live=(a:any)=>!!a.webhookStatus&&!/not|fail|error|none/i.test(a.webhookStatus);
+ return <div className='space-y-6'>
+  <section className='bg-white rounded-2xl border border-slate-100 p-6'>
+   <div className='flex flex-wrap items-center justify-between gap-5'>
+    <div className='max-w-xl'><h3 className='text-lg font-semibold'>Connect your channels</h3><p className='text-sm text-muted mt-1'>Link Facebook, Instagram and WhatsApp once. New leads and messages then arrive in your CRM and Inbox automatically.</p></div>
+   </div>
+   <div className='mt-5 flex items-center gap-3'><div className='flex gap-1.5 flex-1 max-w-xs'>{d.platforms.map((p:any)=><span key={p.key} className={`h-1.5 flex-1 rounded-full ${isConn(p)?'bg-teal':'bg-slate-200'}`}/>)}</div><span className='text-[13px] text-muted'><b className='text-ink'>{done}</b> of {d.platforms.length} channels connected</span></div>
+  </section>
+
+  {!metaReady&&<section className='rounded-2xl border border-amber-200 bg-amber-50 p-5'>
+   <div className='flex gap-3'><AlertTriangle size={18} className='text-amber-600 mt-0.5 shrink-0'/><div className='flex-1'>
+    <p className='font-semibold text-amber-900 text-sm'>One-time setup needed before you can connect with Meta</p>
+    <p className='text-sm text-amber-800 mt-1'>Your developer needs to add the Meta app details to the server. Until then, use <b>Add account</b> on a channel below (access token or demo mode) to try everything out.</p>
+    <button className='text-[13px] text-amber-900 underline mt-2 inline-flex items-center gap-1' onClick={()=>setTech(v=>!v)}>{tech?'Hide':'Show'} technical checklist <ChevronDown size={13} className={tech?'rotate-180':''}/></button>
+    {tech&&<ul className='mt-3 space-y-1.5 text-[13px]'>{[['Meta App ID',rd.appIdConfigured,'META_APP_ID'],['App secret (verifies Meta messages)',rd.appSecretConfigured,'META_APP_SECRET'],['Redirect URL',rd.redirectConfigured,'META_REDIRECT_URI']].map(([l,v,k])=><li key={String(k)} className='flex items-center gap-2'>{v?<CheckCircle2 size={14} className='text-green-600'/>:<AlertTriangle size={14} className='text-amber-600'/>}<span className='flex-1'>{l}</span><code className='text-[11px] bg-white/70 rounded px-1.5 py-0.5'>{String(k)}</code></li>)}</ul>}
+   </div></div></section>}
+
+  <div className='grid md:grid-cols-2 gap-5'>{d.platforms.map((p:any)=>{const c=CH[p.key]||CH.facebook;const Icon=c.icon;const connected=isConn(p);const anyErr=p.accounts.some((a:any)=>a.status==='error');
+   return <section key={p.key} className='bg-white rounded-2xl border border-slate-100 p-5 flex flex-col'>
+    <div className='flex items-start justify-between gap-3'>
+     <div className='flex items-center gap-3'><span className='w-11 h-11 rounded-xl grid place-items-center text-white shrink-0' style={{background:c.color}}><Icon size={21}/></span><div><h3 className='font-semibold leading-tight'>{c.tag}</h3><p className='text-[12.5px] text-muted mt-0.5'>{c.gets}</p></div></div>
+     <span className={`inline-flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-1 rounded-full ${connected?'bg-green-50 text-green-700':anyErr?'bg-red-50 text-red-700':'bg-slate-100 text-slate-600'}`}><i className={`w-1.5 h-1.5 rounded-full ${connected?'bg-green-500':anyErr?'bg-red-500':'bg-slate-400'}`}/>{connected?'Connected':anyErr?'Needs attention':'Not connected'}</span></div>
+
+    <div className='flex-1 mt-4'>
+     {p.accounts.length===0?<div className='rounded-xl bg-slate-50 px-4 py-5 text-center'><p className='text-sm text-muted mb-3'>Nothing connected yet.</p>
+       {canAct('create')&&<button className='btn-primary' onClick={()=>metaReady&&canAct('oauth')?onAction('oauth',null):onCreate({platform:p.label})}><Plus size={14}/> {metaReady?'Connect':'Add account'}</button>}</div>
+      :p.accounts.map((a:any)=>{const row=rowOf(a.id);const ok=a.status==='connected';return <div key={a.id} className='rounded-xl border border-slate-100 p-3.5 mb-3 last:mb-0'>
+       <div className='flex items-center justify-between gap-2'><div className='min-w-0'><p className='font-medium text-sm truncate'>{a.accountName}</p>
+         <p className='text-[12px] text-muted mt-0.5 flex items-center gap-1.5'>{ok?<><Wifi size={12} className={live(a)?'text-green-600':'text-amber-500'}/>{live(a)?'Receiving live':'Waiting for first message'}{a.lastEventAt?` · last ${rel(a.lastEventAt)} ago`:''}</>:'Not receiving'}{a.simulated?' · demo mode':''}</p></div></div>
+       {a.lastError&&<p className='text-[12px] text-red-600 mt-2 break-words'>{a.lastError}</p>}
+       {row&&<div className='flex flex-wrap items-center gap-2 mt-3'>
+        {!ok&&canAct('connect')&&<button className='btn-primary !py-1.5 !text-[13px]' onClick={()=>onAction('connect',row)}><PlugZap size={13}/> Connect</button>}
+        {ok&&<button className='btn-outline !py-1.5 !text-[13px]' onClick={()=>onAction('test_event',row)}><FlaskConical size={13}/> {c.test}</button>}
+        {ok&&canAct('disconnect')&&<button className='text-[13px] text-red-600 hover:underline ml-auto inline-flex items-center gap-1' onClick={()=>onAction('disconnect',row)}><Unplug size={13}/> Disconnect</button>}</div>}
+      </div>;})}
+     {p.accounts.length>0&&canAct('create')&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1 mt-3' onClick={()=>onCreate({platform:p.label})}><Plus size={12}/> Add another account</button>}
+    </div>
+
+    <details className='mt-4 pt-3 border-t border-slate-100 group'>
+     <summary className='text-[13px] text-muted cursor-pointer list-none inline-flex items-center gap-1 hover:text-ink'><ChevronDown size={14} className='group-open:rotate-180 transition'/> Advanced details</summary>
+     <div className='mt-3 space-y-3'>
+      <div><p className='text-[12px] text-muted mb-1'>Webhook URL — paste into Meta App → Webhooks (must be public HTTPS)</p>
+       <div className='flex gap-2 items-center'><code className='text-[12px] bg-slate-50 rounded-lg px-2.5 py-1.5 flex-1 truncate'>{p.webhookUrl}</code><button className='icon-btn' aria-label='Copy URL' onClick={()=>copy(p.webhookUrl)}><Copy size={14}/></button></div></div>
+      {p.accounts.filter((a:any)=>a.verifyToken).slice(0,1).map((a:any)=><div key={a.id}><p className='text-[12px] text-muted mb-1'>Verify token</p><div className='flex gap-2 items-center'><code className='text-[12px] bg-slate-50 rounded-lg px-2.5 py-1.5 flex-1 truncate'>{a.verifyToken}</code><button className='icon-btn' aria-label='Copy token' onClick={()=>copy(a.verifyToken)}><Copy size={14}/></button></div></div>)}
+      {p.accounts.map((a:any)=>{const row=rowOf(a.id);return row?<div key={a.id} className='flex flex-wrap gap-1.5 items-center'><span className='text-[12px] text-muted mr-1'>{a.accountName}:</span>
+       <button className='btn-outline !py-1 !text-xs' onClick={()=>onAction('webhook_status',row)}><Radio size={12}/> Webhook</button><button className='btn-outline !py-1 !text-xs' onClick={()=>onAction('verify_permissions',row)}><ShieldCheck size={12}/> Permissions</button><button className='btn-outline !py-1 !text-xs' onClick={()=>onAction('view_logs',row)}><ScrollText size={12}/> Logs</button></div>:null;})}
+      {p.accounts[0]&&<p className='text-[12px] text-muted'>Permissions: {p.accounts[0].permissionStatus||'—'} · Last sync: {p.accounts[0].lastSync?fmtDate(p.accounts[0].lastSync):'—'}</p>}
+     </div></details>
+   </section>;})}</div>
+
+  <section className='bg-white rounded-2xl border border-slate-100 p-6'>
+   <h3 className='font-semibold mb-4'>How it works</h3>
+   <ol className='grid sm:grid-cols-3 gap-5'>{[['Connect','Click “Connect with Meta” and sign in with the account that manages your Page and WhatsApp number.'],['Choose','Pick the Facebook Page, Instagram account and WhatsApp number you want to use.'],['Test','Press the test button on a channel. A sample lead or message should appear in your CRM within seconds.']].map(([t,x],i)=><li key={t} className='flex gap-3'><span className='w-7 h-7 rounded-full bg-cream text-teal grid place-items-center text-sm font-semibold shrink-0'>{i+1}</span><div><p className='font-medium text-sm'>{t}</p><p className='text-[13px] text-muted mt-0.5'>{x}</p></div></li>)}</ol></section>
+ </div>;
 }
 
 // ───────────────── Unified Inbox (Facebook · Messenger · Instagram · WhatsApp · Email · SMS)

@@ -5,6 +5,7 @@ import {api} from '@/lib/api';
 import {useMeta,Resource,Row,Sub} from '@/lib/meta';
 import {fmtValue,money,pretty,tone,titleCase,downloadCsv,fmtDate} from '@/lib/format';
 import {parseCsv} from '@/lib/csv';
+import {parseXlsx} from '@/lib/xlsx';
 import {useToast} from '../ui';
 
 export const Status=({s}:{s:string})=><span className={`status ${tone(s)}`}>{pretty(s)}</span>;
@@ -126,14 +127,32 @@ export function GalleryView({res,rows,onOpen}:{res:Resource;rows:Row[];onOpen:(r
 export function AnalyticsView({res,sub,refreshKey}:{res:Resource;sub:Sub;refreshKey:number}){
  const [d,setD]=useState<any>(null);const [err,setErr]=useState('');
  useEffect(()=>{setErr('');api(`/modules/${res.key}/stats?groupBy=${encodeURIComponent(sub.groupBy||'status')}${sub.filter?.status?`&statuses=${sub.filter.status.join(',')}`:''}`).then(setD).catch(e=>setErr(e.message))},[res.key,sub.groupBy,sub.filter,refreshKey]);
- if(err)return <div className='panel text-red-600 text-sm'>{err}</div>;if(!d)return <div className='panel text-muted'>Loading…</div>;
- const max=Math.max(1,...d.groups.map((g:any)=>g.count));const cols:string[]=d.numeric||[];const fieldOf=(k:string)=>res.fields.find(f=>f.key===k);
+ if(err)return <div className='panel text-red-600 text-sm'>{err}</div>;
+ if(!d)return <div className='grid gap-4'><div className='grid sm:grid-cols-3 gap-4'>{[0,1,2].map(i=><div key={i} className='h-24 rounded-2xl bg-white border border-slate-100 animate-pulse'/>)}</div><div className='h-64 rounded-2xl bg-white border border-slate-100 animate-pulse'/></div>;
+ const groups:any[]=d.groups;const total:number=d.total||0;const max=Math.max(1,...groups.map(g=>g.count));const cols:string[]=(d.numeric||[]).filter((c:string)=>c!=='score');const fieldOf=(k:string)=>res.fields.find(f=>f.key===k);
  const fmt=(k:string,v:number)=>k==='stockValue'||fieldOf(k)?.type==='currency'?money(v):String(v);
- const exp=()=>downloadCsv(`${res.key}-${sub.slug}.csv`,[{key:'key',label:titleCase(d.groupBy)},{key:'count',label:'Count'},...cols.map(c=>({key:c,label:titleCase(c)}))],d.groups.map((g:any)=>({key:g.key,count:g.count,...g.sums})));
- return <div className='panel'><div className='flex justify-between items-center mb-4'><div><h3 className='font-semibold'>By {titleCase(d.groupBy).toLowerCase()}</h3><p className='text-xs text-muted'>{d.total} record(s)</p></div><button className='btn-outline' onClick={exp}><Download size={14}/> Export CSV</button></div>
-  {d.groups.length===0?<p className='text-muted text-sm py-8 text-center'>No data for this view yet.</p>:<div className='overflow-x-auto'><table className='w-full min-w-[640px]'><thead><tr><th className='text-left'>{titleCase(d.groupBy)}</th><th className='text-left w-[28%]'>Volume</th><th className='text-right'>Count</th>{cols.map(c=><th key={c} className='text-right'>{titleCase(c)}</th>)}<th className='text-left'>Status mix</th></tr></thead>
-  <tbody>{d.groups.map((g:any)=><tr key={g.key}><td className='font-medium'>{g.key}</td><td><div className='h-2 rounded-full bg-slate-100'><div className='h-2 rounded-full bg-gold' style={{width:`${g.count/max*100}%`}}/></div></td><td className='text-right'>{g.count}</td>{cols.map(c=><td key={c} className='text-right'>{fmt(c,g.sums[c]||0)}</td>)}<td><div className='flex flex-wrap gap-1'>{Object.entries(g.statuses).map(([s,n])=><span key={s} className={`status ${tone(s)}`}>{pretty(s)} {String(n)}</span>)}</div></td></tr>)}</tbody></table></div>}
-  {sub.help&&<p className='text-xs text-muted mt-4'>{sub.help}</p>}</div>;
+ const label=titleCase(d.groupBy);const hasConv=groups.some(g=>g.statuses&&g.statuses.converted!==undefined)||res.statuses.includes('converted');
+ const conv=(g:any)=>g.count?Math.round(((g.statuses?.converted||0)/g.count)*100):0;
+ const top=groups[0];const bestConv=hasConv?[...groups].filter(g=>g.count>=2).sort((a,b)=>conv(b)-conv(a))[0]:undefined;
+ const exp=()=>downloadCsv(`${res.key}-${sub.slug}.csv`,[{key:'key',label},{key:'count',label:'Count'},...cols.map(c=>({key:c,label:titleCase(c)}))],groups.map(g=>({key:g.key,count:g.count,...g.sums})));
+ const Tile=({t,v,s}:{t:string;v:React.ReactNode;s?:string})=><div className='bg-white rounded-2xl border border-slate-100 p-5'><p className='text-[13px] text-muted'>{t}</p><p className='text-[26px] leading-tight font-semibold mt-2 truncate'>{v}</p>{s&&<p className='text-[12px] text-muted mt-1.5 truncate'>{s}</p>}</div>;
+ const dot=['#17343B','#B89A63','#3F8F6B','#D08A3C','#C25B5B','#6B8E9B','#8A6F3E','#4F7C82'];
+ return <div className='space-y-4'>
+  <div className='grid sm:grid-cols-3 gap-4'>
+   <Tile t={`Total ${res.label.toLowerCase()}`} v={total} s={`across ${groups.length} ${label.toLowerCase()}${groups.length===1?'':'s'}`}/>
+   <Tile t={`Top ${label.toLowerCase()}`} v={top?top.key:'—'} s={top?`${top.count} · ${Math.round(top.count/Math.max(total,1)*100)}% of total`:undefined}/>
+   {hasConv?<Tile t='Best conversion' v={bestConv?`${conv(bestConv)}%`:'—'} s={bestConv?`${bestConv.key} (min. 2 records)`:'Not enough data yet'}/>:<Tile t='Average per group' v={groups.length?Math.round(total/groups.length*10)/10:0} s='records'/>}
+  </div>
+  <section className='bg-white rounded-2xl border border-slate-100 p-5'>
+   <div className='flex justify-between items-center mb-4 gap-3'><div><h3 className='font-semibold'>By {label.toLowerCase()}</h3><p className='text-[12px] text-muted'>Ranked by volume · share of {total} record(s)</p></div><button className='btn-outline' onClick={exp}><Download size={14}/> CSV</button></div>
+   {groups.length===0?<p className='text-muted text-sm py-10 text-center'>No data for this view yet.</p>:<div className='overflow-x-auto'><table className='w-full min-w-[620px] text-sm'><thead><tr className='text-[12px] text-muted'><th className='text-left font-medium pb-2'>{label}</th><th className='text-left font-medium pb-2 w-[34%]'>Share</th><th className='text-right font-medium pb-2'>Count</th>{cols.map(c=><th key={c} className='text-right font-medium pb-2'>{titleCase(c)}</th>)}{hasConv&&<th className='text-right font-medium pb-2'>Converted</th>}</tr></thead>
+   <tbody>{groups.map((g,i)=>{const pct=Math.round(g.count/Math.max(total,1)*100);return <tr key={g.key} className='border-t border-slate-100'>
+    <td className='py-3 pr-3'><span className='inline-flex items-center gap-2 font-medium'><i className='w-2.5 h-2.5 rounded-full shrink-0' style={{background:dot[i%dot.length]}}/>{g.key}</span></td>
+    <td className='py-3 pr-3'><div className='flex items-center gap-2'><div className='flex-1 h-2 rounded-full bg-slate-100'><div className='h-2 rounded-full' style={{width:`${g.count/max*100}%`,background:dot[i%dot.length]}}/></div><span className='w-9 text-right text-[12px] text-muted tabular-nums'>{pct}%</span></div></td>
+    <td className='py-3 text-right font-semibold tabular-nums'>{g.count}</td>{cols.map(c=><td key={c} className='py-3 text-right tabular-nums'>{fmt(c,g.sums[c]||0)}</td>)}
+    {hasConv&&<td className='py-3 text-right tabular-nums'>{conv(g)}% <span className='text-[12px] text-muted'>({g.statuses?.converted||0})</span></td>}</tr>;})}</tbody></table></div>}
+   {sub.help&&<p className='text-xs text-muted mt-4'>{sub.help}</p>}
+  </section></div>;
 }
 
 // ───────────────── Availability
@@ -202,16 +221,26 @@ export function OverviewView(){
 }
 
 // ───────────────── CSV import (dialog body and full page)
+// Sample rows offered as a download so people see exactly how the file should look.
+const SAMPLES:Record<string,{keys:string[];rows:string[][]}>={
+ leads:{keys:['name','phone','email','source','interestedService','priority','notes'],rows:[
+  ['Ayesha Rahman','01711000001','ayesha@example.com','Facebook','Hydrafacial','high','Asked about price and packages'],
+  ['Tahmina Akter','01811000002','tahmina@example.com','Instagram','Laser Hair Removal','medium','Wants a weekend slot'],
+  ['Nusrat Jahan','01911000003','nusrat@example.com','Website','Acne Treatment','medium','Filled the contact form'],
+  ['Farhana Islam','01611000004','','WhatsApp','PRP Hair Fall','low','Messaged about hair fall'],
+  ['Sadia Karim','01511000005','sadia@example.com','Referral','Microneedling','high','Referred by an existing customer']]}
+};
 export function ImportPanel({res,onDone}:{res:Resource;onDone:()=>void}){
  const toast=useToast();const [headers,setHeaders]=useState<string[]>([]);const [data,setData]=useState<string[][]>([]);const [map,setMap]=useState<Record<string,string>>({});const [prev,setPrev]=useState<any>(null);const [busy,setBusy]=useState(false);
  const fields=res.fields.filter(f=>!f.readOnly&&!f.hidden&&f.type!=='file'&&f.type!=='secret');
- const onFile=async(f:File)=>{const rows=parseCsv(await f.text());if(rows.length<2){toast.push('err','The file needs a header row and at least one data row');return;}
+ const onFile=async(f:File)=>{let rows:string[][];try{rows=/\.xlsx$/i.test(f.name)?await parseXlsx(await f.arrayBuffer()):parseCsv(await f.text());}catch(e:any){toast.push('err',e.message||'Could not read this file');return;}if(rows.length<2){toast.push('err','The file needs a header row and at least one data row');return;}
   const h=rows[0].map(x=>x.trim());setHeaders(h);setData(rows.slice(1));setPrev(null);
   const m:Record<string,string>={};for(const fl of fields){const hit=h.find(x=>x.toLowerCase().replace(/[^a-z]/g,'')===fl.key.toLowerCase()||x.toLowerCase().replace(/[^a-z]/g,'')===fl.label.toLowerCase().replace(/[^a-z]/g,''));if(hit)m[fl.key]=hit;}setMap(m);};
  const build=()=>data.map(r=>{const o:Record<string,any>={};for(const [k,h] of Object.entries(map)){const i=headers.indexOf(h);if(i>=0&&r[i]!=='')o[k]=r[i];}return o;});
  const run=async(preview:boolean)=>{setBusy(true);try{const r=await api<any>(`/modules/${res.key}/import`,{method:'POST',body:JSON.stringify({rows:build(),preview})});if(preview)setPrev(r);else{toast.push(r.failed?'info':'ok',`${r.created} imported, ${r.failed} failed${r.warnings?.length?`. Duplicates flagged: ${r.warnings.length}`:''}`);onDone();setData([]);setHeaders([]);setPrev(null);}}catch(e:any){toast.push('err',e.message)}finally{setBusy(false)}};
- const template=()=>downloadCsv(`${res.key}-template.csv`,fields.map(f=>({key:f.key,label:f.label})),[]);
- return <div className='p-6'><div className='flex flex-wrap gap-2 items-center mb-4'><label className='btn-outline cursor-pointer'><Upload size={14}/> Choose CSV file<input type='file' accept='.csv,text/csv' className='hidden' onChange={e=>{const f=e.target.files?.[0];if(f)onFile(f);e.target.value='';}}/></label><button className='btn-outline' onClick={template}><Download size={14}/> Download template</button><span className='text-xs text-muted'>Excel files: save as CSV (UTF-8) first. Max 2,000 rows.</span></div>
+ const sample=SAMPLES[res.key];
+ const template=()=>{if(sample){const cols=sample.keys.map(k=>({key:k,label:fields.find(f=>f.key===k)?.label||k}));downloadCsv(`${res.key}-sample.csv`,cols,sample.rows.map(r=>Object.fromEntries(sample.keys.map((k,i)=>[k,r[i]]))));}else downloadCsv(`${res.key}-template.csv`,fields.map(f=>({key:f.key,label:f.label})),[]);};
+ return <div className='p-6'><div className='flex flex-wrap gap-2 items-center mb-4'><label className='btn-outline cursor-pointer'><Upload size={14}/> Choose Excel / CSV file<input type='file' accept='.xlsx,.csv,text/csv' className='hidden' onChange={e=>{const f=e.target.files?.[0];if(f)onFile(f);e.target.value='';}}/></label><button className='btn-outline' onClick={template}><Download size={14}/> {sample?'Download sample file':'Download template'}</button><span className='text-xs text-muted'>.xlsx or .csv · first row = column names · max 2,000 rows{sample?' · the sample has 5 example leads':''}.</span></div>
   {headers.length>0&&<><h4 className='font-semibold text-sm mb-2'>Map columns</h4><div className='grid md:grid-cols-2 gap-3 mb-4'>{fields.map(f=><div key={f.key}><label className='label'>{f.label}{f.required&&' *'}</label><select className='field' value={map[f.key]||''} onChange={e=>setMap(m=>({...m,[f.key]:e.target.value}))}><option value=''>— not imported —</option>{headers.map(h=><option key={h}>{h}</option>)}</select></div>)}</div>
   <div className='flex gap-2 mb-3'><button className='btn-outline' disabled={busy} onClick={()=>run(true)}>Preview validation</button><button className='btn-primary' disabled={busy||!prev||prev.valid===0} onClick={()=>run(false)}>Import {prev?`${prev.valid} valid row(s)`:''}</button></div>
   {prev&&<div className='rounded-xl border border-slate-100 p-3 text-sm'><p><b>{prev.total}</b> rows · <span className='text-green-700'>{prev.valid} valid</span> · <span className='text-red-600'>{prev.invalid} invalid</span> (invalid rows are skipped on import)</p>{prev.errors.slice(0,8).map((e:any)=><p key={e.row} className='text-xs text-red-600 mt-1'>Row {e.row}: {e.message}</p>)}</div>}</>}</div>;

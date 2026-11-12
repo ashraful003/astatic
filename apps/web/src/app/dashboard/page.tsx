@@ -1,13 +1,13 @@
 'use client';
 import {useEffect,useState} from 'react';import Link from 'next/link';
 import {Plus,UserPlus,HeartPulse,CalendarDays,Megaphone,BarChart3,ChevronRight,AlertCircle,MessageSquare,Package,Wallet,CalendarX} from 'lucide-react';
-import Shell from '@/components/Shell';import {api} from '@/lib/api';import {useMeta} from '@/lib/meta';import {useAuth} from '@/components/AuthProvider';import {money,pretty,tone} from '@/lib/format';
+import Shell from '@/components/Shell';import MyWork from '@/components/MyWork';import {api} from '@/lib/api';import {useMeta} from '@/lib/meta';import {useAuth} from '@/components/AuthProvider';import {money,pretty,tone} from '@/lib/format';
 
-const SCOPES=[['org','Overview'],['branch','Operations'],['marketing','Marketing']] as const;
+const SCOPES=[['org','Overview'],['branch','Operations']] as const;
 const greet=()=>{const h=new Date().getHours();return h<12?'Good morning':h<17?'Good afternoon':'Good evening';};
 const Skeleton=({h=88}:{h?:number})=><div className='rounded-2xl bg-white border border-slate-100 animate-pulse' style={{height:h}}/>;
 
-export default function Dashboard(){
+function ClinicDashboard(){
  const meta=useMeta();const {user}=useAuth();const [scope,setScope]=useState<string>('org');const [d,setD]=useState<any>(null);const [error,setError]=useState('');
  useEffect(()=>{setError('');api(`/system/dashboard?scope=${scope==='branch'?'branch':scope}`).then(setD).catch(e=>setError(e.message))},[scope]);
  const k=d?.kpis;
@@ -16,7 +16,7 @@ export default function Dashboard(){
   branch:[['Appointments today',k?.appointmentsToday,`${k?.appointments??'—'} in total`],['Show rate',k&&`${k.showRate}%`,'Attended vs no-show'],['Active packages',k?.activePackages,`${k?.expiringPackages??0} expiring soon`],['Expenses',k&&money(k.expenses),'Excludes rejected']],
   marketing:[['New leads (this month)',k?.newLeadsThisMonth,`${k?.leads??'—'} leads in total`],['Lead conversion',k&&`${k.conversionRate}%`,'Leads converted'],['Cost per lead',k&&money(k.costPerLead),'Campaign spend ÷ leads'],['Active campaigns',k?.activeCampaigns,'Currently running']]
  };
- const quick:[string,string,any,string][]=[['Add lead','/module/leads/lead-list?new=1',UserPlus,'leads'],['Book appointment','/module/appointments/appointment-list?new=1',CalendarDays,'appointments'],['Add patient','/module/patients/patient-list?new=1',HeartPulse,'patients'],['New campaign','/module/campaigns/campaigns?new=1',Megaphone,'campaigns']];
+ const quick:[string,string,any,string][]=[['Add lead','/module/leads/lead-list?new=1',UserPlus,'leads'],['Book appointment','/module/appointments/appointment-list?new=1',CalendarDays,'appointments'],['Add patient','/module/patients/patient-list?new=1',HeartPulse,'patients']];
  const attention:[string,number|undefined,any,string,boolean][]=[
   ['Overdue follow-ups',k?.overdueTasks,AlertCircle,'/module/tasks/overdue-tasks',true],['Unanswered messages',k?.unanswered,MessageSquare,'/module/conversations/unified-inbox',true],
   ['Low-stock products',k?.lowStock,Package,'/module/products/low-stock',true],['Packages expiring (30 days)',k?.expiringPackages,CalendarX,'/module/packages/expiring-packages',false],['Outstanding receivables',undefined,Wallet,'/module/invoices/invoice-list',false]];
@@ -51,7 +51,7 @@ export default function Dashboard(){
         <span className={`status ${tone(a.status)}`}>{pretty(a.status)}</span></li>)}</ul>}</section>
 
     <section className='bg-white rounded-2xl border border-slate-100 p-5' aria-labelledby='h-pipe'>
-     <div className='flex items-center justify-between mb-4'><h3 id='h-pipe' className='font-semibold'>Lead pipeline</h3><Link className='text-[13px] text-teal inline-flex items-center gap-0.5 hover:underline' href='/module/leads/pipeline'>Open pipeline <ChevronRight size={14}/></Link></div>
+     <div className='flex items-center justify-between mb-4'><h3 id='h-pipe' className='font-semibold'>Lead pipeline</h3><Link className='text-[13px] text-teal inline-flex items-center gap-0.5 hover:underline' href='/module/leads/lead-list?mode=board'>Open pipeline <ChevronRight size={14}/></Link></div>
      {!d?<Skeleton h={160}/>:<div className='space-y-2.5'>{stages.map(s=><div key={s.stage} className='flex items-center gap-3'>
        <span className='w-40 text-[13px] text-muted capitalize shrink-0'>{pretty(s.stage)}</span>
        <div className='flex-1 h-2 rounded-full bg-slate-100'><div className={`h-2 rounded-full ${s.stage==='lost'?'bg-red-300':s.stage==='converted'?'bg-green-600':'bg-gold'}`} style={{width:`${s.count/maxStage*100}%`}}/></div>
@@ -73,3 +73,5 @@ export default function Dashboard(){
    </div></div>
  </Shell>;
 }
+
+export default function Dashboard(){const {user,loading}=useAuth();if(!loading&&user?.role==='call_center_agent')return <MyWork/>;return <ClinicDashboard/>;}

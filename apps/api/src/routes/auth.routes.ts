@@ -13,7 +13,7 @@ router.post('/login',async(req,res)=>{
   if(!user||!(await bcrypt.compare(password,user.password_hash)))return res.status(401).json({message:'Invalid credentials'});
   await pool.query('UPDATE users SET last_login=NOW() WHERE id=?',[user.id]);
  }
- const token=jwt.sign({id:user.id,email:user.email,role:user.role,branchId:user.branch_id},process.env.JWT_SECRET||'dev-only-secret',{expiresIn:(process.env.JWT_EXPIRES_IN||'8h') as any});
+ const token=jwt.sign({id:user.id,name:user.name,email:user.email,role:user.role,branchId:user.branch_id},process.env.JWT_SECRET||'dev-only-secret',{expiresIn:(process.env.JWT_EXPIRES_IN||'8h') as any});
  res.json({token,user:{id:user.id,name:user.name,email:user.email,role:user.role,branchId:user.branch_id}});
 });
 router.get('/me',auth,(req,res)=>res.json({user:req.user}));
