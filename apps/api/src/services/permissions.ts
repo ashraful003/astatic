@@ -4,7 +4,7 @@ export const ACTIONS=['view','create','edit','archive','approve','export','print
 export const AREAS:{key:string;label:string;resources:string[]}[]=[
  {key:'organization',label:'Organization & settings',resources:['branches','integrations','settings','jobs','backups','dropdownoptions']},
  {key:'campaigns',label:'Marketing & campaigns',resources:['campaigns','channels']},
- {key:'crm',label:'Leads & CRM',resources:['leads','tasks','customers','segments','tags','feedback']},
+ {key:'crm',label:'Leads & CRM',resources:['leads','calllogs','tasks','customers','segments','tags','feedback']},
  {key:'communication',label:'Communication',resources:['conversations','templates','bulkmessages','suppression','automations','automationruns','deliverylog']},
  {key:'social',label:'Social media integration',resources:['socialaccounts','webhookevents','integrationlogs']},
  {key:'appointments',label:'Appointments',resources:['appointments','schedules']},
@@ -12,7 +12,7 @@ export const AREAS:{key:string;label:string;resources:string[]}[]=[
  {key:'emr',label:'Clinical / EMR',resources:['encounters','treatmentplans','prescriptions','treatmentsessions']},
  {key:'people',label:'Doctors & staff',resources:['staff','attendance']},
  {key:'catalog',label:'Services & packages',resources:['services','servicecategories','pricehistory','packages','customerpackages','packageledger','memberships']},
- {key:'inventory',label:'Inventory & pharmacy',resources:['products','batches','stockmovements','transfers','suppliers','purchaseorders','goodsreceipts']},
+ {key:'inventory',label:'Inventory & pharmacy',resources:['products','reorderrequests','batches','stockmovements','transfers','suppliers','purchaseorders','goodsreceipts']},
  {key:'finance',label:'Billing & finance',resources:['invoices','payments','refunds','expenses','expensecategories','cashsessions','reconciliations']},
  {key:'notifications',label:'Notifications',resources:['notifications']},
  {key:'admin',label:'Users & roles',resources:['users','roles']}

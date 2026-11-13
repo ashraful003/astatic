@@ -5,9 +5,9 @@ import {LogOut,Search,Bell,Menu,X,ChevronDown} from 'lucide-react';
 const SHORT:Record<string,string>={campaigns:'Marketing',leads:'Leads',customers:'Customers',tasks:'Tasks',conversations:'Messages',social:'Social Channels',encounters:'Clinical Records',staff:'Doctors & Staff',packages:'Packages',products:'Inventory',suppliers:'Suppliers',invoices:'Billing',expenses:'Expenses',reports:'Reports',branches:'Branches',integrations:'Settings'};
 const GROUPS:{name:string;items:string[]}[]=[
  {name:'Overview',items:['dashboard']},
- {name:'Growth & Relationships',items:['leads','callcenter','customers','tasks','conversations','social']},
+ {name:'Growth & Relationships',items:['leads','customers','tasks']},
  {name:'Clinic Operations',items:['appointments','patients','encounters','staff','services','packages']},
- {name:'Stock & Finance',items:['products','suppliers','invoices','expenses']},
+ {name:'Stock & Finance',items:['products','suppliers','invoices']},
  {name:'Insights & Control',items:['reports','notifications','branches','users','integrations']}
 ];
 function NavIcon({name,size=16}:{name:string;size?:number}){const I=(Icons as any)[name]||Icons.Circle;return <I size={size}/>;}

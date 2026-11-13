@@ -1,5 +1,5 @@
 ﻿import {Router} from 'express';import {auth} from '../middleware/auth';import {pool} from '../db/pool';
-import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
+import * as reorder from '../services/reorder.service';import {overview,distribute,setAutoAssign,agentReport} from '../services/distribution';import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
 const router=Router();
 router.get('/health',async(_req,res)=>{try{if(process.env.NODE_ENV!=='test')await pool.query('SELECT 1');res.json({status:'ok',service:'revere-api',database:process.env.NODE_ENV==='test'?'test-adapter':'connected'});}catch{res.status(503).json({status:'degraded',database:'unavailable'});}});
 router.get('/my-work',auth,async(req,res)=>{try{res.json(await myWork(req.user!,req.query.agent?String(req.query.agent):undefined));}catch(e:any){console.error(e);res.status(500).json({message:'Could not load your work'});}});
@@ -23,5 +23,18 @@ router.get('/integrations/status',auth,async(req,res)=>{
  const rows=await allRecords('integrations',req.user!);
  res.json({providers:rows.map(r=>({key:r.id,label:r.payload.name,configured:r.status==='configured',mode:r.status==='configured'?'credentials-saved':'adapter-ready'}))});
 });
+// Low-stock → supplier emails
+const STOCK_ROLES=['super_admin','clinic_admin','branch_manager','inventory_manager'];
+const needStock=(req:any,res:any)=>{if(!STOCK_ROLES.includes(req.user.role)){res.status(403).json({message:'Only inventory managers and admins can email suppliers'});return false;}return true;};
+router.get('/reorder',auth,async(req,res)=>{try{res.json(await reorder.overview());}catch(e:any){console.error(e);res.status(500).json({message:'Could not load low-stock data'});}});
+router.post('/reorder/send',auth,async(req,res)=>{try{if(!needStock(req,res))return;const b=req.body||{};res.json({results:b.supplier?[await reorder.sendToSupplier(String(b.supplier),req.user!,'manual',!!b.force)]:await reorder.sendAll(req.user!,'manual',!!b.force)});}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(500).json({message:'Could not send the request'});}});
+router.post('/reorder/auto',auth,async(req,res)=>{try{if(!needStock(req,res))return;await reorder.setAutoEmail(!!req.body?.on,req.user!);res.json({autoEmail:!!req.body?.on});}catch(e:any){console.error(e);res.status(500).json({message:'Could not save the setting'});}});
+// Lead distribution (admin splits the day's leads between call-center agents)
+const MANAGERS=['super_admin','clinic_admin','branch_manager','marketing_manager'];
+const needManager=(req:any,res:any)=>{if(!MANAGERS.includes(req.user.role)){res.status(403).json({message:'Only managers can distribute leads'});return false;}return true;};
+router.get('/distribution',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await overview(req.user!));}catch(e:any){console.error(e);res.status(500).json({message:'Could not load distribution'});}});
+router.post('/distribution',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await distribute(req.user!,Array.isArray(req.body?.plan)?req.body.plan:[],!!req.body?.includeUncontacted));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(500).json({message:'Could not distribute leads'});}});
+router.get('/agent-report',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await agentReport(req.user!,String(req.query.from||''),String(req.query.to||''),String(req.query.agent||'')));}catch(e:any){console.error(e);res.status(500).json({message:'Could not build the agent report'});}});
+router.post('/distribution/auto',auth,async(req,res)=>{try{if(!needManager(req,res))return;await setAutoAssign(!!req.body?.on,req.user!);res.json({autoAssign:!!req.body?.on});}catch(e:any){console.error(e);res.status(500).json({message:'Could not save the setting'});}});
 export default router;
 

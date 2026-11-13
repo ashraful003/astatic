@@ -1,3 +1,7 @@
 import dotenv from 'dotenv';dotenv.config();import {app} from './app';
 const port=Number(process.env.API_PORT||4000);
-app.listen(port,()=>console.log(`Revere API listening on :${port}`));
+app.listen(port,()=>{console.log(`Revere API listening on :${port}`);
+ // check stock every 30 minutes and email suppliers for products that reached their reorder level
+ if(process.env.NODE_ENV!=='test'){const run=()=>import('./services/reorder.service').then(m=>m.runAuto()).then(r=>{if(r.some(x=>x.status!=='skipped'))console.log('[reorder]',JSON.stringify(r));}).catch(e=>console.error('[reorder] check failed',e?.message||e));
+  setTimeout(run,60_000);setInterval(run,30*60_000);}
+});

@@ -56,7 +56,7 @@ export default function MyWork({agent}:{agent?:string}){
     <section className='bg-white rounded-2xl border border-slate-100 p-5'>
      <div className='flex items-center justify-between mb-1'><h3 className='font-semibold'>Follow-up calls due</h3><span className='text-[12px] text-muted'>{d.followUps.length}</span></div>
      {d.followUps.length===0?<p className='text-sm text-muted py-6 text-center'>No follow-ups due. 🎉</p>:<ul className='divide-y divide-slate-100'>{d.followUps.map((f:Follow)=>f.lead?<Row key={f.id} lead={f.lead} sub={f.title} badge={<span className={`text-[12px] whitespace-nowrap inline-flex items-center gap-1 ${f.overdue?'text-red-600':'text-muted'}`}>{f.overdue?<AlertCircle size={13}/>:<Clock size={13}/>}{fmtDate(f.dueDate)}</span>} onCall={()=>openCall(f.lead!,f)}/>
-      :<li key={f.id} className='flex items-center gap-3 py-3 text-sm'><span className='flex-1 truncate'>{f.title} — {f.relatedTo}</span><span className='text-[12px] text-muted'>{fmtDate(f.dueDate)}</span><Link className='btn-outline !py-1 !px-2.5 text-[12px]' href='/module/tasks/follow-up-queue'>Open</Link></li>)}</ul>}</section>
+      :<li key={f.id} className='flex items-center gap-3 py-3 text-sm'><span className='flex-1 truncate'>{f.title} — {f.relatedTo}</span><span className='text-[12px] text-muted'>{fmtDate(f.dueDate)}</span><Link className='btn-outline !py-1 !px-2.5 text-[12px]' href='/module/leads/follow-ups'>Open</Link></li>)}</ul>}</section>
     <section className='bg-white rounded-2xl border border-slate-100 p-5'>
      <div className='flex items-center justify-between mb-1'><h3 className='font-semibold'>New leads to call</h3><span className='text-[12px] text-muted'>{d.newLeads.length}</span></div>
      {d.newLeads.length===0?<p className='text-sm text-muted py-6 text-center'>Every assigned lead has been contacted. 🎉</p>:<ul className='divide-y divide-slate-100'>{d.newLeads.map((l:Lead)=><Row key={l.id} lead={l} sub={`${l.source}${l.interestedService?` · ${l.interestedService}`:''}`} badge={l.priority==='high'?<span className='status bad'>High</span>:undefined} onCall={()=>openCall(l)}/>)}</ul>}</section>
@@ -65,7 +65,7 @@ export default function MyWork({agent}:{agent?:string}){
     <section className='bg-white rounded-2xl border border-slate-100 p-5'>
      <h3 className='font-semibold mb-3'>My pipeline <span className='text-muted font-normal text-[13px]'>· {d.openLeads} open</span></h3>
      <ul className='space-y-2.5'>{d.byStage.map((s:any)=><li key={s.stage} className='flex items-center justify-between text-sm'><span className='text-muted'>{pretty(s.stage)}</span><b className='tabular-nums'>{s.count}</b></li>)}</ul>
-     <Link href='/module/callcenter/lead-queue' className='btn-outline mt-4 w-full justify-center'>Open my lead queue</Link></section>
+     <Link href='/module/leads/lead-list' className='btn-outline mt-4 w-full justify-center'>Open all my leads</Link></section>
     <section className='bg-white rounded-2xl border border-slate-100 p-5'>
      <h3 className='font-semibold mb-3'>Calls today</h3>
      {d.recentCalls.length===0?<p className='text-sm text-muted'>No calls logged yet today.</p>:<ul className='space-y-3'>{d.recentCalls.map((c:any,i:number)=><li key={i} className='text-sm'><div className='flex justify-between gap-2'><b className='truncate'>{c.lead}</b><span className={`status ${tone(/^Connected|Appointment/.test(c.outcome)?'connected':'pending')}`}>{c.outcome}</span></div><p className='text-[12px] text-muted truncate'>{c.summary}</p></li>)}</ul>}</section>

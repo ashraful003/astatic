@@ -1,13 +1,17 @@
 'use client';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {useRouter,useSearchParams} from 'next/navigation';
-import {List as ListIcon,Columns3,X as XIcon,Plus,Search,Download,RefreshCw,Eye,Pencil,ChevronLeft,ChevronRight,CheckCircle2,Upload,Printer,MoreHorizontal,ArrowUpDown,Zap} from 'lucide-react';
+import {PhoneCall,PhoneIncoming,PhoneMissed,CalendarCheck,Timer as Timer2,Phone as PhoneIcon,MessageCircle,Mail as MailIcon,MapPin,Clock as ClockIcon,Users,List as ListIcon,Columns3,X as XIcon,Plus,Search,Download,RefreshCw,Eye,Pencil,ChevronLeft,ChevronRight,CheckCircle2,Upload,Printer,MoreHorizontal,ArrowUpDown,Zap} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useMeta2,Mod,Sub,Row,Action,Resource,Field} from '@/lib/meta';
 import {fmtValue,money,pretty,printRecord,downloadCsv,fmtDate,titleCase} from '@/lib/format';
 import {Modal,FormFields,missingRequired,useToast} from '../ui';
 import {useAuth} from '../AuthProvider';
 import {PlatformsView,InboxView} from './social';
+import DistributeView from './DistributeView';
+import InsightsView from './InsightsView';
+import AgentReportView from './AgentReportView';
+import ReorderView from './ReorderView';
 import {KanbanView,CalendarView,TodayReport,SessionCard,SessionGrid,GalleryView,AnalyticsView,AvailabilityView,DuplicatesView,MatrixView,AuditView,OverviewView,ImportPanel,ImportPage,Status} from './views';
 
 const sub$=(s:string,r:Row,input:any={})=>s.replace(/\$(\w+)/g,(_,k)=>String(input[k]??r.payload[k]??''));
@@ -27,12 +31,14 @@ function LeadJourney({lead}:{lead:Row}){
 export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const meta=useMeta2();const {user}=useAuth();const toast=useToast();const router=useRouter();const sp=useSearchParams();
  const res=meta.resources[sub.resource] as Resource|undefined;
- const view=sub.view||'table';const isWS=view==='workspace';const isCust=sub.resource==='customers';
+ const view=sub.view||'table';const isWS=view==='workspace';const isFU=view==='followups';const isCL=view==='calllog';const isCust=sub.resource==='customers';
  const [rowsRaw,setRows]=useState<Row[]>([]);const [totalRaw,setTotal]=useState(0);const [loading,setLoading]=useState(true);const [error,setError]=useState('');
  const [q,setQ]=useState(sp.get('q')||'');const [status,setStatus]=useState('');const [page,setPage]=useState(1);const [sort,setSort]=useState('created_at');const [dir,setDir]=useState<'ASC'|'DESC'>('DESC');
- const [mode,setMode]=useState<'list'|'board'>(sp.get('mode')==='board'?'board':'list');const [fSource,setFSource]=useState('');const [fOwner,setFOwner]=useState('');const [fPriority,setFPriority]=useState('');const [fCreated,setFCreated]=useState('');const [fVip,setFVip]=useState('');const [fConsent,setFConsent]=useState('');const [wsOpts,setWsOpts]=useState<{sources:string[];owners:string[]}>({sources:[],owners:[]});
- const rows=useMemo(()=>{if(!isWS)return rowsRaw;let r=rowsRaw;if(status)r=r.filter(x=>x.status===status);else if(isCust)r=r.filter(x=>!['archived','merged'].includes(x.status));
-  if(isCust){if(fVip)r=r.filter(x=>(fVip==='yes')===!!x.payload.vip);if(fConsent)r=r.filter(x=>(fConsent==='yes')===!!x.payload.marketingConsent);}return r;},[rowsRaw,isWS,status,isCust,fVip,fConsent]);const total=isWS?rows.length:totalRaw;
+ const [clAgent,setClAgent]=useState('');const [clOutcome,setClOutcome]=useState('');const [clResult,setClResult]=useState('');const [clRange,setClRange]=useState<'all'|'today'|'7'|'30'>('all');const [clShow,setClShow]=useState(30);
+ const [fuTab,setFuTab]=useState<'all'|'overdue'|'today'|'upcoming'|'done'>('all');const [fuAgent,setFuAgent]=useState('');const [fuType,setFuType]=useState('');const [fuPrio,setFuPrio]=useState('');
+ const [mode,setMode]=useState<'list'|'board'>(sp.get('mode')==='board'?'board':'list');const [fSource,setFSource]=useState('');const [fOwner,setFOwner]=useState(sp.get('owner')||'');const [fPriority,setFPriority]=useState('');const [fCreated,setFCreated]=useState('');const [fUnassigned,setFUnassigned]=useState(false);const [fVip,setFVip]=useState('');const [fConsent,setFConsent]=useState('');const [wsOpts,setWsOpts]=useState<{sources:string[];owners:string[]}>({sources:[],owners:[]});
+ const rows=useMemo(()=>{if(!isWS)return rowsRaw;let r=rowsRaw;if(fUnassigned)r=r.filter(x=>!String(x.payload.owner||'').trim()&&!['converted','lost','archived'].includes(x.status));if(status)r=r.filter(x=>x.status===status);else if(isCust)r=r.filter(x=>!['archived','merged'].includes(x.status));else r=r.filter(x=>x.status!=='archived');
+  if(isCust){if(fVip)r=r.filter(x=>(fVip==='yes')===!!x.payload.vip);if(fConsent)r=r.filter(x=>(fConsent==='yes')===!!x.payload.marketingConsent);}return r;},[rowsRaw,isWS,status,isCust,fVip,fConsent,fUnassigned]);const total=isWS?rows.length:totalRaw;
  const [sel,setSel]=useState<Record<string,boolean>>({});const [tick,setTick]=useState(0);const [range,setRange]=useState<[string,string]>(['','']);const [calDoctor,setCalDoctor]=useState('');
  const [form,setForm]=useState<{mode:'create'|'edit';row?:Row;values:Record<string,any>;dirty:boolean}|null>(null);
  const [detail,setDetail]=useState<Row|null>(null);const [related,setRelated]=useState<any>(null);const [tab,setTab]=useState<'details'|'related'|'activity'>('details');
@@ -54,7 +60,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   setLookups(out);
  },[meta]); // eslint-disable-line
  const refreshLookups=()=>{lookupCache.current={};needLookups(form&&res?res.fields:(act?.action.inputs||[]));};
- const limit=isWS?1000:view==='table'?20:view==='gallery'?60:1000;
+ const limit=isWS||isFU||isCL?1000:view==='table'?20:view==='gallery'?60:1000;
  const bump=()=>setTick(t=>t+1);
  const formFields=form&&res?res.fields.filter(f=>!f.readOnly&&!f.hidden&&(!res.formFields||res.formFields.includes(f.key))):[];
  useEffect(()=>{if(form&&res)needLookups(res.fields.filter(f=>!f.readOnly&&!f.hidden));else if(act?.action.inputs)needLookups(act.action.inputs);},[!!form,act?.action.key]); // eslint-disable-line
@@ -68,7 +74,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   for(const [k,v] of Object.entries(extra))u.set(k,v);return u.toString();
  },[q,status,sort,dir,sub,view,range,calDoctor,isWS,fSource,fOwner,fPriority,fCreated]);
  const load=useCallback(async()=>{
-  if(!res||['analytics','availability','duplicates','matrix','audit','overview','import','inbox'].includes(view)){setLoading(false);return;}
+  if(!res||['analytics','availability','duplicates','matrix','audit','overview','import','inbox','distribute','insights','agentreport','reorder'].includes(view)){setLoading(false);return;}
   if(view==='calendar'&&!range[0])return;
   setLoading(true);setError('');
   try{const r=await api<{data:Row[];pagination:{total:number}}>(`/modules/${res.key}?${query(page,limit)}`);setRows(r.data);setTotal(r.pagination.total);setSel({});}catch(e:any){setError(e.message)}finally{setLoading(false)}
@@ -199,6 +205,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const bar=<div className='flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 no-print'>
   <div><div className='text-xs text-gold uppercase tracking-[.18em]'>{mod.label}</div><h2 className='text-2xl font-semibold mt-1'>{sub.label}</h2>{sub.help&&<p className='text-sm text-muted mt-1 max-w-2xl'>{sub.help}</p>}</div>
   <div className='flex flex-wrap gap-2'>{pageActions.map((a,i)=>{const create=a.client==='create'&&!res.noCreate;return <button key={a.key} onClick={()=>startAction(a,null)} className={(i===0||a.tone==='primary')&&a.client!=='export'?'btn-primary':'btn-outline'}>{a.client==='create'||a.key==='invite'||a.key==='open'?<Plus size={15}/>:a.client==='import'?<Upload size={14}/>:a.client==='export'?<Download size={14}/>:a.client==='print'?<Printer size={14}/>:null}{a.label}{create?'':''}</button>})}
+   {isWS&&sub.resource==='leads'&&mod.submodules.some(x=>x.slug==='distribute'&&(!x.roles||user?.role==='super_admin'||x.roles.includes(user?.role||'')))&&<button className='btn-outline' onClick={()=>router.push(`/module/${mod.key}/distribute`)}><Users size={14}/> Distribute</button>}
    <button className='btn-outline' onClick={bump}><RefreshCw size={14}/> Refresh</button></div></div>;
 
  // ─── non-table views
@@ -207,6 +214,10 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   :view==='duplicates'?<DuplicatesView res={res} refreshKey={tick} onChanged={bump}/>
   :view==='matrix'?<MatrixView/>:view==='audit'?<AuditView/>:view==='overview'?<OverviewView/>
   :view==='import'?<ImportPage res={res} onDone={bump}/>
+  :view==='distribute'?<DistributeView refreshKey={tick} onDone={bump}/>
+  :view==='insights'?<InsightsView refreshKey={tick}/>
+  :view==='agentreport'?<AgentReportView refreshKey={tick}/>
+  :view==='reorder'?<ReorderView refreshKey={tick} onDone={bump}/>
   :view==='platforms'?<PlatformsView refreshKey={tick} accountRows={rows} canAct={k=>!!res.actions.find(a=>a.key===k&&meta.allowed(res.key,a))} onAction={(k,r)=>{const a=res.actions.find(x=>x.key===k);if(a)startAction(a,r);}} onCreate={preset=>openForm('create',undefined,preset)}/>
   :view==='inbox'?<InboxView res={res} tick={tick} rowActions={rowActions} onAction={(a,r)=>startAction(a,r)} onDetail={setDetail}
     onReply={async(r,text)=>{try{const x:any=await api(`/modules/${res.key}/${r.id}/actions/reply`,{method:'POST',body:JSON.stringify({message:text})});toast.push('ok',x.message);return true;}catch(e:any){toast.push('err',e.message);bump();return false;}}}/>:null;
@@ -237,18 +248,19 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   {loading?<div className='panel text-muted'>Loading packages…</div>:<SessionGrid rows={rows} res={res} isAdmin={isAdmin} canComplete={canComplete} canUndo={canUndo} onComplete={completeSession} onUndo={undoSession} onAction={cardAction} onOpen={setDetail}/>}
   <div className='flex justify-between items-center pt-4 text-xs text-muted no-print'><span>Showing {rows.length?((page-1)*limit+1):0}–{Math.min(page*limit,total)} of {total}</span><div className='flex gap-2 items-center'><button aria-label='Previous page' className='icon-btn' disabled={page<=1} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={16}/></button><span>Page {page} / {Math.max(1,Math.ceil(total/limit))}</span><button aria-label='Next page' className='icon-btn' disabled={page>=Math.ceil(total/limit)} onClick={()=>setPage(p=>p+1)}><ChevronRight size={16}/></button></div></div></div>;
 
+ const liveRaw=rowsRaw.filter(r=>r.status!=='archived');
  const STAGES=['new','contacted','interested','consultation_requested','appointment_booked','visited','converted','lost'];
  const nowIsoStr=new Date().toISOString().slice(0,16);
- const open_=rowsRaw.filter(r=>!['converted','lost','archived'].includes(r.status));
- const cnt=(st:string)=>rowsRaw.filter(r=>r.status===st).length;
- const conv=cnt('converted');const rate=rowsRaw.length?Math.round(conv/rowsRaw.length*100):0;
+ const open_=liveRaw.filter(r=>!['converted','lost','archived'].includes(r.status));
+ const cnt=(st:string)=>liveRaw.filter(r=>r.status===st).length;
+ const conv=cnt('converted');const rate=liveRaw.length?Math.round(conv/liveRaw.length*100):0;
  const overdue=open_.filter(r=>r.payload.nextFollowUp&&String(r.payload.nextFollowUp)<nowIsoStr).length;
  const unassigned=open_.filter(r=>!String(r.payload.owner||'').trim()).length;
- const anyFilter=!!(q||status||fSource||fOwner||fPriority||fCreated);
- const clearAll=()=>{setQ('');setStatus('');setFSource('');setFOwner('');setFPriority('');setFCreated('');};
+ const anyFilter=!!(q||status||fSource||fOwner||fPriority||fCreated||fUnassigned);
+ const clearAll=()=>{setQ('');setStatus('');setFSource('');setFOwner('');setFPriority('');setFCreated('');setFUnassigned(false);};
  const wsSel='field !w-auto !py-1.5 text-[13px]';
  const wsHeader=!isWS||isCust?null:<div className='space-y-4 mb-5 no-print'>
-  <div className='grid grid-cols-2 lg:grid-cols-5 gap-3'>{[['Total leads',rowsRaw.length,'in this view',''],['Open',open_.length,`${cnt('new')} new`,''],['Converted',conv,`${rate}% conversion`,'text-green-700'],['Need attention',overdue+unassigned,`${overdue} overdue · ${unassigned} unassigned`,overdue+unassigned?'text-red-600':''],['Lost',cnt('lost'),rowsRaw.length?`${Math.round(cnt('lost')/rowsRaw.length*100)}% of leads`:'—','']].map(([l,v,h,c])=><div key={String(l)} className='bg-white rounded-2xl border border-slate-100 px-4 py-3.5'><p className='text-[12px] text-muted'>{l}</p><p className={`text-2xl font-semibold mt-1 leading-tight ${c}`}>{v}</p><p className='text-[11.5px] text-muted mt-0.5 truncate'>{h}</p></div>)}</div>
+  <div className='grid grid-cols-2 lg:grid-cols-5 gap-3'>{[['Total leads',liveRaw.length,'in this view',''],['Open',open_.length,`${cnt('new')} new`,''],['Converted',conv,`${rate}% conversion`,'text-green-700'],['Need attention',overdue+unassigned,`${overdue} overdue · ${unassigned} unassigned`,overdue+unassigned?'text-red-600':''],['Lost',cnt('lost'),liveRaw.length?`${Math.round(cnt('lost')/liveRaw.length*100)}% of leads`:'—','']].map(([l,v,h,c])=><div key={String(l)} className='bg-white rounded-2xl border border-slate-100 px-4 py-3.5'><p className='text-[12px] text-muted'>{l}</p><p className={`text-2xl font-semibold mt-1 leading-tight ${c}`}>{v}</p><p className='text-[11.5px] text-muted mt-0.5 truncate'>{h}</p></div>)}</div>
   <div className='bg-white rounded-2xl border border-slate-100 p-4 space-y-3'>
    <div className='flex flex-wrap items-center gap-2'>
     <div className='relative flex-1 min-w-[200px] max-w-sm'><Search size={15} className='absolute left-3 top-2.5 text-muted'/><input aria-label='Search leads' className='field pl-9 !py-1.5 text-[13px]' placeholder='Search name, phone, email…' value={q} onChange={e=>setQ(e.target.value)}/></div>
@@ -258,7 +270,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
     <select aria-label='Created' className={wsSel} value={fCreated} onChange={e=>setFCreated(e.target.value)}><option value=''>Any date</option><option value='today'>Today</option><option value='7'>Last 7 days</option><option value='30'>Last 30 days</option><option value='month'>This month</option></select>
     {anyFilter&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={clearAll}><XIcon size={13}/> Clear filters</button>}
     <div className='ml-auto inline-flex rounded-xl border border-slate-200 overflow-hidden' role='group' aria-label='View'>{([['list','List',ListIcon],['board','Board',Columns3]] as const).map(([k,l,I])=><button key={k} onClick={()=>setMode(k)} aria-pressed={mode===k} className={`px-3 py-1.5 text-[13px] inline-flex items-center gap-1.5 ${mode===k?'bg-teal text-white':'bg-white text-muted hover:text-ink'}`}><I size={14}/>{l}</button>)}</div></div>
-   <div className='flex flex-wrap gap-1.5'>{[['','All',rowsRaw.length] as [string,string,number],...STAGES.map(st=>[st,pretty(st),cnt(st)] as [string,string,number])].map(([k,l,n])=><button key={k||'all'} onClick={()=>setStatus(k)} className={`px-3 py-1 rounded-full text-[12.5px] border transition capitalize ${status===k?'bg-teal text-white border-teal':'bg-white border-slate-200 text-muted hover:text-ink hover:border-slate-300'}`}>{l} <b className={status===k?'text-white':'text-ink'}>{n}</b></button>)}</div>
+   <div className='flex flex-wrap gap-1.5'>{[['','All',liveRaw.length] as [string,string,number],...STAGES.map(st=>[st,pretty(st),cnt(st)] as [string,string,number])].map(([k,l,n])=><button key={k||'all'} onClick={()=>{setStatus(k);setFUnassigned(false);}} className={`px-3 py-1 rounded-full text-[12.5px] border transition capitalize ${status===k?'bg-teal text-white border-teal':'bg-white border-slate-200 text-muted hover:text-ink hover:border-slate-300'}`}>{l} <b className={status===k?'text-white':'text-ink'}>{n}</b></button>)}<button onClick={()=>{setFUnassigned(u=>!u);setStatus('');}} className={`px-3 py-1 rounded-full text-[12.5px] border transition ${fUnassigned?'bg-amber-500 text-white border-amber-500':'bg-white border-amber-300 text-amber-700 hover:bg-amber-50'}`}>Unassigned <b>{unassigned}</b></button></div>
   </div></div>;
  const monthKey=new Date().toISOString().slice(0,7);
  const cScoped=rowsRaw.filter(r=>(!fVip||(fVip==='yes')===!!r.payload.vip)&&(!fConsent||(fConsent==='yes')===!!r.payload.marketingConsent));
@@ -280,7 +292,132 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
     {cAny&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={cClear}><XIcon size={13}/> Clear filters</button>}</div>
    <div className='flex flex-wrap gap-1.5'>{[['','All',cBase.length] as [string,string,number],...['active','inactive','merged','archived'].map(st=>[st,pretty(st),cScoped.filter(r=>r.status===st).length] as [string,string,number])].map(([k,l,n])=><button key={k||'all'} onClick={()=>setStatus(k)} className={`px-3 py-1 rounded-full text-[12.5px] border transition capitalize ${status===k?'bg-teal text-white border-teal':'bg-white border-slate-200 text-muted hover:text-ink hover:border-slate-300'}`}>{l} <b className={status===k?'text-white':'text-ink'}>{n}</b></button>)}</div>
   </div></div>;
- const main=isCust&&isWS?<>{custHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading customers…</div>:tableView}</>:isWS?<>{wsHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading leads…</div>:mode==='board'?<KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/>:tableView}</>:extra||(res.key==='customerpackages'&&view==='table'&&layout==='cards'?pkgView:view==='kanban'?<><div className='mb-3 flex gap-2 no-print'><div className='relative max-w-sm flex-1'><Search size={16} className='absolute left-3 top-3 text-muted'/><input className='field pl-9' placeholder='Search pipeline…' value={q} onChange={e=>setQ(e.target.value)}/></div></div><KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/></>
+
+ // ─── Follow-ups board: today's work per person, grouped by urgency
+ const pad2=(n:number)=>String(n).padStart(2,'0');const nowD=new Date();const todayS=`${nowD.getFullYear()}-${pad2(nowD.getMonth()+1)}-${pad2(nowD.getDate())}`;const nowS=`${todayS}T${pad2(nowD.getHours())}:${pad2(nowD.getMinutes())}`;
+ const fuOnlyOverdue=isFU&&sub.filter?.special==='overdue';
+ const fuDone=(r:Row)=>['completed','unreachable'].includes(r.status);
+ const fuDate=(r:Row)=>String(r.payload.dueDate||'').slice(0,10);
+ const fuBucket=(r:Row):'done'|'overdue'|'today'|'upcoming'=>fuDone(r)?'done':fuOnlyOverdue||(fuDate(r)&&fuDate(r)<todayS)?'overdue':fuDate(r)===todayS||!fuDate(r)?'today':'upcoming';
+ const doneToday=(r:Row)=>fuDone(r)&&String(r.payload.completedAt||r.updated_at||'').slice(0,10)===todayS;
+ const fuBase=isFU?rowsRaw.filter(r=>r.status!=='archived'):[];
+ const fuAgents=useMemo(()=>{const m=new Map<string,{name:string;overdue:number;today:number;done:number}>();
+  fuBase.forEach(r=>{const n=String(r.payload.assignee||'Unassigned');const e=m.get(n)||{name:n,overdue:0,today:0,done:0};const b=fuBucket(r);if(b==='overdue')e.overdue++;else if(b==='today')e.today++;else if(b==='done'&&doneToday(r))e.done++;m.set(n,e);});
+  return [...m.values()].filter(e=>e.overdue+e.today+e.done>0).sort((a,b)=>(b.overdue+b.today)-(a.overdue+a.today)||a.name.localeCompare(b.name));},[fuBase,todayS]); // eslint-disable-line
+ const fuScope=fuBase.filter(r=>!fuAgent||String(r.payload.assignee||'Unassigned')===fuAgent).filter(r=>!fuType||r.payload.type===fuType).filter(r=>!fuPrio||r.payload.priority===fuPrio).filter(r=>!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase()));
+ const fuCounts={overdue:fuScope.filter(r=>fuBucket(r)==='overdue').length,today:fuScope.filter(r=>fuBucket(r)==='today').length,upcoming:fuScope.filter(r=>fuBucket(r)==='upcoming').length,done:fuScope.filter(doneToday).length};
+ const fuTotals={due:fuAgents.reduce((s,a)=>s+a.overdue+a.today,0),overdue:fuAgents.reduce((s,a)=>s+a.overdue,0),done:fuAgents.reduce((s,a)=>s+a.done,0)};
+ const fuPct=fuTotals.due+fuTotals.done?Math.round(fuTotals.done/(fuTotals.due+fuTotals.done)*100):100;
+ const TYPE_ICON:Record<string,any>={Call:PhoneIcon,WhatsApp:MessageCircle,Email:MailIcon,Visit:MapPin,Other:ClockIcon};
+ const AV=['#17343B','#B89A63','#3F8F6B','#D08A3C','#6B8E9B','#C25B5B'];
+ const dueText=(r:Row)=>{const d=String(r.payload.dueDate||'');const day=d.slice(0,10);const t=d.slice(11,16);const b=fuBucket(r);
+  if(b==='overdue'){const n=Math.max(1,Math.round((Date.parse(todayS)-Date.parse(day))/864e5));return `${n} day${n===1?'':'s'} overdue`;}
+  if(b==='today')return t?`Today ${t}`:'Today';if(b==='done')return `Done ${fmtDate(String(r.payload.completedAt||r.updated_at))}`;
+  const tm=new Date(nowD);tm.setDate(nowD.getDate()+1);const tmS=`${tm.getFullYear()}-${pad2(tm.getMonth()+1)}-${pad2(tm.getDate())}`;return day===tmS?`Tomorrow ${t}`:fmtDate(d);};
+ const SEC:[string,string,string,'overdue'|'today'|'upcoming'|'done'][]=[['Overdue','Past their date — call these first','#C25B5B','overdue'],['Today','Due today','#D08A3C','today'],['Upcoming','Coming up','#6B8E9B','upcoming'],['Done today','Finished earlier today','#3F8F6B','done']];
+ const fuRows=(b:string)=>fuScope.filter(r=>b==='done'?doneToday(r):fuBucket(r)===b).sort((x,y)=>String(x.payload.dueDate||'').localeCompare(String(y.payload.dueDate||'')));
+ const completeAct=res?.actions.find(a=>a.key==='complete');
+ const fuView=!isFU?null:<div className='space-y-6'>
+  <section className='rounded-3xl bg-gradient-to-br from-teal to-[#24505a] text-white p-6 md:p-7 relative overflow-hidden'>
+   <div className='absolute -right-10 -top-10 w-48 h-48 rounded-full bg-white/5'/><div className='absolute right-24 -bottom-16 w-40 h-40 rounded-full bg-gold/10'/>
+   <div className='relative flex flex-wrap items-end justify-between gap-6'>
+    <div><p className='text-[12px] uppercase tracking-[.18em] text-white/60'>Follow-ups · {nowD.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}</p>
+     <p className='text-4xl md:text-5xl font-semibold mt-2 leading-none'>{fuOnlyOverdue?fuTotals.overdue:fuTotals.due} <span className='text-lg font-normal text-white/70'>{fuOnlyOverdue?'overdue':'to do now'}</span></p>
+     <p className='text-sm text-white/70 mt-3'>{fuOnlyOverdue?(fuTotals.overdue?'Oldest first — these are waiting for a call':'Nothing is late. Great work!'):`${fuTotals.done} done today${fuTotals.overdue?` · ${fuTotals.overdue} overdue`:''}`}</p></div>
+    {!fuOnlyOverdue&&<div className='min-w-[230px] flex-1 max-w-xs'><div className='flex justify-between text-[12px] text-white/70 mb-1.5'><span>Today's progress</span><b className='text-white'>{fuPct}%</b></div>
+     <div className='h-2.5 rounded-full bg-white/20'><div className='h-2.5 rounded-full bg-gold transition-all duration-500' style={{width:`${fuPct}%`}}/></div></div>}
+   </div></section>
+
+  {fuAgents.length>0&&<section>
+   <div className='flex items-end justify-between mb-3'><h3 className='font-semibold'>{fuOnlyOverdue?'Who is behind':'Who has what today'}</h3>{fuAgent&&<button className='text-[13px] text-teal hover:underline' onClick={()=>setFuAgent('')}>Show everyone</button>}</div>
+   <div className='grid sm:grid-cols-2 xl:grid-cols-3 gap-3'>{fuAgents.map((a,i)=>{const tot=a.overdue+a.today+a.done;const on=fuAgent===a.name;
+    return <button key={a.name} onClick={()=>setFuAgent(on?'':a.name)} aria-pressed={on} className={`text-left bg-white rounded-2xl border p-4 transition hover:shadow-md ${on?'border-teal ring-2 ring-teal/15':'border-slate-100'}`}>
+     <div className='flex items-center gap-3'><span className='w-10 h-10 rounded-full grid place-items-center text-white font-semibold shrink-0' style={{background:AV[i%AV.length]}}>{a.name[0]}</span>
+      <div className='min-w-0 flex-1'><p className='font-medium truncate leading-tight'>{a.name}</p><p className='text-[12px] text-muted'>{fuOnlyOverdue?`${a.overdue} waiting for a call`:`${a.done} of ${tot} done today`}</p></div>
+      {a.overdue>0&&<span className='text-[11.5px] bg-red-50 text-red-700 rounded-full px-2 py-0.5 whitespace-nowrap'>{a.overdue} overdue</span>}</div>
+     {!fuOnlyOverdue&&<><div className='h-2 rounded-full bg-slate-100 mt-3'><div className='h-2 rounded-full bg-green-500 transition-all duration-500' style={{width:`${tot?a.done/tot*100:0}%`}}/></div>
+     <div className='flex gap-4 mt-2.5 text-[12.5px]'><span className='text-amber-700'><b>{a.today}</b> today</span><span className='text-red-600'><b>{a.overdue}</b> overdue</span><span className='text-green-700'><b>{a.done}</b> done</span></div></>}</button>;})}</div></section>}
+
+  <div className='flex flex-wrap items-center gap-2 no-print'>
+   {!fuOnlyOverdue&&<div className='inline-flex rounded-full bg-white border border-slate-200 p-1' role='group' aria-label='Show'>{([['all','All'],['overdue',`Overdue ${fuCounts.overdue}`],['today',`Today ${fuCounts.today}`],['upcoming',`Upcoming ${fuCounts.upcoming}`],['done',`Done today ${fuCounts.done}`]] as const).map(([k,l])=><button key={k} onClick={()=>setFuTab(k)} aria-pressed={fuTab===k} className={`px-3.5 py-1.5 rounded-full text-[13px] transition ${fuTab===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}</button>)}</div>}
+   <div className='relative flex-1 min-w-[180px] max-w-xs'><Search size={15} className='absolute left-3.5 top-2.5 text-muted'/><input aria-label='Search follow-ups' className='w-full rounded-full bg-white border border-slate-200 pl-9 pr-3 py-2 text-[13px] outline-none focus:border-teal' placeholder='Search…' value={q} onChange={e=>setQ(e.target.value)}/></div>
+   <select aria-label='Type' className='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal' value={fuType} onChange={e=>setFuType(e.target.value)}><option value=''>Any type</option>{['Call','WhatsApp','Email','Visit','Other'].map(t=><option key={t}>{t}</option>)}</select>
+   <select aria-label='Priority' className='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal' value={fuPrio} onChange={e=>setFuPrio(e.target.value)}><option value=''>Any priority</option><option value='high'>High</option><option value='medium'>Medium</option><option value='low'>Low</option></select>
+   {(fuType||fuPrio||q||fuAgent)&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={()=>{setFuType('');setFuPrio('');setQ('');setFuAgent('');}}><XIcon size={13}/> Clear filters</button>}
+   {fuAgent&&<span className='inline-flex items-center gap-1.5 text-[12.5px] bg-cream text-teal rounded-full pl-3 pr-1.5 py-1.5'>{fuAgent}<button aria-label='Clear agent' onClick={()=>setFuAgent('')} className='w-5 h-5 grid place-items-center rounded-full hover:bg-white/70'><XIcon size={12}/></button></span>}</div>
+
+  {loading&&!rowsRaw.length?<div className='h-48 rounded-3xl bg-white border border-slate-100 animate-pulse'/>
+  :SEC.filter(([,,,b])=>fuOnlyOverdue?b==='overdue':fuTab==='all'||fuTab===b).map(([title,sub_,color,b])=>{const list=fuRows(b);if(!list.length&&fuTab==='all')return null;
+   return <section key={b} className='bg-white rounded-3xl border border-slate-100 overflow-hidden'>
+    <header className='flex items-center gap-2.5 px-5 py-3.5 border-b border-slate-100'><i className='w-2.5 h-2.5 rounded-full' style={{background:color}}/><h3 className='font-semibold'>{title}</h3><span className='text-[12px] bg-slate-100 text-slate-600 rounded-full px-2 py-0.5'>{list.length}</span><span className='text-[12px] text-muted hidden sm:inline'>{sub_}</span></header>
+    {list.length===0?<p className='text-sm text-muted text-center py-8'>Nothing here.</p>
+    :<ul className='divide-y divide-slate-100'>{list.slice(0,60).map(r=>{const TI=TYPE_ICON[String(r.payload.type)]||ClockIcon;const who=String(r.payload.assignee||'Unassigned');const ai=Math.max(0,fuAgents.findIndex(a=>a.name===who));const pr=String(r.payload.priority||'');
+     return <li key={r.id} className='flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 hover:bg-slate-50/70'>
+      <span className='w-9 h-9 rounded-full grid place-items-center shrink-0' style={{background:`${color}1f`,color}}><TI size={16}/></span>
+      <div className='min-w-0 flex-1 basis-56'><button className='block text-left font-medium text-sm truncate hover:underline max-w-full' onClick={()=>setDetail(r)}>{r.payload.title}</button><p className='text-[12.5px] text-muted truncate'>{r.payload.relatedTo||'—'}{r.payload.type?` · ${r.payload.type}`:''}</p></div>
+      <span className='inline-flex items-center gap-2 text-[12.5px] w-36 shrink-0'><span className='w-6 h-6 rounded-full grid place-items-center text-white text-[11px] font-semibold' style={{background:AV[ai%AV.length]}}>{who[0]}</span><span className='truncate'>{who}</span></span>
+      <span className={`text-[12.5px] w-32 shrink-0 ${b==='overdue'?'text-red-600 font-medium':b==='done'?'text-green-700':'text-muted'}`}>{dueText(r)}</span>
+      {pr&&<span className={`text-[11.5px] rounded-full px-2 py-0.5 shrink-0 ${pr==='high'?'bg-red-50 text-red-700':pr==='medium'?'bg-amber-50 text-amber-700':'bg-slate-100 text-slate-600'}`}>{pr}</span>}
+      <span className='flex items-center gap-1.5 ml-auto no-print'>{b!=='done'&&completeAct&&meta.allowed(res!.key,completeAct)&&<button className='btn-primary !py-1.5 !px-3 text-[13px]' onClick={()=>startAction(completeAct,r)}><CheckCircle2 size={13}/> Done</button>}<ActionMenu r={r} compact/></span></li>;})}</ul>}
+   </section>;})}
+  {!loading&&fuTab==='all'&&SEC.every(([,,,b])=>fuRows(b).length===0)&&<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-muted text-sm'>No follow-ups match. 🎉</div>}
+ </div>;
+
+ // ─── Call log: day-by-day feed with filters
+ const clAll=isCL?rowsRaw.filter(r=>r.status!=='archived'):[];
+ const clDay=(r:Row)=>String(r.payload.calledAt||r.created_at||'').slice(0,10);
+ const clMs=(k:string)=>{const d=new Date();const iso2=(x:Date)=>`${x.getFullYear()}-${pad2(x.getMonth()+1)}-${pad2(x.getDate())}`;if(k==='today')return [iso2(d),iso2(d)];const f=new Date(d);if(k==='7')f.setDate(d.getDate()-6);else if(k==='30')f.setDate(d.getDate()-29);else return ['',''];return [iso2(f),iso2(d)];};
+ const clAgents=[...new Set(clAll.map(r=>String(r.payload.agent||'')).filter(Boolean))].sort();
+ const clOutcomes=[...new Set(clAll.map(r=>String(r.payload.outcome||'')).filter(Boolean))].sort();
+ const [clFrom,clTo]=clMs(clRange);
+ const clRows=clAll.filter(r=>(!clAgent||r.payload.agent===clAgent)&&(!clOutcome||r.payload.outcome===clOutcome)&&(!clResult||r.status===clResult)&&(!clFrom||(clDay(r)>=clFrom&&clDay(r)<=clTo))&&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase())))
+  .sort((a,b)=>String(b.payload.calledAt||b.created_at).localeCompare(String(a.payload.calledAt||a.created_at)));
+ const clConn=clRows.filter(r=>r.status==='connected');const clMin=clConn.reduce((s,r)=>s+(Number(r.payload.durationMin)||0),0);
+ const clAppt=clRows.filter(r=>r.payload.outcome==='Appointment booked').length;
+ const clAny=!!(q||clAgent||clOutcome||clResult||clRange!=='all');
+ const clClear=()=>{setQ('');setClAgent('');setClOutcome('');setClResult('');setClRange('all');};
+ const clShown=clRows.slice(0,clShow);
+ const clGroups:[string,Row[]][]=[];clShown.forEach(r=>{const d=clDay(r);const g=clGroups[clGroups.length-1];if(g&&g[0]===d)g[1].push(r);else clGroups.push([d,[r]]);});
+ const clTitle=(d:string)=>{if(d===todayS)return 'Today';const y=new Date(nowD);y.setDate(nowD.getDate()-1);if(d===`${y.getFullYear()}-${pad2(y.getMonth()+1)}-${pad2(y.getDate())}`)return 'Yesterday';return d?new Date(d+'T00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'}):'Unknown date';};
+ const clStyle=(r:Row):[any,string,string]=>{const o=String(r.payload.outcome||'');
+  if(o==='Appointment booked')return [CalendarCheck,'#3F8F6B','#E8F4EE'];
+  if(/Interested/.test(o))return [PhoneIncoming,'#3F8F6B','#E8F4EE'];
+  if(/Needs time/.test(o))return [PhoneIncoming,'#D08A3C','#FBF1E3'];
+  if(/Not interested/.test(o))return [PhoneIncoming,'#C25B5B','#FBECEC'];
+  return [PhoneMissed,'#66757A','#EEF1F2'];};
+ const clSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
+ const clView=!isCL?null:<div className='space-y-5'>
+  <div className='grid grid-cols-2 lg:grid-cols-4 gap-3'>{[[PhoneCall,'Calls',clRows.length,'in this view','#17343B'],[PhoneIncoming,'Connected',clConn.length,clRows.length?`${Math.round(clConn.length/clRows.length*100)}% answered`:'—','#3F8F6B'],[Timer2,'Avg call',clConn.length?`${Math.round(clMin/clConn.length*10)/10} min`:'—',`${clMin} min talked`,'#D08A3C'],[CalendarCheck,'Appointments',clAppt,'booked on a call','#B89A63']].map(([I,l,v,h,c]:any)=><div key={l} className='bg-white rounded-2xl border border-slate-100 px-4 py-3.5 flex items-center gap-3'><span className='w-10 h-10 rounded-xl grid place-items-center shrink-0' style={{background:`${c}1a`,color:c}}><I size={18}/></span><div className='min-w-0'><p className='text-[12px] text-muted'>{l}</p><p className='text-xl font-semibold leading-tight'>{v}</p><p className='text-[11.5px] text-muted truncate'>{h}</p></div></div>)}</div>
+
+  <div className='bg-white rounded-2xl border border-slate-100 p-4 space-y-3 no-print'>
+   <div className='flex flex-wrap items-center gap-2'>
+    <div className='relative flex-1 min-w-[200px] max-w-sm'><Search size={15} className='absolute left-3.5 top-2.5 text-muted'/><input aria-label='Search calls' className='w-full rounded-full bg-white border border-slate-200 pl-9 pr-3 py-2 text-[13px] outline-none focus:border-teal' placeholder='Search lead, agent or what was said…' value={q} onChange={e=>setQ(e.target.value)}/></div>
+    <select aria-label='Agent' className={clSel} value={clAgent} onChange={e=>setClAgent(e.target.value)}><option value=''>All agents</option>{clAgents.map(a=><option key={a}>{a}</option>)}</select>
+    <select aria-label='Outcome' className={clSel} value={clOutcome} onChange={e=>setClOutcome(e.target.value)}><option value=''>Any outcome</option>{clOutcomes.map(a=><option key={a}>{a}</option>)}</select>
+    {clAny&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={clClear}><XIcon size={13}/> Clear filters</button>}</div>
+   <div className='flex flex-wrap items-center gap-2'>
+    <div className='inline-flex rounded-full bg-slate-50 border border-slate-200 p-1' role='group' aria-label='Period'>{([['all','All time'],['today','Today'],['7','Last 7 days'],['30','Last 30 days']] as const).map(([k,l])=><button key={k} onClick={()=>setClRange(k)} aria-pressed={clRange===k} className={`px-3.5 py-1 rounded-full text-[12.5px] transition ${clRange===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}</button>)}</div>
+    <div className='inline-flex rounded-full bg-slate-50 border border-slate-200 p-1' role='group' aria-label='Result'>{([['','Any result'],['connected','Connected'],['not_connected','Not connected']] as const).map(([k,l])=><button key={k||'any'} onClick={()=>setClResult(k)} aria-pressed={clResult===k} className={`px-3.5 py-1 rounded-full text-[12.5px] transition ${clResult===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}</button>)}</div></div>
+  </div>
+
+  {loading&&!rowsRaw.length?<div className='h-48 rounded-3xl bg-white border border-slate-100 animate-pulse'/>
+  :clRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-muted text-sm'>{clAny?'No calls match these filters.':'No calls logged yet.'}</div>
+  :<div className='space-y-5'>{clGroups.map(([day,list])=><section key={day} className='bg-white rounded-3xl border border-slate-100 overflow-hidden'>
+   <header className='flex items-center gap-2.5 px-5 py-3 border-b border-slate-100 bg-slate-50/50'><h3 className='font-semibold text-sm'>{clTitle(day)}</h3><span className='text-[12px] bg-white border border-slate-200 text-slate-600 rounded-full px-2 py-0.5'>{list.length} call{list.length===1?'':'s'}</span><span className='text-[12px] text-muted'>{list.filter(r=>r.status==='connected').length} connected</span></header>
+   <ul className='divide-y divide-slate-100'>{list.map(r=>{const [I,c,bg]=clStyle(r);const ag=String(r.payload.agent||'—');const ai=Math.max(0,clAgents.indexOf(ag));const t=String(r.payload.calledAt||'').slice(11,16);const mins=Number(r.payload.durationMin)||0;
+    return <li key={r.id} className='flex gap-4 px-5 py-4 hover:bg-slate-50/60'>
+     <span className='w-10 h-10 rounded-full grid place-items-center shrink-0 mt-0.5' style={{background:bg,color:c}}><I size={17}/></span>
+     <div className='min-w-0 flex-1'>
+      <div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
+       <button className='font-semibold text-sm hover:underline' onClick={()=>router.push(`/module/leads/lead-list?q=${encodeURIComponent(String(r.payload.lead||''))}`)}>{r.payload.lead}</button>
+       <span className='text-[12px] font-medium rounded-full px-2.5 py-0.5' style={{background:bg,color:c}}>{r.payload.outcome}</span>
+       {r.payload.stageAfter&&<span className='text-[11.5px] text-muted bg-slate-100 rounded-full px-2 py-0.5 capitalize'>→ {pretty(String(r.payload.stageAfter))}</span>}
+       <span className='ml-auto text-[12px] text-muted tabular-nums'>{t}{mins?` · ${mins} min`:''}</span></div>
+      {r.payload.summary&&<p className='text-[13.5px] text-slate-700 mt-1.5 leading-relaxed'>“{r.payload.summary}”</p>}
+      <p className='text-[12px] text-muted mt-2 flex items-center gap-1.5'><span className='w-5 h-5 rounded-full grid place-items-center text-white text-[10px] font-semibold' style={{background:AV[ai%AV.length]}}>{ag[0]}</span>{ag}{r.payload.phone?` · ${r.payload.phone}`:''}</p></div></li>;})}</ul></section>)}
+   {clRows.length>clShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setClShow(n=>n+30)}>Show more ({clRows.length-clShow} left)</button></div>}</div>}
+ </div>;
+ const main=isCL?clView:isFU?fuView:isCust&&isWS?<>{custHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading customers…</div>:tableView}</>:isWS?<>{wsHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading leads…</div>:mode==='board'?<KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/>:tableView}</>:extra||(res.key==='customerpackages'&&view==='table'&&layout==='cards'?pkgView:view==='kanban'?<><div className='mb-3 flex gap-2 no-print'><div className='relative max-w-sm flex-1'><Search size={16} className='absolute left-3 top-3 text-muted'/><input className='field pl-9' placeholder='Search pipeline…' value={q} onChange={e=>setQ(e.target.value)}/></div></div><KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/></>
   :view==='calendar'?<>{res.key==='appointments'&&<TodayReport doctor={calDoctor} refreshKey={tick}/>}<CalendarView res={res} rows={rows} dateField={sub.dateField||res.dateField||''} onRange={(f,t)=>setRange(r=>r[0]===f&&r[1]===t?r:[f,t])} onOpen={setDetail} filters={calendarFilters} onSlot={dt=>{if(canDo('create')&&!res.noCreate)openForm('create',undefined,{[sub.dateField||res.dateField||'']:dt,...(calDoctor?{doctor:calDoctor}:{})})}}/></>
   :view==='gallery'?<GalleryView res={res} rows={rows} onOpen={setDetail}/>:tableView);
 

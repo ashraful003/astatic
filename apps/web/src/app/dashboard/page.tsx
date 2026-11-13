@@ -13,12 +13,12 @@ function ClinicDashboard(){
  const k=d?.kpis;
  const kpis:Record<string,[string,any,string?][]>={
   org:[['Revenue (invoiced)',k&&money(k.revenue),'All finalized invoices'],['Collected',k&&money(k.collected),'Verified payments'],['Outstanding',k&&money(k.outstanding),'Unpaid balances'],['Customers',k?.customers,`${k?.patients??'—'} patients`]],
-  branch:[['Appointments today',k?.appointmentsToday,`${k?.appointments??'—'} in total`],['Show rate',k&&`${k.showRate}%`,'Attended vs no-show'],['Active packages',k?.activePackages,`${k?.expiringPackages??0} expiring soon`],['Expenses',k&&money(k.expenses),'Excludes rejected']],
+  branch:[['Appointments today',k?.appointmentsToday,`${k?.appointments??'—'} in total`],['Show rate',k&&`${k.showRate}%`,'Attended vs no-show'],['Active packages',k?.activePackages,`${k?.expiringPackages??0} expiring soon`]],
   marketing:[['New leads (this month)',k?.newLeadsThisMonth,`${k?.leads??'—'} leads in total`],['Lead conversion',k&&`${k.conversionRate}%`,'Leads converted'],['Cost per lead',k&&money(k.costPerLead),'Campaign spend ÷ leads'],['Active campaigns',k?.activeCampaigns,'Currently running']]
  };
  const quick:[string,string,any,string][]=[['Add lead','/module/leads/lead-list?new=1',UserPlus,'leads'],['Book appointment','/module/appointments/appointment-list?new=1',CalendarDays,'appointments'],['Add patient','/module/patients/patient-list?new=1',HeartPulse,'patients']];
  const attention:[string,number|undefined,any,string,boolean][]=[
-  ['Overdue follow-ups',k?.overdueTasks,AlertCircle,'/module/tasks/overdue-tasks',true],['Unanswered messages',k?.unanswered,MessageSquare,'/module/conversations/unified-inbox',true],
+  ['Overdue follow-ups',k?.overdueTasks,AlertCircle,'/module/tasks/overdue-tasks',true],
   ['Low-stock products',k?.lowStock,Package,'/module/products/low-stock',true],['Packages expiring (30 days)',k?.expiringPackages,CalendarX,'/module/packages/expiring-packages',false],['Outstanding receivables',undefined,Wallet,'/module/invoices/invoice-list',false]];
  const stages=(d?.stages||[]) as {stage:string;count:number}[];const maxStage=Math.max(1,...stages.map(s=>s.count));
  const sources=(d?.sources||[]) as {source:string;count:number}[];const maxSrc=Math.max(1,...sources.map(s=>s.count));

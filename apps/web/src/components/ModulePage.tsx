@@ -1,4 +1,5 @@
 'use client';
+import {useAuth} from './AuthProvider';
 import React,{Suspense} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
@@ -7,13 +8,13 @@ import ResourcePage from './resource/ResourcePage';
 import ReportCenter from './reports/ReportCenter';
 import {useMeta} from '@/lib/meta';
 export default function ModulePage({moduleKey,slug}:{moduleKey:string;slug?:string}){
- const meta=useMeta();const router=useRouter();
+ const meta=useMeta();const router=useRouter();const {user}=useAuth();
  const mod=meta.modules.find(m=>m.key===moduleKey);const sub=mod?.submodules.find(s=>s.slug===slug)||(slug?undefined:mod?.submodules[0]);
  React.useEffect(()=>{if(mod&&!slug&&mod.submodules[0])router.replace(`/module/${mod.key}/${mod.submodules[0].slug}`)},[mod,slug,router]);
  if(!meta.loaded)return <Shell title='Loading…'><div className='panel text-muted'>{meta.error||'Loading workspace…'}</div></Shell>;
  if(!mod||!sub)return <Shell title='Not found'><div className='panel'>Module or sub-module not found.</div></Shell>;
  return <Shell title={mod.label}>
-  <nav aria-label='Sub-modules' className='flex gap-1 overflow-x-auto border-b border-slate-200 mb-6 no-print'>{mod.submodules.filter(s=>meta.can(s.resource,'view')).map(s=><Link key={s.slug} href={`/module/${mod.key}/${s.slug}`} aria-current={s.slug===sub.slug?'page':undefined} className={`whitespace-nowrap px-4 py-2.5 text-[13px] border-b-2 -mb-px ${s.slug===sub.slug?'border-gold text-teal font-semibold':'border-transparent text-muted hover:text-teal'}`}>{s.label}</Link>)}</nav>
+  <nav aria-label='Sub-modules' className='flex gap-1 overflow-x-auto border-b border-slate-200 mb-6 no-print'>{mod.submodules.filter(s=>meta.can(s.resource,'view')&&(!s.roles||user?.role==='super_admin'||(!!user&&s.roles.includes(user.role)))).map(s=><Link key={s.slug} href={`/module/${mod.key}/${s.slug}`} aria-current={s.slug===sub.slug?'page':undefined} className={`whitespace-nowrap px-4 py-2.5 text-[13px] border-b-2 -mb-px ${s.slug===sub.slug?'border-gold text-teal font-semibold':'border-transparent text-muted hover:text-teal'}`}>{s.label}</Link>)}</nav>
   <Suspense fallback={<div className='panel text-muted'>Loading…</div>}>{sub.view==='report'?<ReportCenter key={sub.slug} category={sub.slug}/>:<ResourcePage key={`${mod.key}/${sub.slug}`} mod={mod} sub={sub}/>}</Suspense>
  </Shell>;
 }

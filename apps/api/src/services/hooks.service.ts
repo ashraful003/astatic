@@ -144,6 +144,7 @@ async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ct
 
 // ── call-center distribution: new leads go to the active call-center agent with the fewest open leads
 export async function pickAgent():Promise<string>{
+ {const st=await find('settings',r=>r.payload.key==='lead_auto_assign');if(String(st?.payload.value||'on').toLowerCase()==='off')return '';}
  const all=await findAll('staff',r=>r.status==='active');
  const agents=all.filter(r=>r.payload.role==='call_center_agent');
  const pool=agents.length?agents:all.filter(r=>['marketing_executive','receptionist'].includes(r.payload.role));
