@@ -1,7 +1,7 @@
 'use client';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {useRouter,useSearchParams} from 'next/navigation';
-import {PhoneCall,PhoneIncoming,PhoneMissed,CalendarCheck,Timer as Timer2,Phone as PhoneIcon,MessageCircle,Mail as MailIcon,MapPin,Clock as ClockIcon,Users,List as ListIcon,Columns3,X as XIcon,Plus,Search,Download,RefreshCw,Eye,Pencil,ChevronLeft,ChevronRight,CheckCircle2,Upload,Printer,MoreHorizontal,ArrowUpDown,Zap} from 'lucide-react';
+import {Boxes,Wallet as Wallet2,AlertTriangle,TrendingUp,PhoneCall,PhoneIncoming,PhoneMissed,CalendarCheck,Timer as Timer2,Phone as PhoneIcon,MessageCircle,Mail as MailIcon,MapPin,Clock as ClockIcon,Users,List as ListIcon,Columns3,X as XIcon,Plus,Search,Download,RefreshCw,Eye,Pencil,ChevronLeft,ChevronRight,CheckCircle2,Upload,Printer,MoreHorizontal,ArrowUpDown,Zap} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useMeta2,Mod,Sub,Row,Action,Resource,Field} from '@/lib/meta';
 import {fmtValue,money,pretty,printRecord,downloadCsv,fmtDate,titleCase} from '@/lib/format';
@@ -12,6 +12,7 @@ import DistributeView from './DistributeView';
 import InsightsView from './InsightsView';
 import AgentReportView from './AgentReportView';
 import ReorderView from './ReorderView';
+import {PieChart} from '../reports/charts';
 import {KanbanView,CalendarView,TodayReport,SessionCard,SessionGrid,GalleryView,AnalyticsView,AvailabilityView,DuplicatesView,MatrixView,AuditView,OverviewView,ImportPanel,ImportPage,Status} from './views';
 
 const sub$=(s:string,r:Row,input:any={})=>s.replace(/\$(\w+)/g,(_,k)=>String(input[k]??r.payload[k]??''));
@@ -31,9 +32,10 @@ function LeadJourney({lead}:{lead:Row}){
 export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const meta=useMeta2();const {user}=useAuth();const toast=useToast();const router=useRouter();const sp=useSearchParams();
  const res=meta.resources[sub.resource] as Resource|undefined;
- const view=sub.view||'table';const isWS=view==='workspace';const isFU=view==='followups';const isCL=view==='calllog';const isCust=sub.resource==='customers';
+ const view=sub.view||'table';const isWS=view==='workspace';const isFU=view==='followups';const isCL=view==='calllog';const isPR=view==='productlist';const isCust=sub.resource==='customers';
  const [rowsRaw,setRows]=useState<Row[]>([]);const [totalRaw,setTotal]=useState(0);const [loading,setLoading]=useState(true);const [error,setError]=useState('');
  const [q,setQ]=useState(sp.get('q')||'');const [status,setStatus]=useState('');const [page,setPage]=useState(1);const [sort,setSort]=useState('created_at');const [dir,setDir]=useState<'ASC'|'DESC'>('DESC');
+ const [prCat,setPrCat]=useState('');const [prSup,setPrSup]=useState('');const [prStat,setPrStat]=useState('');const [prLv,setPrLv]=useState<''|'ok'|'low'|'out'>('');const [prShow,setPrShow]=useState(25);
  const [clAgent,setClAgent]=useState('');const [clOutcome,setClOutcome]=useState('');const [clResult,setClResult]=useState('');const [clRange,setClRange]=useState<'all'|'today'|'7'|'30'>('all');const [clShow,setClShow]=useState(30);
  const [fuTab,setFuTab]=useState<'all'|'overdue'|'today'|'upcoming'|'done'>('all');const [fuAgent,setFuAgent]=useState('');const [fuType,setFuType]=useState('');const [fuPrio,setFuPrio]=useState('');
  const [mode,setMode]=useState<'list'|'board'>(sp.get('mode')==='board'?'board':'list');const [fSource,setFSource]=useState('');const [fOwner,setFOwner]=useState(sp.get('owner')||'');const [fPriority,setFPriority]=useState('');const [fCreated,setFCreated]=useState('');const [fUnassigned,setFUnassigned]=useState(false);const [fVip,setFVip]=useState('');const [fConsent,setFConsent]=useState('');const [wsOpts,setWsOpts]=useState<{sources:string[];owners:string[]}>({sources:[],owners:[]});
@@ -60,7 +62,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   setLookups(out);
  },[meta]); // eslint-disable-line
  const refreshLookups=()=>{lookupCache.current={};needLookups(form&&res?res.fields:(act?.action.inputs||[]));};
- const limit=isWS||isFU||isCL?1000:view==='table'?20:view==='gallery'?60:1000;
+ const limit=isWS||isFU||isCL||isPR?1000:view==='table'?20:view==='gallery'?60:1000;
  const bump=()=>setTick(t=>t+1);
  const formFields=form&&res?res.fields.filter(f=>!f.readOnly&&!f.hidden&&(!res.formFields||res.formFields.includes(f.key))):[];
  useEffect(()=>{if(form&&res)needLookups(res.fields.filter(f=>!f.readOnly&&!f.hidden));else if(act?.action.inputs)needLookups(act.action.inputs);},[!!form,act?.action.key]); // eslint-disable-line
@@ -417,7 +419,66 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
       <p className='text-[12px] text-muted mt-2 flex items-center gap-1.5'><span className='w-5 h-5 rounded-full grid place-items-center text-white text-[10px] font-semibold' style={{background:AV[ai%AV.length]}}>{ag[0]}</span>{ag}{r.payload.phone?` · ${r.payload.phone}`:''}</p></div></li>;})}</ul></section>)}
    {clRows.length>clShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setClShow(n=>n+30)}>Show more ({clRows.length-clShow} left)</button></div>}</div>}
  </div>;
- const main=isCL?clView:isFU?fuView:isCust&&isWS?<>{custHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading customers…</div>:tableView}</>:isWS?<>{wsHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading leads…</div>:mode==='board'?<KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/>:tableView}</>:extra||(res.key==='customerpackages'&&view==='table'&&layout==='cards'?pkgView:view==='kanban'?<><div className='mb-3 flex gap-2 no-print'><div className='relative max-w-sm flex-1'><Search size={16} className='absolute left-3 top-3 text-muted'/><input className='field pl-9' placeholder='Search pipeline…' value={q} onChange={e=>setQ(e.target.value)}/></div></div><KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/></>
+
+ // ─── Product list: summary, charts, filters and a friendlier list
+ const prAll=isPR?rowsRaw.filter(r=>r.status!=='archived'):[];
+ const qty=(r:Row)=>Number(r.payload.quantity)||0;const lvl=(r:Row)=>Number(r.payload.reorderLevel)||0;
+ const prLevel=(r:Row):'out'|'low'|'ok'=>qty(r)<=0?'out':lvl(r)>0&&qty(r)<=lvl(r)?'low':'ok';
+ const cost=(r:Row)=>Number(r.payload.unitCost)||0;const sell=(r:Row)=>Number(r.payload.sellingPrice)||0;
+ const prCats=[...new Set(prAll.map(r=>String(r.payload.category||'')).filter(Boolean))].sort();
+ const prSups=[...new Set(prAll.map(r=>String(r.payload.supplier||'')).filter(Boolean))].sort();
+ const prRows=prAll.filter(r=>(!prCat||r.payload.category===prCat)&&(!prSup||r.payload.supplier===prSup)&&(!prStat||r.status===prStat)&&(!prLv||prLevel(r)===prLv)&&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase())));
+ const prValue=prRows.reduce((s,r)=>s+qty(r)*cost(r),0);
+ const prLow=prAll.filter(r=>prLevel(r)==='low').length;const prOut=prAll.filter(r=>prLevel(r)==='out').length;const prOk=prAll.length-prLow-prOut;
+ const prMargins=prRows.filter(r=>sell(r)>0&&cost(r)>0).map(r=>(sell(r)-cost(r))/sell(r)*100);const prAvgMargin=prMargins.length?Math.round(prMargins.reduce((a,b)=>a+b,0)/prMargins.length):0;
+ const prByCat=Object.entries(prRows.reduce((m:Record<string,number>,r)=>{const k=String(r.payload.category||'Other');m[k]=(m[k]||0)+qty(r)*cost(r);return m;},{})).map(([label,value])=>({label,value:Math.round(value)})).sort((a,b)=>b.value-a.value);
+ const prAny=!!(q||prCat||prSup||prStat||prLv);
+ const prClear=()=>{setQ('');setPrCat('');setPrSup('');setPrStat('');setPrLv('');};
+ const prShown=prRows.sort((a,b)=>String(a.payload.name).localeCompare(String(b.payload.name))).slice(0,prShow);
+ const prSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
+ const CATCOL=['#17343B','#B89A63','#3F8F6B','#D08A3C','#6B8E9B','#C25B5B','#8A6F3E'];
+ const prView=!isPR?null:<div className='space-y-6'>
+  <div className='grid grid-cols-2 lg:grid-cols-4 gap-3'>{([
+   [Boxes,'Products',prRows.length,`${prCats.length} categories`,'#17343B',''],
+   [Wallet2,'Stock value',money(prValue),'at cost price','#3F8F6B',''],
+   [AlertTriangle,'Low stock',prLow,prOut?`${prOut} out of stock`:'need reordering','#D08A3C','low'],
+   [TrendingUp,'Avg margin',`${prAvgMargin}%`,'selling vs cost','#B89A63','']] as any[]).map(([I,l,v,h,c,go])=>{const Tag:any=go?'button':'div';return <Tag key={l} onClick={go?()=>setPrLv(prLv===go?'':go):undefined} className={`text-left bg-white rounded-2xl border px-4 py-3.5 flex items-center gap-3 ${go?'hover:shadow-md transition cursor-pointer':''} ${go&&prLv===go?'border-teal ring-2 ring-teal/15':'border-slate-100'}`}><span className='w-10 h-10 rounded-xl grid place-items-center shrink-0' style={{background:`${c}1a`,color:c}}><I size={18}/></span><div className='min-w-0'><p className='text-[12px] text-muted'>{l}</p><p className='text-xl font-semibold leading-tight truncate'>{v}</p><p className='text-[11.5px] text-muted truncate'>{h}</p></div></Tag>;})}</div>
+
+  <div className='grid lg:grid-cols-5 gap-5'>
+   <section className='lg:col-span-3 bg-white rounded-3xl border border-slate-100 p-5'>
+    <h3 className='font-semibold mb-1'>Stock value by category</h3><p className='text-[12px] text-muted mb-4'>How much money is tied up in each group of products</p>
+    {prByCat.length===0?<p className='text-sm text-muted py-8 text-center'>No products.</p>:<PieChart data={prByCat} money_/>}</section>
+   <section className='lg:col-span-2 bg-white rounded-3xl border border-slate-100 p-5'>
+    <h3 className='font-semibold mb-1'>Stock health</h3><p className='text-[12px] text-muted mb-5'>Click a part to filter the list</p>
+    <div className='flex h-4 rounded-full overflow-hidden bg-slate-100' role='img' aria-label='Stock health'>{[['ok',prOk,'#3F8F6B'],['low',prLow,'#D08A3C'],['out',prOut,'#C25B5B']].map(([k,n,c]:any)=>n>0&&<button key={k} title={`${k}: ${n}`} onClick={()=>setPrLv(prLv===k?'':k)} className='h-full transition-all hover:brightness-110' style={{width:`${n/Math.max(prAll.length,1)*100}%`,background:c}}/>)}</div>
+    <ul className='mt-5 space-y-3'>{[['ok','Well stocked',prOk,'#3F8F6B'],['low','Running low',prLow,'#D08A3C'],['out','Out of stock',prOut,'#C25B5B']].map(([k,l,n,c]:any)=><li key={k}><button onClick={()=>setPrLv(prLv===k?'':k)} className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-slate-50 ${prLv===k?'bg-slate-50 ring-1 ring-slate-200':''}`}><i className='w-3 h-3 rounded-full shrink-0' style={{background:c}}/><span className='flex-1 text-sm'>{l}</span><b className='tabular-nums'>{n}</b><span className='w-10 text-right text-[12px] text-muted'>{prAll.length?Math.round(n/prAll.length*100):0}%</span></button></li>)}</ul></section>
+  </div>
+
+  <div className='bg-white rounded-2xl border border-slate-100 p-4 flex flex-wrap items-center gap-2 no-print'>
+   <div className='relative flex-1 min-w-[200px] max-w-xs'><Search size={15} className='absolute left-3.5 top-2.5 text-muted'/><input aria-label='Search products' className='w-full rounded-full bg-white border border-slate-200 pl-9 pr-3 py-2 text-[13px] outline-none focus:border-teal' placeholder='Search name, SKU or supplier…' value={q} onChange={e=>setQ(e.target.value)}/></div>
+   <select aria-label='Category' className={prSel} value={prCat} onChange={e=>setPrCat(e.target.value)}><option value=''>All categories</option>{prCats.map(c=><option key={c}>{c}</option>)}</select>
+   <select aria-label='Supplier' className={prSel} value={prSup} onChange={e=>setPrSup(e.target.value)}><option value=''>All suppliers</option>{prSups.map(c=><option key={c}>{c}</option>)}</select>
+   <select aria-label='Stock level' className={prSel} value={prLv} onChange={e=>setPrLv(e.target.value as any)}><option value=''>Any stock level</option><option value='ok'>Well stocked</option><option value='low'>Running low</option><option value='out'>Out of stock</option></select>
+   <select aria-label='Status' className={prSel} value={prStat} onChange={e=>setPrStat(e.target.value)}><option value=''>Any status</option><option value='active'>Active</option><option value='blocked'>Blocked</option></select>
+   {prAny&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={prClear}><XIcon size={13}/> Clear filters</button>}</div>
+
+  {loading&&!rowsRaw.length?<div className='h-48 rounded-3xl bg-white border border-slate-100 animate-pulse'/>
+  :prRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{prAny?'No products match these filters.':'No products yet.'}</div>
+  :<section className='bg-white rounded-3xl border border-slate-100 overflow-hidden'>
+   <header className='hidden md:grid grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_auto] gap-4 px-5 py-3 border-b border-slate-100 bg-slate-50/60 text-[11.5px] uppercase tracking-wide text-muted'><span>Product</span><span>Stock</span><span>Supplier</span><span>Price</span><span className='w-[88px] text-right'>Actions</span></header>
+   <ul className='divide-y divide-slate-100'>{prShown.map(r=>{const lv=prLevel(r);const c=lv==='out'?'#C25B5B':lv==='low'?'#D08A3C':'#3F8F6B';const pct=lvl(r)?Math.min(100,qty(r)/(lvl(r)*2)*100):100;const cat=String(r.payload.category||'—');const ci=Math.max(0,prCats.indexOf(cat));const mg=sell(r)>0&&cost(r)>0?Math.round((sell(r)-cost(r))/sell(r)*100):null;
+    return <li key={r.id} className='grid md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_auto] gap-x-4 gap-y-2 items-center px-5 py-3.5 hover:bg-slate-50/70'>
+     <div className='flex items-center gap-3 min-w-0'><span className='w-10 h-10 rounded-xl grid place-items-center text-white font-semibold shrink-0' style={{background:CATCOL[ci%CATCOL.length]}}>{String(r.payload.name||'?')[0]}</span>
+      <div className='min-w-0'><button className='block text-left font-medium text-sm truncate hover:underline max-w-full' onClick={()=>setDetail(r)}>{r.payload.name}</button><p className='text-[12px] text-muted truncate'>{r.payload.sku} · {cat}{r.status!=='active'?` · ${r.status}`:''}</p></div></div>
+     <div><div className='flex items-baseline justify-between gap-2'><span className='text-sm'><b style={{color:c}}>{qty(r)}</b><span className='text-muted text-[12px]'> {r.payload.unit||'in stock'}</span></span><span className='text-[11.5px] rounded-full px-2 py-0.5' style={{background:`${c}1a`,color:c}}>{lv==='out'?'Out of stock':lv==='low'?'Low':'In stock'}</span></div>
+      <div className='h-1.5 rounded-full bg-slate-100 mt-1.5'><div className='h-1.5 rounded-full transition-all' style={{width:`${Math.max(pct,qty(r)>0?4:0)}%`,background:c}}/></div><p className='text-[11px] text-muted mt-1'>reorder at {lvl(r)||'—'}</p></div>
+     <p className='text-[13px] text-slate-700 truncate'>{r.payload.supplier||<span className='text-muted'>—</span>}</p>
+     <div><p className='text-sm font-medium'>{money(sell(r))}</p><p className='text-[11.5px] text-muted'>cost {money(cost(r))}{mg!==null?` · ${mg}% margin`:''}</p></div>
+     <div className='flex items-center justify-end gap-1 no-print w-[88px]'><button title='View' aria-label='View' className='icon-btn' onClick={()=>setDetail(r)}><Eye size={15}/></button>{editable(r)&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></div></li>;})}</ul>
+   {prRows.length>prShow&&<div className='text-center py-4 border-t border-slate-100'><button className='btn-outline !rounded-full' onClick={()=>setPrShow(n=>n+25)}>Show more ({prRows.length-prShow} left)</button></div>}
+  </section>}
+ </div>;
+ const main=isPR?prView:isCL?clView:isFU?fuView:isCust&&isWS?<>{custHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading customers…</div>:tableView}</>:isWS?<>{wsHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading leads…</div>:mode==='board'?<KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/>:tableView}</>:extra||(res.key==='customerpackages'&&view==='table'&&layout==='cards'?pkgView:view==='kanban'?<><div className='mb-3 flex gap-2 no-print'><div className='relative max-w-sm flex-1'><Search size={16} className='absolute left-3 top-3 text-muted'/><input className='field pl-9' placeholder='Search pipeline…' value={q} onChange={e=>setQ(e.target.value)}/></div></div><KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/></>
   :view==='calendar'?<>{res.key==='appointments'&&<TodayReport doctor={calDoctor} refreshKey={tick}/>}<CalendarView res={res} rows={rows} dateField={sub.dateField||res.dateField||''} onRange={(f,t)=>setRange(r=>r[0]===f&&r[1]===t?r:[f,t])} onOpen={setDetail} filters={calendarFilters} onSlot={dt=>{if(canDo('create')&&!res.noCreate)openForm('create',undefined,{[sub.dateField||res.dateField||'']:dt,...(calDoctor?{doctor:calDoctor}:{})})}}/></>
   :view==='gallery'?<GalleryView res={res} rows={rows} onOpen={setDetail}/>:tableView);
 
