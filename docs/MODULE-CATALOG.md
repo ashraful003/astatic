@@ -1,184 +1,120 @@
-# Revere Module & Submodule Catalog
+# Module Catalog
 
-## Marketing & Campaigns
-**Group:** Marketing
+Generated from `apps/api/src/modules/registry.ts` — the menu exactly as the app shows it.
 
-- Campaigns
-- Channel Accounts
-- Campaign Calendar
-- Budget Tracker
-- Campaign Analytics
-- Source Analytics
-
-## Leads & Pipeline
+## Leads & Calls
 **Group:** CRM
 
-- Lead List
-- Pipeline Kanban
-- Follow-up Queue
-- Import Leads
-- Duplicate Review
-- Lost Reasons
+- Leads — Everything about your leads in one place: filter, switch between List and Board, log calls and follow the journey to a sale.
+- Distribute — Divide new leads between your call-center agents.
+- Follow-ups — Who has to call whom today, and who has already done it.
+- Call Log — Every call: who called whom, how it went and what was said.
+- Agent Report — What each call-center agent did: leads received, calls, connects, appointments, conversions and what is still pending.
+- Insights
 
 ## Customers & CRM
 **Group:** CRM
 
-- Customer List
-- Customer 360
-- Segments
-- Tags
-- Feedback
-- Duplicate Merge
+- Customers — All your customers in one place. Use “View 360” on a row to see their leads, appointments, invoices, packages and messages.
 
 ## Follow-ups & Tasks
 **Group:** CRM
 
-- Task List
+- Task List — Every follow-up and task: who has to do what today, and who has already done it.
 - Follow-up Calendar
-- Overdue Tasks
+- Overdue Tasks — Everything that is late, oldest first.
 - Team Workload
-
-## Communication Center
-**Group:** Communications
-
-- Unified Inbox
-- Conversation Detail
-- Templates
-- Bulk Composer
-- Suppression List
 
 ## Appointments
 **Group:** Clinic
 
 - Calendar
-- Appointment List
-- Appointment Detail
-- Doctor Schedule
+- Appointment List — Every appointment: who is coming, when, with which doctor, and what happens next.
+- Doctor Schedule — When each doctor works, and when they are away.
 - Availability
-- Check-in Queue
-- No-show Review
+- Check-in Queue — Who is expected, who is waiting and who is with the doctor.
 
 ## Patients
-**Group:** Clinical
+**Group:** Clinic
 
-- Patient List
-- Patient Registration
-- Patient Profile
-- Medical History
-- Documents
-- Photo Gallery
-- Consent
+- Patients — Everyone you treat: register new patients, see allergies and medical history, and book visits.
 
 ## EMR & Clinical Records
-**Group:** Clinical
+**Group:** Clinic
 
-- Encounter List
-- Consultation
-- Diagnosis
-- Treatment Plan
-- Prescription
-- Treatment Session
-- Clinical Documents
+- Encounter List — Every patient visit: what was reported, what the doctor found, and what was decided.
+- Consultation — Visits that are still being written. Finish and sign them off.
+- Diagnosis — Diagnoses recorded across all visits.
+- Treatment Plan — Treatments planned for patients and how far each one has come.
+- Prescription — Medicines prescribed and whether they were handed over.
+- Treatment Session — Treatment sessions that are booked, done or cancelled.
 
-## Doctors & Staff
+## Doctors
 **Group:** People
 
-- Doctor List
-- Staff List
-- Profile
-- Schedule
-- Leave & Block Time
-- Attendance
-- Role Assignment
+- Doctors — Register doctors, set when they work, and see how busy they are.
 
 ## Services
 **Group:** Catalog
 
-- Service List
-- Categories
-- Service Detail
-- Branch Availability
-- Price History
-- Performance
+- Service List — Everything you offer, with price, time and who does it.
+- Categories — Groups that keep your services tidy.
+- Service Detail — What each service is, what to prepare, and whether a consultation comes first.
+- Branch Availability — Where each service is offered and which doctors do it.
+- Price History — Every price change, past and planned.
+- Performance — Which services people book, finish and skip.
 
 ## Packages & Memberships
 **Group:** Catalog
 
-- Package List
-- Package Builder
-- Package Detail
-- Session Ledger
-- Memberships
+- Packages — Build packages, price them and sell them. Use “Create Package” to make a new one.
+- Customer Packages — Complete Session +1 deducts a session only when the treatment is actually done. Booking an appointment never deducts.
+- Session History — Every session bought, used, adjusted or expired.
 - Redemption
+- Expiring Packages
+- Purchase History
+- Memberships — Members, their tier and loyalty points.
 
 ## Inventory & Pharmacy
 **Group:** Inventory
 
-- Product List
-- Stock Overview
-- Batch & Expiry
-- Stock Movement
-- Low Stock
+- Product List — All your products with stock levels, prices and suppliers.
+- Batch & Expiry — Every batch you hold, with how long it has left.
+- Stock Movement — Everything that went in or out of stock.
+- Low Stock & Reorder — Set a reorder level on each product. When stock reaches it, the supplier is emailed automatically.
+- Expiry Alerts — Batches expired or expiring within 60 days. Expired stock cannot be sold or dispensed.
+- Stock Transfers — Stock moving between branches, from request to arrival.
 
 ## Suppliers & Purchase Orders
 **Group:** Inventory
 
-- Supplier List
-- Purchase Orders
-- Goods Receiving
-- Purchase History
+- Supplier List — The companies you buy from, and what you owe them.
+- Purchase Orders — Orders you have placed. When the goods arrive, use “Receive delivery”.
+- Goods Receiving — Deliveries you are waiting for, and everything you have received.
+- Purchase History — Orders that have arrived, fully or in part.
 
-## Invoices & Payments
+## Billing
 **Group:** Finance
 
-- Invoice List
-- Invoice Detail
-- Payment Collection
-- Payment History
-- Refund Requests
+- Invoices — Every bill: what is owed, what is paid, and the next step. Open an invoice to see its items.
+- Payments — Money received, by day and by method.
+- Refunds — Money going back to customers, from request to payout.
 
-## Expenses & Cash Register
-**Group:** Finance
+## Reports & Analytics
+**Group:** Insights
 
-- Expense List
-- Expense Categories
-- Cash Register
-- Cash Closing
-- Reconciliation
-
-## Branches & Organization
-**Group:** Administration
-
-- Organization Overview
-- Branch List
-- Branch Detail
-- Working Hours
+- Reports
 
 ## Users & Roles
 **Group:** Administration
 
-- User List
-- Invite User
-- User Profile
+- Users — Everyone who can log in. Create a login, change a role, or switch access off.
 - Roles & Permissions
-- Branch Access
 
-## Notifications
-**Group:** Communications
-
-- Notification Center
-- Notification Rules
-- Delivery Log
-
-## Integrations & Settings
+## Settings
 **Group:** Administration
 
-- Integration Hub
-- WhatsApp
-- Email
-- SMS
-- Meta Ads
-- Google Ads
-- Payment Gateways
-- General Settings
-- Audit Log
+- Integration Hub — The outside services your clinic connects to.
+- Social Channels — Connect Facebook, Instagram and WhatsApp once. Leads and messages then flow into the CRM automatically.
+- Organization Setup — Your clinic name, logo, colours, contact details and billing basics.
+

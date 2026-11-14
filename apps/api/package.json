@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "NODE_ENV=test tsx --test src/**/*.test.ts",
+    "test": "cross-env NODE_ENV=test tsx --test src/**/*.test.ts",
     "db:setup": "tsx src/db/setup.ts",
     "db:seed": "tsx src/db/seed.ts"
   },
@@ -31,6 +31,7 @@
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^22.10.5",
     "@types/nodemailer": "^8.0.2",
+    "cross-env": "^10.1.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }

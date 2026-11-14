@@ -18,26 +18,21 @@ sent by the demo. Clinical forms, consent wording, tax/VAT rules, refund thresho
 must be approved by Revere before production use.
 
 ## Modules
-1. Marketing & Campaigns
-2. Leads & Pipeline
-3. Customers & CRM
-4. Follow-ups & Tasks
-5. Communication Center
-6. Appointments
-7. Patients
-8. EMR & Clinical Records
-9. Doctors & Staff
-10. Services
-11. Packages & Memberships
-12. Inventory & Pharmacy
-13. Suppliers & Purchase Orders
-14. Invoices & Payments
-15. Expenses & Cash Register
-16. Reports & Analytics
-17. Notifications
-18. Branches & Organization
-19. Users & Roles
-20. Integrations & Settings
+1. Leads & Calls
+2. Customers & CRM
+3. Follow-ups & Tasks
+4. Appointments
+5. Patients
+6. EMR & Clinical Records
+7. Doctors
+8. Services
+9. Packages & Memberships
+10. Inventory & Pharmacy
+11. Suppliers & Purchase Orders
+12. Billing (invoices, payments, refunds)
+13. Reports & Analytics
+14. Users & Roles
+15. Settings (organization setup, social channels, integrations)
 
 Every operational module uses the shared searchable/filterable/sortable/paginated data grid and working
 Create, View, Edit, Delete, Export CSV, Refresh and status update actions. The UI renders the submodule
@@ -89,9 +84,9 @@ Module **Social Media Integration** + **Communication Center → Unified Inbox**
 - Not verified against live Meta here (needs your Meta app, review and accounts). Access tokens are stored in the database and masked in the API; use a secrets manager in production. Voice calls on Messenger/Instagram are not delivered as webhooks: log them as a manual lead / call.
 
 ## Reports & Analytics
-195 reports in 15 categories (Executive, Lead & CRM, Social & Communication, Customer, Appointment, Patient & Treatment, Doctor & Staff, Service, Package, Pharmacy & Inventory, Purchase & Supplier, Sales & Billing, Financial & Accounts, Marketing Automation & Retention, Feedback). Each report is computed live from the module data (`apps/api/src/services/reports/*`), shows definitions/assumptions, and supports date presets, branch / employee / doctor / service / package / keyword filters, summary cards, charts, sortable tables, PDF (print), Excel (.xls) and CSV export.
+79 reports in 9 groups on one Reports page (Business overview, Leads & calls, Customers, Appointments, Patients & treatments, Doctors, Services & packages, Inventory & purchases, Sales & payments). Each report is computed live from the module data (`apps/api/src/services/reports/*`), has its own chart (bar / line / pie), shows definitions/assumptions, and supports date presets, branch / employee / doctor / service / package / keyword filters, summary cards, sortable tables, PDF (print), Excel (.xls) and CSV export. The dashboard reads the same reports, so the numbers always match.
 - API: `GET /api/system/reports/catalog`, `/reports/options`, `/reports/run/:key?from&to&branch&employee&doctor&service&package&q&days` (permission-checked per report).
-- Commission uses the settings `commission_rate_doctor`; VAT uses `vat_rate`. The balance sheet and P&L are management views, not statutory statements.
+- Commission uses the settings `commission_rate_doctor`; VAT uses `vat_rate`. 
 
 ## QA
 ```bash

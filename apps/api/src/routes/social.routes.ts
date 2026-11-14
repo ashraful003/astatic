@@ -42,7 +42,7 @@ export const metaPublicRouter=Router();
 const web=()=>process.env.WEB_ORIGIN||'http://localhost:3000';
 const SCOPES='pages_show_list,pages_read_engagement,pages_manage_metadata,pages_messaging,leads_retrieval,instagram_basic,instagram_manage_messages,whatsapp_business_management,whatsapp_business_messaging,business_management';
 metaPublicRouter.get('/callback',wrap(async(req,res)=>{
- const back=(q:string)=>res.redirect(`${web()}/module/social/integration-settings?${q}`);
+ const back=(q:string)=>res.redirect(`${web()}/module/integrations/social-channels?${q}`);
  const {code,state,error_description}=req.query as any;
  if(error_description)return back(`error=${encodeURIComponent(error_description)}`);
  try{jwt.verify(String(state),process.env.JWT_SECRET||'dev-only-secret');}catch{return back('error=Invalid%20or%20expired%20connect%20session');}

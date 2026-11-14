@@ -51,14 +51,6 @@ add(
   return {summary:[{label:'Leads',value:rows.length,type:'num'},{label:'Leads with an appointment',value:w,type:'num'},{label:'Lead → appointment rate',value:pc(w,rows.length),type:'pct'}],columns:[col('name','Lead'),col('source','Source'),col('owner','Owner'),col('status','Lead status','status'),col('appointments','Appointments','num'),col('first','First appointment','date')],rows:rows.sort((a,b)=>b.appointments-a.appointments).slice(0,1000),chart:null,notes:['Matched on lead / linked customer name.']};}},
 );
 
-// ═════════ 3. Social Media & Communication
-const convCols=[col('customer','Customer'),col('account','Account'),col('lastMessage','Last message'),col('assignedTo','Assigned to'),col('status','Status','status'),col('lastInboundAt','Last inbound')];
-const chanReport=(key:string,title:string,channel:string)=>L(key,'social',title,'conversations','conversations',convCols,{where:r=>r.payload.channel===channel,pie:'status',cards:[{label:'Awaiting reply',f:rs=>rs.filter(r=>['new','open','pending'].includes(r.status)&&(r.payload.messages||[])[0]?.dir==='in').length,type:'num'},{label:'Inbound messages',f:rs=>rs.reduce((s,r)=>s+(r.payload.messages||[]).filter((m:any)=>m.dir==='in').length,0),type:'num'}]});
-const unanswered=(r:Row)=>['new','open','pending'].includes(r.status)&&(r.payload.messages||[])[0]?.dir==='in';
-add(
- chanReport('soc-messenger','Facebook Messenger Inquiry Report','Messenger'),chanReport('soc-instagram','Instagram DM Report','Instagram'),chanReport('soc-whatsapp','WhatsApp Inquiry Report','WhatsApp'),
-);
-
 // ═════════ 4. Customer
 const custCols=[col('name','Customer'),col('phone','Phone'),col('email','Email'),col('source','Source'),col('vip','VIP'),col('lifetimeValue','Lifetime value','money'),col('status','Status','status')];
 add(
