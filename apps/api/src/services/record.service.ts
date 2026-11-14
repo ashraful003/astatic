@@ -65,7 +65,7 @@ export function matches(row:Row,def:ResourceDef,q:string,status:string,o:ListOpt
  if(o.special==='expiring'&&!(['available','blocked','expired'].includes(row.status)&&Number(p.quantity)>0&&String(p.expiryDate||'')<=new Date(Date.now()+60*864e5).toISOString().slice(0,10)))return false;
  if(o.special==='pkgexpiring'&&!(['active','expired'].includes(row.status)&&Number(p.available)>0&&String(p.expiryDate||'')<=new Date(Date.now()+30*864e5).toISOString().slice(0,10)))return false;
  if(o.dateField&&(o.from||o.to)){const d=String(o.dateField==='created_at'?row.created_at:p[o.dateField]||'').slice(0,10);if(!d||(o.from&&d<o.from)||(o.to&&d>o.to))return false;}
- if(q){const s=q.toLowerCase();if(!def.fields.some(f=>f.type!=='secret'&&JSON.stringify(p[f.key]??'').toLowerCase().includes(s))&&!row.status.includes(s))return false;}
+ if(q){const hay=(def.fields.filter(f=>f.type!=='secret').map(f=>JSON.stringify(p[f.key]??'')).join(' ')+' '+row.status.replace(/_/g,' ')).toLowerCase();for(const w of q.toLowerCase().split(/\s+/).filter(Boolean))if(!hay.includes(w))return false;}
  return true;
 }
 export async function listRecords(key:string,actor:Actor,q='',status='',page=1,limit=20,sort='created_at',dir='DESC',o:ListOpts={}){

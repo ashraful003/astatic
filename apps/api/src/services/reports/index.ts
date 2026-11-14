@@ -5,6 +5,13 @@ import {loadAll} from '../store';
 import './cat-a';import './cat-b';import './cat-c';
 import {REPORTS,CATS,Ctx,Filters,today,addDays} from './engine';
 
+// One simple, curated set of reports grouped by what the clinic owner actually asks about.
+const PLAN:[string,string,string[]][]=[["overview", "Business overview", ["exec-overall", "exec-revenue", "exec-monthly-growth", "exec-yoy", "exec-top-services"]], ["leads", "Leads & calls", ["lead-new", "lead-source", "lead-status", "lead-pipeline", "lead-employee", "lead-followup-overdue", "lead-conversion-rate", "lead-lost", "lead-to-appointment"]], ["customers", "Customers", ["cus-new", "cus-vip", "cus-inactive", "cus-clv", "cus-revenue", "cus-retention", "cus-birthday", "cus-referral", "aut-membership", "aut-loyalty"]], ["appointments", "Appointments", ["apt-daily", "apt-monthly", "apt-doctor", "apt-service", "apt-source", "apt-cancelled", "apt-noshow", "apt-completed", "apt-utilization"]], ["patients", "Patients & treatments", ["pat-total", "pat-new-returning", "pat-sessions", "pat-completion", "pat-prescriptions", "pat-followup", "pat-doctor-treatment"]], ["doctors", "Doctors", ["doc-performance", "doc-revenue", "doc-appointments", "fin-doctor-commission"]], ["catalog", "Services & packages", ["svc-revenue", "svc-popular", "svc-least", "svc-profitability", "svc-discount", "pkg-total-sales", "pkg-wise-sales", "pkg-active", "pkg-expired", "pkg-session-usage", "pkg-remaining", "pkg-expiry-upcoming"]], ["stock", "Inventory & purchases", ["inv-stock", "inv-low", "inv-near-expiry", "inv-expired", "inv-valuation", "inv-movement", "inv-product-sales", "pur-summary", "pur-supplier", "pur-pending", "pur-received", "pur-outstanding-due"]], ["money", "Sales & payments", ["sal-daily", "sal-monthly", "sal-unpaid", "sal-partial", "sal-discount", "sal-refund", "fin-payment-method", "fin-collection", "fin-due", "fin-tax", "fin-income-monthly"]]];
+CATS.length=0;PLAN.forEach(([k,l])=>CATS.push([k,l]));
+{const order=new Map<string,[string,number]>();PLAN.forEach(([c,,ks])=>ks.forEach((k,i)=>order.set(k,[c,i])));
+ const keep=REPORTS.filter(r=>order.has(r.key));keep.forEach(r=>{r.cat=order.get(r.key)![0];});
+ keep.sort((a,b)=>order.get(a.key)![1]-order.get(b.key)![1]);REPORTS.length=0;REPORTS.push(...keep);}
+
 export {REPORTS,CATS};
 export async function catalog(role:string){
  const out=[];

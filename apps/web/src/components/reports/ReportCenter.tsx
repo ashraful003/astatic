@@ -18,7 +18,8 @@ const PRESETS:[string,string,()=>[string,string]][]=[
  ['lastmonth','Last month',()=>{const t=new Date();return [ymd(new Date(t.getFullYear(),t.getMonth()-1,1)),ymd(new Date(t.getFullYear(),t.getMonth(),0))]}],['30d','Last 30 days',()=>{const t=new Date();return [ymd(addD(t,-30)),ymd(t)]}],
  ['90d','Last 90 days',()=>{const t=new Date();return [ymd(addD(t,-90)),ymd(t)]}],['year','This year',()=>{const t=new Date();return [ymd(new Date(t.getFullYear(),0,1)),ymd(t)]}],['all','Last 3 years',()=>{const t=new Date();return [ymd(addD(t,-1095)),ymd(t)]}]];
 const QUICK=['today','week','month','30d','year'];
-const DAYS_REPORTS=['cus-inactive','cus-churn','aut-reactivation'];
+const DAYS_REPORTS=['cus-inactive'];
+const ICON:Record<string,string>={overview:'📊',leads:'📞',customers:'👥',appointments:'📅',patients:'🩺',doctors:'👩‍⚕️',catalog:'✨',stock:'📦',money:'💰'};
 const NUM=['money','num','pct'];
 const cell=(c:Col,v:any)=>{
  if(v===null||v===undefined||v==='')return '—';
@@ -47,16 +48,16 @@ function Statement({rows}:{rows:Record<string,any>[]}){
    <p className={`text-[15px] tabular-nums text-right ${total?'font-semibold':'font-medium'}`}>{r.value}</p></div>;})}</div>;
 }
 
-export default function ReportCenter({category}:{category:string}){
- const [cats,setCats]=useState<Cat[]|null>(catalogCache);const [opts,setOpts]=useState<any>(optionsCache);const [sel,setSel]=useState('');const [find,setFind]=useState('');
+export default function ReportCenter(_:{category?:string}){
+ const [cats,setCats]=useState<Cat[]|null>(catalogCache);const [opts,setOpts]=useState<any>(optionsCache);const [sel,setSel]=useState('');const [catKey,setCatKey]=useState('');const [find,setFind]=useState('');
  const [preset,setPreset]=useState('30d');const [from,setFrom]=useState('');const [to,setTo]=useState('');
  const [branch,setBranch]=useState('');const [employee,setEmployee]=useState('');const [doctor,setDoctor]=useState('');const [service,setService]=useState('');const [pkg,setPkg]=useState('');const [q,setQ]=useState('');const [days,setDays]=useState('');
- const [showFilters,setShowFilters]=useState(false);const [menu,setMenu]=useState(false);
+ const [ctype,setCtype]=useState<'bar'|'line'|'pie'|''>('');const [showFilters,setShowFilters]=useState(false);const [menu,setMenu]=useState(false);
  const [data,setData]=useState<Data|null>(null);const [loading,setLoading]=useState(false);const [err,setErr]=useState('');const [sort,setSort]=useState<{k:string;dir:1|-1}|null>(null);const [page,setPage]=useState(1);const [tick,setTick]=useState(0);
- const cat=cats?.find(c=>c.key===category);const rep=cat?.reports.find(r=>r.key===sel);
+ const cat=cats?.find(c=>c.key===catKey)||cats?.[0];const rep=cats?.flatMap(c=>c.reports).find(r=>r.key===sel);
  useEffect(()=>{if(catalogCache)return;api<any>('/system/reports/catalog').then(r=>{catalogCache=r.categories;setCats(r.categories)}).catch(e=>setErr(e.message));},[]);
  useEffect(()=>{if(optionsCache)return;api<any>('/system/reports/options').then(r=>{optionsCache=r;setOpts(r)}).catch(()=>{});},[]);
- useEffect(()=>{if(!cat)return;const want=new URLSearchParams(window.location.search).get('r');setSel(s=>cat.reports.some(r=>r.key===s)?s:(cat.reports.some(r=>r.key===want)?want!:cat.reports[0]?.key||''));},[cat]);
+ useEffect(()=>{if(!cats||!cats.length)return;const want=new URLSearchParams(window.location.search).get('r');const hit=cats.find(c=>c.reports.some(r=>r.key===want))||cats[0];setCatKey(hit.key);setSel(hit.reports.some(r=>r.key===want)?want!:hit.reports[0]?.key||'');},[cats]);
  // default period follows the chosen report's natural span (e.g. 12 months for yearly reports)
  useEffect(()=>{if(!rep)return;const span=rep.span;const t=new Date();const [f,tt]=span>=1000?PRESETS.find(p=>p[0]==='all')![2]():span>=300?[ymd(addD(t,-365)),ymd(t)]:span>=80?PRESETS.find(p=>p[0]==='90d')![2]():span<=14?[ymd(addD(t,-14)),ymd(t)]:PRESETS.find(p=>p[0]==='30d')![2]();setPreset('auto');setFrom(f);setTo(tt);},[rep?.key]); // eslint-disable-line
  const choose=(p:string)=>{setPreset(p);const pr=PRESETS.find(x=>x[0]===p);if(pr){const [f,t]=pr[2]();setFrom(f);setTo(t);}};
@@ -79,30 +80,42 @@ export default function ReportCenter({category}:{category:string}){
  const series:Series[]=data?.chart?data.chart.y.map(k=>{const c=data.columns.find(x=>x.key===k);return {key:k,label:c?.label||pretty(k),money:c?.type==='money'};}):[];
  const chartRows=data?.chartData||data?.rows||[];
  const isStatement=!!data&&data.columns.length===3&&data.columns[0].key==='metric'&&data.columns[1].key==='value';
+ useEffect(()=>{setCtype('');},[sel]);
+ const plot=useMemo(()=>{
+  if(!data)return null;const num=(v:any)=>{const m=String(v??'').replace(/[,\s]/g,'').match(/-?\d+(\.\d+)?/);return m?Number(m[0]):NaN;};
+  if(isStatement){const items=data.rows.map(r=>({label:String(r.metric),raw:String(r.value??''),v:num(r.value)})).filter(i=>Number.isFinite(i.v)&&i.v>=0&&i.raw!==''&&!/%/.test(i.raw));const mon=items.filter(i=>/৳|Tk/.test(i.raw));const use=(mon.length>=2?mon:items.filter(i=>!/৳|Tk/.test(i.raw))).slice(0,10);
+   if(use.length<2)return null;return {x:'label',series:[{key:'v',label:mon.length>=2?'Amount':'Count',money:mon.length>=2}] as Series[],rows:use.map(i=>({label:i.label.length>22?i.label.slice(0,21)+'…':i.label,v:i.v})),kind:'bar' as const};}
+  const src=data.chartData||data.rows;if(!src.length)return null;
+  if(data.chart){const sr=data.chart.y.map(k=>{const c=data.columns.find(x=>x.key===k);return {key:k,label:c?.label||pretty(k),money:c?.type==='money'};});return {x:data.chart.x,series:sr as Series[],rows:src,kind:data.chart.type};}
+  const numCols=data.columns.filter(c=>NUM.includes(c.type||''));const xc=data.columns.find(c=>!NUM.includes(c.type||''))||data.columns[0];if(!numCols.length||!xc)return null;
+  const ys=numCols.filter(c=>c.type===numCols[0].type).slice(0,2);return {x:xc.key,series:ys.map(c=>({key:c.key,label:c.label,money:c.type==='money'})) as Series[],rows:src.slice(0,12),kind:'bar' as const};
+ },[data,isStatement]);
+ const kind=ctype||plot?.kind||'bar';const canPie=!!plot&&plot.series.length===1&&plot.rows.length<=12&&plot.rows.every((r:any)=>Number(r[plot.series[0].key])>=0);
  const filename=(ext:string)=>`revere-${data?.key||'report'}-${from}_${to}.${ext}`;
  const filterText=data?[`Period: ${fmtDate(data.filters.from)} – ${fmtDate(data.filters.to)}`,...['branch','employee','doctor','service','package','q'].filter(k=>data.filters[k]).map(k=>`${k}: ${k==='branch'?branchName(data.filters[k]):data.filters[k]}`)].join(' · '):'';
- const list=cat?.reports.filter(r=>!find||r.title.toLowerCase().includes(find.toLowerCase()))||[];
+ const needle=find.trim().toLowerCase();const found=needle?(cats||[]).flatMap(c=>c.reports.filter(r=>(r.title+' '+r.desc).toLowerCase().includes(needle)).map(r=>({...r,cl:c.label}))):[];
+ const list:(Report&{cl?:string})[]=needle?found:cat?.reports||[];
+ const pick=(r:Report)=>{const c=cats?.find(x=>x.reports.some(y=>y.key===r.key));if(c)setCatKey(c.key);setSel(r.key);};
  const inp='field !py-2 !text-[13px]';
 
  if(!cats)return <div className='grid gap-4'><Skeleton h={60}/><Skeleton h={300}/></div>;
- if(!cat)return <div className='panel'>This report category is not available for your role.</div>;
- return <div className='flex flex-col lg:flex-row gap-6'>
-  {/* report list */}
-  <aside className='lg:w-[250px] shrink-0 no-print'>
-   <div className='lg:sticky lg:top-[100px]'>
-    <p className='text-[11px] font-semibold tracking-[.14em] text-gold mb-2 px-1'>{cat.label.toUpperCase()} · {cat.reports.length}</p>
-    <div className='relative mb-2'><Search size={14} className='absolute left-3 top-3 text-muted'/><input aria-label='Find a report' className={`${inp} pl-8`} placeholder='Find a report…' value={find} onChange={e=>setFind(e.target.value)}/></div>
-    <label className='sr-only' htmlFor='repsel'>Choose report</label>
-    <select id='repsel' className='field lg:hidden' value={sel} onChange={e=>setSel(e.target.value)}>{cat.reports.map(r=><option key={r.key} value={r.key}>{r.title}</option>)}</select>
-    <ul className='hidden lg:block max-h-[calc(100vh-240px)] overflow-y-auto pr-1'>{list.map(r=><li key={r.key}><button onClick={()=>setSel(r.key)} aria-current={r.key===sel?'true':undefined} className={`w-full text-left text-[13px] leading-snug px-3 py-2 mb-0.5 rounded-lg border-l-[3px] transition ${r.key===sel?'bg-white border-gold font-semibold text-teal shadow-sm':'border-transparent text-ink/75 hover:bg-white/70'}`}>{r.title}</button></li>)}
-     {list.length===0&&<li className='text-[13px] text-muted px-3 py-2'>No report matches.</li>}</ul>
+ if(!cat)return <div className='panel'>No reports are available for your role.</div>;
+ return <div>
+  {/* header: search + categories + reports */}
+  <div className='no-print mb-5'>
+   <div className='flex flex-wrap items-center justify-between gap-3 mb-4'>
+    <div><h2 className='text-[22px] font-semibold leading-tight'>Reports</h2><p className='text-[13px] text-muted'>Pick a topic, then a report. Everything updates with the period and filters.</p></div>
+    <div className='relative w-full sm:w-72'><Search size={14} className='absolute left-3 top-3 text-muted'/><input aria-label='Find a report' className={`${inp} pl-8`} placeholder='Search all reports…' value={find} onChange={e=>setFind(e.target.value)}/>{find&&<button aria-label='Clear search' className='absolute right-2 top-2 w-5 h-5 grid place-items-center text-muted' onClick={()=>setFind('')}><X size={13}/></button>}</div>
    </div>
-  </aside>
+   {!needle&&<div className='flex gap-1 overflow-x-auto border-b border-slate-200' role='tablist'>{cats!.map(c=><button key={c.key} role='tab' aria-selected={c.key===cat.key} onClick={()=>{setCatKey(c.key);setSel(c.reports[0]?.key||'');}} className={`whitespace-nowrap text-[13.5px] px-4 py-2.5 -mb-px border-b-2 transition ${c.key===cat.key?'border-gold text-teal font-semibold':'border-transparent text-muted hover:text-ink'}`}>{c.label}</button>)}</div>}
+   <div className='flex flex-wrap gap-2 mt-4' aria-label='Reports'>{list.map(r=><button key={r.key} onClick={()=>pick(r)} aria-current={r.key===sel?'true':undefined} className={`text-[13px] px-3.5 py-1.5 rounded-full border transition ${r.key===sel?'bg-teal text-white border-teal':'bg-white border-slate-200 text-ink/80 hover:border-gold'}`}>{r.title.replace(/ Report$/,'')}{r.cl&&<span className='opacity-60'> · {r.cl}</span>}</button>)}
+    {list.length===0&&<p className='text-[13px] text-muted'>No report matches “{find}”.</p>}</div>
+  </div>
 
   <section className='flex-1 min-w-0'>
-   {/* header */}
-   <div className='flex flex-wrap items-start justify-between gap-4 mb-5 no-print'>
-    <div className='min-w-0'><p className='text-[12px] text-muted'>{cat.label}</p><h2 className='text-[24px] leading-tight font-semibold'>{rep?.title||'Report'}</h2>{rep?.desc&&<p className='text-[13px] text-muted mt-1 max-w-2xl'>{rep.desc}</p>}</div>
+   {/* title + export */}
+   <div className='flex flex-wrap items-start justify-between gap-4 mb-4 no-print'>
+    <div className='min-w-0'><h3 className='text-[20px] leading-tight font-semibold'>{rep?.title||'Report'}</h3>{rep?.desc&&<p className='text-[13px] text-muted mt-1 max-w-2xl'>{rep.desc}</p>}</div>
     <div className='flex items-center gap-2'>
      <button className='btn-outline !px-3' aria-label='Refresh report' title='Refresh' onClick={()=>setTick(t=>t+1)}><RefreshCw size={15} className={loading?'animate-spin':''}/></button>
      <div className='relative' ref={menuRef}><button className='btn-primary' disabled={!data} aria-haspopup='menu' aria-expanded={menu} onClick={()=>setMenu(m=>!m)}><Download size={15}/> Export <ChevronDown size={14}/></button>
@@ -111,15 +124,16 @@ export default function ReportCenter({category}:{category:string}){
     </div>
    </div>
 
-   {/* period + filters */}
-   <div className='bg-white rounded-2xl border border-slate-100 p-4 mb-5 no-print'>
-    <div className='flex flex-wrap items-center gap-3'>
-     <div className='inline-flex bg-slate-100 rounded-xl p-1' role='group' aria-label='Period'>{QUICK.map(k=>{const l=PRESETS.find(p=>p[0]===k)![1];return <button key={k} onClick={()=>choose(k)} aria-pressed={preset===k} className={`px-3 py-1.5 text-[12.5px] rounded-lg transition ${preset===k?'bg-white shadow-sm text-teal font-semibold':'text-muted hover:text-ink'}`}>{l}</button>;})}</div>
-     <select aria-label='More periods' className={`${inp} !w-auto`} value={QUICK.includes(preset)?'':preset==='custom'||preset==='auto'?preset:preset} onChange={e=>e.target.value&&choose(e.target.value)}><option value='' disabled>More…</option>{preset==='auto'&&<option value='auto' disabled>Default period</option>}{preset==='custom'&&<option value='custom' disabled>Custom range</option>}{PRESETS.filter(p=>!QUICK.includes(p[0])).map(p=><option key={p[0]} value={p[0]}>{p[1]}</option>)}</select>
-     <div className='flex items-center gap-2 text-[13px]'><CalendarRange size={15} className='text-muted'/><input aria-label='From' type='date' className={`${inp} !w-[140px]`} value={from} onChange={e=>{setPreset('custom');setFrom(e.target.value)}}/><span className='text-muted'>→</span><input aria-label='To' type='date' className={`${inp} !w-[140px]`} value={to} onChange={e=>{setPreset('custom');setTo(e.target.value)}}/></div>
+   {/* one compact toolbar: period + filters */}
+   <div className='bg-white rounded-2xl border border-slate-100 p-3 mb-5 no-print'>
+    <div className='flex flex-wrap items-center gap-2'>
+     <CalendarRange size={16} className='text-muted ml-1'/>
+     <select aria-label='Period' className={`${inp} !w-auto`} value={preset} onChange={e=>e.target.value==='custom'?setPreset('custom'):choose(e.target.value)}>{preset==='auto'&&<option value='auto' disabled>Default period</option>}{PRESETS.map(p=><option key={p[0]} value={p[0]}>{p[1]}</option>)}<option value='custom'>Custom range…</option></select>
+     {preset==='custom'&&<div className='flex items-center gap-2 text-[13px]'><input aria-label='From' type='date' className={`${inp} !w-[140px]`} value={from} onChange={e=>setFrom(e.target.value)}/><span className='text-muted'>→</span><input aria-label='To' type='date' className={`${inp} !w-[140px]`} value={to} onChange={e=>setTo(e.target.value)}/></div>}
+     {preset!=='custom'&&from&&<span className='text-[12.5px] text-muted'>{fmtDate(from)} – {fmtDate(to)}</span>}
      <button className={`btn-outline ml-auto ${showFilters||active.length?'!border-gold !text-teal':''}`} aria-expanded={showFilters} onClick={()=>setShowFilters(s=>!s)}><SlidersHorizontal size={14}/> Filters{active.length>0&&<span className='ml-1 w-5 h-5 rounded-full bg-gold text-white text-[11px] grid place-items-center'>{active.length}</span>}</button>
     </div>
-    {showFilters&&<div className='grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4 pt-4 border-t border-slate-100'>
+    {showFilters&&<div className='grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-3 pt-3 border-t border-slate-100'>
      {opts?.branches?.length>1&&<div><label className='label'>Branch</label><select className={inp} value={branch} onChange={e=>setBranch(e.target.value)}><option value=''>All branches</option>{opts.branches.map((b:any)=><option key={b.id} value={b.id}>{b.name}</option>)}</select></div>}
      <div><label className='label'>Employee</label><select className={inp} value={employee} onChange={e=>setEmployee(e.target.value)}><option value=''>All employees</option>{(opts?.employees||[]).map((x:string)=><option key={x}>{x}</option>)}</select></div>
      <div><label className='label'>Doctor</label><select className={inp} value={doctor} onChange={e=>setDoctor(e.target.value)}><option value=''>All doctors</option>{(opts?.doctors||[]).map((x:string)=><option key={x}>{x}</option>)}</select></div>
@@ -141,9 +155,9 @@ export default function ReportCenter({category}:{category:string}){
     {data.summary.length>0&&<div className='grid grid-cols-2 xl:grid-cols-4 gap-4'>{data.summary.slice(0,8).map((s,i)=><div key={i} className={`rounded-2xl border p-4 ${i===0?'bg-teal text-white border-teal':'bg-white border-slate-100'}`}>
      <p className={`text-[12.5px] ${i===0?'text-white/70':'text-muted'}`}>{s.label}</p><p className='text-[22px] leading-tight font-semibold mt-1.5 break-words tabular-nums'>{cell({key:'',label:'',type:s.type},s.value)}</p></div>)}</div>}
 
-    {data.chart&&chartRows.length>0&&!isStatement&&<Card title={data.chart.type==='pie'?'Distribution':'Trend & comparison'}>
-     {data.chart.type==='pie'?<PieChart data={data.chartData?data.chartData.map((d:any)=>({label:String(d.label),value:Number(d.value)})):data.rows.map(r=>({label:String(r[data.chart!.x]),value:Number(r[data.chart!.y[0]])||0}))} money_={series[0]?.money}/>
-      :data.chart.type==='line'?<LineChart rows={chartRows} x={data.chart.x} series={series}/>:<BarChart rows={chartRows} x={data.chart.x} series={series}/>}</Card>}
+    {plot&&<Card title='Chart' right={<div className='inline-flex bg-slate-100 rounded-lg p-0.5 no-print' role='group' aria-label='Chart type'>{(['bar','line','pie'] as const).filter(k=>k!=='pie'||canPie).map(k=><button key={k} onClick={()=>setCtype(k)} aria-pressed={kind===k} className={`px-3 py-1 text-[12px] rounded-md capitalize transition ${kind===k?'bg-white shadow-sm text-teal font-semibold':'text-muted hover:text-ink'}`}>{k}</button>)}</div>}>
+     {kind==='pie'&&canPie?<PieChart data={plot.rows.map((r:any)=>({label:String(r[plot.x]),value:Number(r[plot.series[0].key])||0}))} money_={plot.series[0].money}/>
+      :kind==='line'?<LineChart rows={plot.rows} x={plot.x} series={plot.series}/>:<BarChart rows={plot.rows} x={plot.x} series={plot.series}/>}</Card>}
 
     <Card title={isStatement?'Statement':'Details'} right={!isStatement&&<span className='text-[12px] text-muted'>{rows.length.toLocaleString()} rows</span>}>
      {isStatement?<Statement rows={data.rows}/>

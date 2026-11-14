@@ -9,7 +9,7 @@ export type Card={label:string;value:any;type?:ColType};
 export type Out={summary?:Card[];chart?:{type:'bar'|'line'|'pie';x:string;y:string[]}|null;chartData?:Record<string,any>[];columns:Col[];rows:Record<string,any>[];notes?:string[]};
 export type Filters={from:string;to:string;branch?:string;employee?:string;doctor?:string;service?:string;package?:string;q?:string;days?:number};
 export type Rep={key:string;cat:string;title:string;perm:string;desc?:string;span?:number;run:(c:Ctx)=>Promise<Out>|Out};
-export const CATS=[['executive','Executive Dashboard'],['lead-crm','Lead & CRM Reports'],['social','Social Media & Communication'],['customer','Customer Reports'],['appointment','Appointment Reports'],['patient','Patient & Treatment Reports'],['staff','Doctor & Staff Reports'],['service','Service Reports'],['package','Package Reports'],['inventory','Pharmacy & Inventory Reports'],['purchase','Purchase & Supplier Reports'],['sales','Sales & Billing Reports'],['finance','Financial & Accounts Reports'],['automation','Marketing Automation & Retention'],['feedback','Feedback & Reviews']] as const;
+export const CATS:[string,string][]=[];
 
 // ── tiny helpers
 export const T=(v:any)=>String(v??'');

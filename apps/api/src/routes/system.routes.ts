@@ -1,6 +1,14 @@
 ﻿import {Router} from 'express';import {auth} from '../middleware/auth';import {pool} from '../db/pool';
 import {getOrg,saveOrg} from '../services/orgsettings';import * as reorder from '../services/reorder.service';import {overview,distribute,setAutoAssign,agentReport} from '../services/distribution';import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
+import {MODULES,resourceByKey} from '../modules/registry';import {listRecords} from '../services/record.service';
 const router=Router();
+// Search the whole workspace: every record type the user may view, any words in any order.
+router.get('/search',auth,async(req,res)=>{try{
+ const q=String(req.query.q||'').trim();if(q.length<2)return res.json({hits:[]});
+ const keys=[...new Set(MODULES.flatMap(m=>m.submodules.map(s=>s.resource)))];const hits:any[]=[];
+ await Promise.all(keys.map(async k=>{try{const def=resourceByKey(k);if(!def||!(await can(req.user!.role,k,'view')))return;
+  const r=await listRecords(k,req.user!,q,'',1,4);for(const x of r.data)if(x.status!=='archived')hits.push({res:k,id:x.id,title:String(x.payload[def.titleField]??x.payload[def.columns[0]]??''),sub:String(x.payload[def.columns.find(c=>c!==def.titleField)||'']??''),status:x.status,type:def.singular});}catch{/* skip */}}));
+ res.json({hits:hits.slice(0,40)});}catch(e:any){console.error(e);res.status(500).json({message:'Search failed'});}});
 router.get('/health',async(_req,res)=>{try{if(process.env.NODE_ENV!=='test')await pool.query('SELECT 1');res.json({status:'ok',service:'revere-api',database:process.env.NODE_ENV==='test'?'test-adapter':'connected'});}catch{res.status(503).json({status:'degraded',database:'unavailable'});}});
 router.get('/my-work',auth,async(req,res)=>{try{res.json(await myWork(req.user!,req.query.agent?String(req.query.agent):undefined));}catch(e:any){console.error(e);res.status(500).json({message:'Could not load your work'});}});
 router.get('/dashboard',auth,async(req,res)=>{try{res.json(await dashboard(req.user!,String(req.query.scope||'org')));}catch(e:any){console.error(e);res.status(500).json({message:'Could not build dashboard'});}});
