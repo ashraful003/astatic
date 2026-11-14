@@ -223,6 +223,26 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  if(k==='memberships'&&p.endDate&&p.startDate&&p.endDate<p.startDate)throw new HttpError(400,'End date cannot be before start date');
  if(k==='feedback'&&p.rating!==undefined&&(Number(p.rating)<1||Number(p.rating)>5))throw new HttpError(400,'Rating must be between 1 and 5');
 }
+// ── Keeps a lead's journey in step with what really happens: booking, visit, first payment.
+const LEAD_ORDER=['new','contacted','interested','consultation_requested','appointment_booked','visited'];
+const leadOpen=(r:Row)=>!['archived','lost','converted'].includes(r.status);
+async function leadFor(name:any,phone?:any){const ph=normalizePhone(String(phone||''));return find('leads',r=>leadOpen(r)&&(same(r.payload.name,name)||(ph!==''&&normalizePhone(r.payload.phone)===ph)));}
+async function advanceLead(l:Row,to:string,why:string,actor:Actor){if(LEAD_ORDER.indexOf(l.status)>=LEAD_ORDER.indexOf(to))return;await patchRow(l,{},actor,['Stage changed',`${l.status.replace(/_/g,' ')} → ${to.replace(/_/g,' ')} (${why})`],to);await emit('lead_stage_changed',{...l,status:to},actor);}
+export async function syncJourney(key:string,row:Row,before:string|null,actor:Actor){
+ try{
+  if(key==='appointments'){
+   if(before===null){const l=await leadFor(row.payload.customer);if(l)await advanceLead(l,'appointment_booked',`booked for ${String(row.payload.dateTime||'').replace('T',' ')}`,actor);}
+   else if(row.status!==before&&['checked_in','in_progress','completed'].includes(row.status)){const l=await leadFor(row.payload.customer);if(l)await advanceLead(l,'visited','customer came to the clinic',actor);}
+  }
+  if(key==='payments'&&row.status==='verified'&&before!=='verified'&&row.payload.invoiceNo){
+   const inv=await find('invoices',r=>same(r.payload.invoiceNo,row.payload.invoiceNo));if(!inv)return;
+   const l=await leadFor(inv.payload.customer);if(!l)return;
+   let cust=l.payload.customerId?await find('customers',r=>r.id===l.payload.customerId):await find('customers',r=>r.status!=='merged'&&(same(r.payload.name,l.payload.name)||(!!l.payload.phone&&normalizePhone(r.payload.phone)===normalizePhone(l.payload.phone))));
+   if(!cust)cust=await sys('customers',{name:l.payload.name,phone:l.payload.phone,email:l.payload.email||'',source:l.payload.source||'Lead conversion',tags:[],vip:false,lifetimeValue:0,marketingConsent:!!l.payload.consent,branchVisits:0,notes:`Converted from lead ${l.id} after first payment`},'active',actor);
+   await patchRow(l,{customerId:cust.id},actor,['Converted',`Sale — first payment ${row.payload.receiptNo||row.payload.invoiceNo} received`],'converted');await emit('lead_stage_changed',{...l,status:'converted'},actor);
+  }
+ }catch(e){console.error('journey sync failed',e);}
+}
 export async function afterSave(def:ResourceDef,row:Row,old:Row|null,actor:Actor,ctx:{warnings:string[]}){
  const k=def.key;
  if(k==='leads'&&!old){await emit('lead_created',row,actor);if(row.payload.owner)await notify(actor,row.payload.owner,'New lead assigned',`${row.payload.name} (${row.payload.source||'manual'})`,'lead');}
@@ -233,6 +253,7 @@ export async function afterSave(def:ResourceDef,row:Row,old:Row|null,actor:Actor
   const hits=await findAll('appointments',r=>ACTIVE_APPT.includes(r.status)&&same(r.payload.doctor,row.payload.doctor)&&String(r.payload.dateTime).slice(0,10)>=from&&String(r.payload.dateTime).slice(0,10)<=to);
   if(hits.length)ctx.warnings.push(`${hits.length} existing booking(s) fall in this period and need rescheduling: ${hits.slice(0,5).map(h=>`${h.payload.customer} (${String(h.payload.dateTime).replace('T',' ')})`).join(', ')}`);
  }
+ if(!old&&(k==='appointments'||k==='payments'))await syncJourney(k,row,null,actor);
  if(k==='notifications'&&old===null)void 0;
 }
 

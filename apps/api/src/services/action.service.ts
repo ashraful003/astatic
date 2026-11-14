@@ -8,7 +8,7 @@ import {pool} from '../db/pool';
 import {audit} from './audit.service';
 import {Actor,Row,loadAll,loadOne,saveRow} from './store';
 import {HttpError,res,validate,addActivity,normalizePhone,normalizeEmail,today,nowIso,money,maskRow} from './record.service';
-import {SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,ACTIVE_APPT,PROVIDER_NOTE} from './hooks.service';
+import {SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,ACTIVE_APPT,PROVIDER_NOTE} from './hooks.service';
 import {createRecord} from './record.service';
 import {sendSocial,SOCIAL_CHANNELS,captureLead,platformOfLabel,handleWebhook,buildTestPayload,graph,subscribeAccount,checkPermissions,newVerifyToken,socialLog} from './social.service';
 
@@ -90,10 +90,13 @@ H['leads.log_call']=async({rec,input,actor})=>{
  const target=input.nextStage||(input.outcome==='Appointment booked'?'appointment_booked':input.outcome==='Connected - Interested'?'interested':'contacted');
  const cur=ORDER.indexOf(rec.status);const next=cur>=0&&ORDER.indexOf(target)>cur?target:(rec.status==='new'?'contacted':rec.status);
  const agent=rec.payload.owner||who(actor);const created:any[]=[];
- const log=await sys('calllogs',{lead:rec.payload.name,phone:rec.payload.phone||'',agent,outcome:input.outcome,summary:input.summary,durationMin:Number(input.durationMin)||0,stageAfter:next,nextFollowUp:input.nextFollowUp||'',calledAt:nowIso(),leadId:rec.id},connected?'connected':'not_connected',actor);created.push(link(log));
- if(input.nextFollowUp){const t=await sys('tasks',{title:`Call back ${rec.payload.name}`,type:'Call',relatedType:'Lead',relatedTo:rec.payload.name,assignee:agent,dueDate:input.nextFollowUp,priority:'medium'},'pending',actor);created.push(link(t));}
- return {patch:{lastContactedAt:nowIso(),callCount:(Number(rec.payload.callCount)||0)+1,nextFollowUp:input.nextFollowUp||rec.payload.nextFollowUp},status:next!==rec.status?next:undefined,created,
-  activity:[`Call — ${input.outcome}`,`${agent}${input.durationMin?` · ${input.durationMin} min`:''}: ${input.summary}${input.nextFollowUp?` · next call ${String(input.nextFollowUp).replace('T',' ')}`:''}`],message:`Call logged${next!==rec.status?` · stage → ${next.replace(/_/g,' ')}`:''}`};
+ // never let the lead disappear: book a retry for tomorrow morning unless the number is wrong
+ let followUp=input.nextFollowUp||'';
+ if(!followUp&&NOT_CONNECTED.includes(input.outcome)&&input.outcome!=='Wrong number'){const d=new Date(Date.now()+864e5);d.setHours(10,0,0,0);followUp=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T10:00`;}
+ const log=await sys('calllogs',{lead:rec.payload.name,phone:rec.payload.phone||'',agent,outcome:input.outcome,summary:input.summary,durationMin:Number(input.durationMin)||0,stageAfter:next,nextFollowUp:followUp||'',calledAt:nowIso(),leadId:rec.id},connected?'connected':'not_connected',actor);created.push(link(log));
+ if(followUp){const t=await sys('tasks',{title:`Call back ${rec.payload.name}`,type:'Call',relatedType:'Lead',relatedTo:rec.payload.name,assignee:agent,dueDate:followUp,priority:'medium'},'pending',actor);created.push(link(t));}
+ return {patch:{lastContactedAt:nowIso(),callCount:(Number(rec.payload.callCount)||0)+1,nextFollowUp:followUp||rec.payload.nextFollowUp},status:next!==rec.status?next:undefined,created,
+  activity:[`Call — ${input.outcome}`,`${agent}${input.durationMin?` · ${input.durationMin} min`:''}: ${input.summary}${followUp?` · next call ${String(followUp).replace('T',' ')}`:''}`],message:`Call logged${next!==rec.status?` · stage → ${next.replace(/_/g,' ')}`:''}`};
 };
 H['leads.distribute']=async({actor})=>{
  const agents=(await findAll('staff',r=>r.status==='active'&&r.payload.role==='call_center_agent')).map(r=>String(r.payload.name));
@@ -754,6 +757,7 @@ export async function runAction(key:string,id:string|null,actionKey:string,raw:a
   const act:[string,string?]=out.activity||[def.label,def.note?interpolate(def.note,input,rec):''];
   const before=rec.status;
   record=await patchRow(rec,patch,actor,act,status||undefined);
+  if(key==='appointments'||key==='payments')await syncJourney(key,record,before,actor);
   await audit(actor.id,actor.branchId,`ACTION:${actionKey}`,key,rec.id,{from:before,to:record.status,input:Object.fromEntries(Object.entries(input).filter(([k])=>!/secret|password/i.test(k)))});
   if(actionKey==='assign'){const to=Object.values(input)[0];if(to)await notify(actor,String(to),`${r.singular} assigned`,String(rec.payload[r.titleField]||''),'assignment');}
  }else await audit(actor.id,actor.branchId,`ACTION:${actionKey}`,key,null,{});

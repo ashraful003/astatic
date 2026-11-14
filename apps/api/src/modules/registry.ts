@@ -57,9 +57,9 @@ def('leads','Leads','Lead',['name*','phone:p','email:e','source:s(Facebook|Messe
  page('create','Add Lead',{client:'create'}),page('import','Import Excel',{client:'import'}),exportPage,
  row('assign','Assign',{in:['owner*'],set:{owner:'$owner'},note:'Assigned to $owner'}),
 
- row('change_stage','Change Stage',{in:['stage*:s('+LEAD_STAGES.filter(s=>s!=='lost'&&s!=='converted').join('|')+')']}),
- note,row('log_call','Log Call',{in:['outcome*:s(Connected - Interested|Connected - Needs time|Connected - Not interested|Appointment booked|No answer|Busy|Switched off|Wrong number|Call back later)','summary*:x','durationMin:n','nextStage:s(contacted|interested|consultation_requested|appointment_booked)','nextFollowUp:dt']}),
- row('schedule_followup','Schedule Follow-up',{in:['title*','dueDate*:dt','priority:s(low|medium|high)']}),
+ row('change_stage','Change Stage',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),in:['stage*:s('+LEAD_STAGES.filter(s=>s!=='lost'&&s!=='converted').join('|')+')']}),
+ note,row('log_call','Log Call',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),in:['outcome*:s(Connected - Interested|Connected - Needs time|Connected - Not interested|Appointment booked|No answer|Busy|Switched off|Wrong number|Call back later)','summary*:x','durationMin:n','nextStage:s(contacted|interested|consultation_requested|appointment_booked)','nextFollowUp:dt']}),
+ row('schedule_followup','Schedule Follow-up',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),in:['title*','dueDate*:dt','priority:s(low|medium|high)']}),
  row('send_message','Send Message',{in:['channel*:s(WhatsApp|Email|SMS)','message*:x']}),
  row('convert','Convert',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),tone:'good',confirm:'Convert this lead to a customer? Lead history is kept.'}),
  row('mark_lost','Mark Lost',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),in:['lostReason*:s(Price|Not interested|No response|Chose competitor|Location|Timing|Other)','note:x'],tone:'danger'}),archive],{archiveOnly:true,formFields:['name','phone','email','source','interestedService','priority','nextFollowUp','notes']});
