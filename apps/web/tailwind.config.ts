@@ -1,1 +1,1 @@
-import type {Config} from 'tailwindcss';const config:Config={content:['./src/**/*.{js,ts,jsx,tsx,mdx}'],theme:{extend:{colors:{teal:'#17343B',gold:'#B89A63',cream:'#F4EFE6',ink:'#263238',muted:'#66757A'}}},plugins:[]};export default config;
+import type {Config} from 'tailwindcss';const config:Config={content:['./src/**/*.{js,ts,jsx,tsx,mdx}'],theme:{extend:{colors:{teal:'rgb(var(--c-teal) / <alpha-value>)',gold:'rgb(var(--c-gold) / <alpha-value>)',cream:'#F4EFE6',ink:'#263238',muted:'#66757A'}}},plugins:[]};export default config;

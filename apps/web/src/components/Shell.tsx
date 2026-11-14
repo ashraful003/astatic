@@ -1,8 +1,8 @@
 'use client';
-import Link from 'next/link';import {usePathname,useRouter} from 'next/navigation';import React,{useEffect,useState} from 'react';import {useAuth} from './AuthProvider';import {useMeta} from '@/lib/meta';import {api} from '@/lib/api';import {useToast} from './ui';
+import Link from 'next/link';import {usePathname,useRouter} from 'next/navigation';import React,{useEffect,useState} from 'react';import {useAuth} from './AuthProvider';import {useOrg} from '@/lib/org';import {useMeta} from '@/lib/meta';import {api} from '@/lib/api';import {useToast} from './ui';
 import * as Icons from 'lucide-react';
 import {LogOut,Search,Bell,Menu,X,ChevronDown} from 'lucide-react';
-const SHORT:Record<string,string>={campaigns:'Marketing',leads:'Leads',customers:'Customers',tasks:'Tasks',conversations:'Messages',social:'Social Channels',encounters:'Clinical Records',staff:'Doctors & Staff',packages:'Packages',products:'Inventory',suppliers:'Suppliers',invoices:'Billing',expenses:'Expenses',reports:'Reports',branches:'Branches',integrations:'Settings'};
+const SHORT:Record<string,string>={campaigns:'Marketing',leads:'Leads',customers:'Customers',tasks:'Tasks',conversations:'Messages',social:'Social Channels',encounters:'Clinical Records',staff:'Doctors',packages:'Packages',products:'Inventory',suppliers:'Suppliers',invoices:'Billing',expenses:'Expenses',reports:'Reports',branches:'Branches',integrations:'Settings'};
 const GROUPS:{name:string;items:string[]}[]=[
  {name:'Overview',items:['dashboard']},
  {name:'Growth & Relationships',items:['leads','customers','tasks']},
@@ -32,7 +32,7 @@ function Bell2(){
 export default function Shell({children,title}:{children:React.ReactNode;title:string}){
  const path=usePathname();const {user,loading,logout}=useAuth();const meta=useMeta();const router=useRouter();const [drawer,setDrawer]=useState(false);
  useEffect(()=>{if(!loading&&!user)router.replace('/login')},[loading,user,router]);useEffect(()=>setDrawer(false),[path]);
- const [closed,setClosed]=useState<Record<string,boolean>>({});
+ const org=useOrg(!!user);const [closed,setClosed]=useState<Record<string,boolean>>({});
  useEffect(()=>{try{setClosed(JSON.parse(localStorage.getItem('revere_nav_closed')||'{}'))}catch{}},[]);
  const toggle=(g:string)=>setClosed(c=>{const n={...c,[g]:!c[g]};try{localStorage.setItem('revere_nav_closed',JSON.stringify(n))}catch{}return n;});
  const groups=GROUPS.map(g=>({name:g.name,items:g.items.map(k=>{if(k==='dashboard')return {key:k,label:user?.role==='call_center_agent'?'My Work':'Dashboard',full:'Dashboard',icon:user?.role==='call_center_agent'?'ListChecks':'LayoutDashboard',href:'/dashboard'};const m=meta.modules.find(x=>x.key===k);if(!m)return null;
@@ -51,7 +51,7 @@ export default function Shell({children,title}:{children:React.ReactNode;title:s
    <div className='w-8 h-8 rounded-full bg-gold/90 text-teal grid place-items-center font-semibold text-sm shrink-0'>{user?.name?.[0]||'A'}</div>
    <div className='min-w-0 flex-1'><p className='text-[13px] font-medium truncate leading-tight'>{user?.name||'Admin'}</p><p className='text-[11px] text-white/50 capitalize truncate'>{user?.role?.replace(/_/g,' ')||'Staff'}</p></div>
    <button onClick={logout} title='Sign out' aria-label='Sign out' className='p-1.5 rounded-lg text-white/55 hover:text-white hover:bg-white/10'><LogOut size={16}/></button></div></div></>;
- const brand=<div className='h-[76px] px-5 flex items-center gap-3 border-b border-white/10 shrink-0'><div className='w-9 h-9 rounded-xl bg-gold grid place-items-center font-bold text-teal'>R</div><div><div className='tracking-[.22em] font-semibold text-[15px] leading-tight'>REVERE</div><div className='text-[9.5px] text-white/45 tracking-[.18em] mt-0.5'>AESTHETIC &amp; WELLNESS</div></div></div>;
+ const orgWords=String(org.org_name||'Clinic').trim().split(/\s+/);const brand=<div className='h-[76px] px-5 flex items-center gap-3 border-b border-white/10 shrink-0'>{org.org_logo?<img src={org.org_logo} alt='' className='w-9 h-9 rounded-xl object-contain bg-white/90 p-0.5'/>:<div className='w-9 h-9 rounded-xl bg-gold grid place-items-center font-bold text-teal'>{orgWords[0][0]}</div>}<div className='min-w-0'><div className='tracking-[.22em] font-semibold text-[15px] leading-tight uppercase truncate'>{orgWords[0]}</div><div className='text-[9.5px] text-white/45 tracking-[.18em] mt-0.5 uppercase truncate'>{orgWords.slice(1).join(' ')||org.org_tagline}</div></div></div>;
  return <div className='min-h-screen flex'>
   <aside className='w-[252px] bg-teal text-white flex-shrink-0 hidden xl:flex flex-col no-print sticky top-0 h-screen'>{brand}{nav}</aside>
   {drawer&&<div className='fixed inset-0 z-50 xl:hidden flex'><aside className='w-[264px] bg-teal text-white flex flex-col h-full'>{brand}{nav}</aside><div className='flex-1 bg-black/40' onClick={()=>setDrawer(false)}/></div>}

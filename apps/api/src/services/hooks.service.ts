@@ -158,6 +158,8 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  if(!old&&def.autoNumber&&!p[def.autoNumber.field])p[def.autoNumber.field]=await nextNumber(def);
  if(['leads','customers','patients','staff','suppliers','branches'].includes(k)&&p.phone)p.phone=normalizePhone(p.phone);
  if(p.email)p.email=normalizeEmail(p.email);
+ // staff are registered from the Doctors page, so a new staff record without a role is a doctor
+ if(k==='staff'&&!old){if(!String(p.role||'').trim())p.role='doctor';if(!String(p.accessRole||'').trim())p.accessRole=String(p.role);}
  if(k==='leads'&&!old&&!String(p.owner||'').trim()){const o=actor.role==='call_center_agent'&&actor.name?actor.name:await pickAgent();if(o)p.owner=o;}
  if(k==='leads'||k==='customers'||k==='patients'){
   const others=await findAll(k,r=>r.id!==old?.id&&r.status!=='archived'&&r.status!=='merged'&&((p.phone&&normalizePhone(r.payload.phone)===p.phone)||(p.email&&normalizeEmail(r.payload.email)===p.email)));

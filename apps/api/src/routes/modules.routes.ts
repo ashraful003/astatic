@@ -35,13 +35,19 @@ router.get('/appointments/availability',wrap(async(req,res)=>{
  await guard(req,'appointments','view');
  const doctor=String(req.query.doctor||''),date=String(req.query.date||today()),svcName=String(req.query.service||'');
  const svc=svcName?await find('services',r=>String(r.payload.name).toLowerCase()===svcName.toLowerCase()):null;
- const step=Number(req.query.minutes)||Number(svc?.payload.duration)||30;
+ const requestedStep=Number(req.query.minutes)||Number(svc?.payload.duration)||0;
  const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(date+'T00:00').getDay()];
  const sched=doctor?await findAll('schedules',r=>r.status==='active'&&String(r.payload.doctor).toLowerCase()===doctor.toLowerCase()):[];
  const blocked=sched.find(s=>['blocked','leave','holiday'].includes(s.payload.type)&&String(s.payload.dateFrom||'')<=date&&date<=String(s.payload.dateTo||s.payload.dateFrom||''));
  if(blocked)return res.json({slots:[],source:'blocked',message:`${doctor} is unavailable (${blocked.payload.type}${blocked.payload.reason?': '+blocked.payload.reason:''})`});
- const windows=sched.filter(s=>s.payload.type==='available'&&(!s.payload.day||s.payload.day===dow)).map(s=>[s.payload.startTime||'10:00',s.payload.endTime||'18:00']);
+ const availableRows=sched.filter(s=>s.payload.type==='available');
+ const dayRows=availableRows.filter(s=>!s.payload.day||s.payload.day===dow);
+ // a doctor who has working hours set but none for this weekday is simply not working that day
+ if(doctor&&availableRows.length&&!dayRows.length)return res.json({slots:[],source:'schedule',step:Number(availableRows[0].payload.slotMinutes)||30,message:`${doctor} does not work on ${dow}. See their working hours on the Doctors page.`});
+ const windows=dayRows.map(s=>[s.payload.startTime||'10:00',s.payload.endTime||'18:00']);
  const source=windows.length?'schedule':'default';if(!windows.length)windows.push(['10:00','19:00']);
+ // visit length: the service's duration if one was chosen, otherwise the doctor's own slot length, otherwise 30 minutes
+ const step=requestedStep||Number(dayRows.find(s=>Number(s.payload.slotMinutes)>0)?.payload.slotMinutes)||30;
  const booked=doctor?await findAll('appointments',r=>ACTIVE_APPT.includes(r.status)&&String(r.payload.doctor).toLowerCase()===doctor.toLowerCase()&&String(r.payload.dateTime).slice(0,10)===date):[];
  const toMin=(t:string)=>+t.slice(0,2)*60+ +t.slice(3,5);const slots:any[]=[];
  for(const [a,b] of windows)for(let m=toMin(a);m+step<=toMin(b);m+=step){

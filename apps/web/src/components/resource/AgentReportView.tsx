@@ -41,7 +41,7 @@ export default function AgentReportView({refreshKey}:{refreshKey:number}){
 
  return <div className='space-y-6'>
   {/* hero */}
-  <section className='rounded-3xl bg-gradient-to-br from-teal to-[#24505a] text-white p-6 md:p-7 relative overflow-hidden'>
+  <section className='rounded-3xl bg-gradient-to-br from-teal to-teal/80 text-white p-6 md:p-7 relative overflow-hidden'>
    <div className='absolute -right-10 -top-10 w-48 h-48 rounded-full bg-white/5'/><div className='absolute right-24 -bottom-16 w-40 h-40 rounded-full bg-gold/10'/>
    <div className='relative flex flex-wrap items-end justify-between gap-6'>
     <div><p className='text-[12px] uppercase tracking-[.18em] text-white/60'>Call center · {nice(from,to)}</p>

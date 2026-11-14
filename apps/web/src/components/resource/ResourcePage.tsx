@@ -1,7 +1,8 @@
 'use client';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {useRouter,useSearchParams} from 'next/navigation';
-import {Boxes,Wallet as Wallet2,AlertTriangle,TrendingUp,PhoneCall,PhoneIncoming,PhoneMissed,CalendarCheck,Timer as Timer2,Phone as PhoneIcon,MessageCircle,Mail as MailIcon,MapPin,Clock as ClockIcon,Users,List as ListIcon,Columns3,X as XIcon,Plus,Search,Download,RefreshCw,Eye,Pencil,ChevronLeft,ChevronRight,CheckCircle2,Upload,Printer,MoreHorizontal,ArrowUpDown,Zap} from 'lucide-react';
+import DoctorHours from './DoctorHours';
+import {Stethoscope,Pill,Syringe,ClipboardList,Activity,Clock as Clock2,Target,Megaphone,CreditCard,Cloud,BarChart3,Plug as Plug2,Boxes,Wallet as Wallet2,AlertTriangle,TrendingUp,PhoneCall,PhoneIncoming,PhoneMissed,CalendarCheck,Timer as Timer2,Phone as PhoneIcon,MessageCircle,Mail as MailIcon,MapPin,Clock as ClockIcon,Users,List as ListIcon,Columns3,X as XIcon,Plus,Search,Download,RefreshCw,Eye,Pencil,ChevronLeft,ChevronRight,CheckCircle2,Upload,Printer,MoreHorizontal,ArrowUpDown,Zap} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useMeta2,Mod,Sub,Row,Action,Resource,Field} from '@/lib/meta';
 import {fmtValue,money,pretty,printRecord,downloadCsv,fmtDate,titleCase} from '@/lib/format';
@@ -12,6 +13,7 @@ import DistributeView from './DistributeView';
 import InsightsView from './InsightsView';
 import AgentReportView from './AgentReportView';
 import ReorderView from './ReorderView';
+import OrgSetupView from './OrgSetupView';
 import {PieChart} from '../reports/charts';
 import {KanbanView,CalendarView,TodayReport,SessionCard,SessionGrid,GalleryView,AnalyticsView,AvailabilityView,DuplicatesView,MatrixView,AuditView,OverviewView,ImportPanel,ImportPage,Status} from './views';
 
@@ -32,9 +34,18 @@ function LeadJourney({lead}:{lead:Row}){
 export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const meta=useMeta2();const {user}=useAuth();const toast=useToast();const router=useRouter();const sp=useSearchParams();
  const res=meta.resources[sub.resource] as Resource|undefined;
- const view=sub.view||'table';const isWS=view==='workspace';const isFU=view==='followups';const isCL=view==='calllog';const isPR=view==='productlist';const isCust=sub.resource==='customers';
+ const view=sub.view||'table';const isWS=view==='workspace';const isFU=view==='followups';const isCL=view==='calllog';const isPR=view==='productlist';const isHUB=view==='hub';const isAP=view==='applist';const isDS=view==='docschedule';const isQU=view==='queue';const isPT=view==='patientlist';const isCR=view==='clinical';const isDC=view==='doctors';const isCust=sub.resource==='customers';
  const [rowsRaw,setRows]=useState<Row[]>([]);const [totalRaw,setTotal]=useState(0);const [loading,setLoading]=useState(true);const [error,setError]=useState('');
  const [q,setQ]=useState(sp.get('q')||'');const [status,setStatus]=useState('');const [page,setPage]=useState(1);const [sort,setSort]=useState('created_at');const [dir,setDir]=useState<'ASC'|'DESC'>('DESC');
+ const [dcSpec,setDcSpec]=useState('');const [dcSvc,setDcSvc]=useState('');const [dcDay,setDcDay]=useState('');const [dcStat,setDcStat]=useState('');const [dcFlag,setDcFlag]=useState<''|'today'|'away'|'nohours'>('');const [dcHoursFor,setDcHours]=useState<Row|null>(null);const [dcSched,setDcSched]=useState<Row[]>([]);const [dcAppt,setDcAppt]=useState<Row[]>([]);
+ const loadDc=useCallback(()=>{if(!isDC)return;if(meta.can('schedules','view'))api<any>('/modules/schedules?limit=1000').then(r=>setDcSched(r.data)).catch(()=>{});if(meta.can('appointments','view'))api<any>('/modules/appointments?limit=1000').then(r=>setDcAppt(r.data)).catch(()=>{});},[isDC,meta.loaded]); // eslint-disable-line
+ const [crPersonF,setCrPersonF]=useState('');const [crStat,setCrStat]=useState('');const [crWhen,setCrWhen]=useState<'all'|'today'|'7'|'30'>('all');const [crShow,setCrShow]=useState(30);
+ useEffect(()=>{setCrStat('');setCrPersonF('');setCrWhen('all');setCrShow(30);},[sub.slug]);
+ const [ptGender,setPtGender]=useState('');const [ptBloodF,setPtBloodF]=useState('');const [ptStat,setPtStat]=useState('');const [ptAgeF,setPtAgeF]=useState('');const [ptFlag,setPtFlag]=useState<''|'allergy'|'alert'|'history'>('');const [ptShow,setPtShow]=useState(24);
+ const [quDoc,setQuDoc]=useState('');const [quSvc,setQuSvc]=useState('');const [quWhen,setQuWhen]=useState<'today'|'all'>('today');
+ const [dsDoc,setDsDoc]=useState('');const [dsKind,setDsKind]=useState('');const [dsDay,setDsDay]=useState('');const [dsNames,setDsNames]=useState<string[]>([]);
+ const [apDoc,setApDoc]=useState('');const [apSvc,setApSvc]=useState('');const [apSrc,setApSrc]=useState('');const [apStat,setApStat]=useState('');const [apWhen,setApWhen]=useState<'all'|'today'|'tomorrow'|'week'|'month'>('all');const [apShow,setApShow]=useState(40);
+ const [hubCat,setHubCat]=useState('');const [hubStat,setHubStat]=useState('');
  const [prCat,setPrCat]=useState('');const [prSup,setPrSup]=useState('');const [prStat,setPrStat]=useState('');const [prLv,setPrLv]=useState<''|'ok'|'low'|'out'>('');const [prShow,setPrShow]=useState(25);
  const [clAgent,setClAgent]=useState('');const [clOutcome,setClOutcome]=useState('');const [clResult,setClResult]=useState('');const [clRange,setClRange]=useState<'all'|'today'|'7'|'30'>('all');const [clShow,setClShow]=useState(30);
  const [fuTab,setFuTab]=useState<'all'|'overdue'|'today'|'upcoming'|'done'>('all');const [fuAgent,setFuAgent]=useState('');const [fuType,setFuType]=useState('');const [fuPrio,setFuPrio]=useState('');
@@ -48,10 +59,11 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const [menu,setMenu]=useState('');const [busy,setBusy]=useState(false);const [formErr,setFormErr]=useState('');const [note,setNote]=useState('');
  const [doctors,setDoctors]=useState<string[]>([]);
  useEffect(()=>{if(sub.resource==='appointments'&&view==='calendar'&&meta.can('staff','view'))api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>setDoctors(r.data.map((x:Row)=>x.payload.name))).catch(()=>{});},[sub.resource,view,meta.loaded]); // eslint-disable-line
+ useEffect(()=>{if(isDS&&meta.can('staff','view'))api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>setDsNames(r.data.filter((x:Row)=>x.status==='active').map((x:Row)=>String(x.payload.name)))).catch(()=>{});},[isDS,meta.loaded]); // eslint-disable-line
  const [layout,setLayout]=useState<'cards'|'table'>('cards');
  const [lookups,setLookups]=useState<Record<string,string[]>>({});
  const lookupCache=useRef<Record<string,string[]>>({});
- const LOOKUP:Record<string,[string,Record<string,string>|null]>={customer:['customers',null],interestedService:['services',null],patient:['patients',null],doctor:['staff',{role:'doctor'}],service:['services',null],supplier:['suppliers',null],product:['products',null],package:['packages',null]};
+ const LOOKUP:Record<string,[string,Record<string,string>|null]>={customer:['customers',null],interestedService:['services',null],services:['services',null],patient:['patients',null],doctor:['staff',{role:'doctor'}],service:['services',null],supplier:['suppliers',null],product:['products',null],package:['packages',null]};
  const lookupRes=useMemo(()=>Object.fromEntries(Object.entries(LOOKUP).map(([k,v])=>[k,v[0]])) as Record<string,string>,[]); // eslint-disable-line
  const needLookups=useCallback(async(fields:Field[])=>{
   const out:Record<string,string[]>={};
@@ -62,8 +74,9 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   setLookups(out);
  },[meta]); // eslint-disable-line
  const refreshLookups=()=>{lookupCache.current={};needLookups(form&&res?res.fields:(act?.action.inputs||[]));};
- const limit=isWS||isFU||isCL||isPR?1000:view==='table'?20:view==='gallery'?60:1000;
+ const limit=isWS||isFU||isCL||isPR||isHUB||isAP||isDS||isQU||isPT||isCR||isDC?1000:view==='table'?20:view==='gallery'?60:1000;
  const bump=()=>setTick(t=>t+1);
+ useEffect(()=>{loadDc()},[loadDc,tick]);
  const formFields=form&&res?res.fields.filter(f=>!f.readOnly&&!f.hidden&&(!res.formFields||res.formFields.includes(f.key))):[];
  useEffect(()=>{if(form&&res)needLookups(res.fields.filter(f=>!f.readOnly&&!f.hidden));else if(act?.action.inputs)needLookups(act.action.inputs);},[!!form,act?.action.key]); // eslint-disable-line
 
@@ -76,7 +89,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   for(const [k,v] of Object.entries(extra))u.set(k,v);return u.toString();
  },[q,status,sort,dir,sub,view,range,calDoctor,isWS,fSource,fOwner,fPriority,fCreated]);
  const load=useCallback(async()=>{
-  if(!res||['analytics','availability','duplicates','matrix','audit','overview','import','inbox','distribute','insights','agentreport','reorder'].includes(view)){setLoading(false);return;}
+  if(!res||['analytics','availability','duplicates','matrix','audit','overview','import','inbox','distribute','insights','agentreport','reorder','orgsetup'].includes(view)){setLoading(false);return;}
   if(view==='calendar'&&!range[0])return;
   setLoading(true);setError('');
   try{const r=await api<{data:Row[];pagination:{total:number}}>(`/modules/${res.key}?${query(page,limit)}`);setRows(r.data);setTotal(r.pagination.total);setSel({});}catch(e:any){setError(e.message)}finally{setLoading(false)}
@@ -206,9 +219,9 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
 
  const bar=<div className='flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 no-print'>
   <div><div className='text-xs text-gold uppercase tracking-[.18em]'>{mod.label}</div><h2 className='text-2xl font-semibold mt-1'>{sub.label}</h2>{sub.help&&<p className='text-sm text-muted mt-1 max-w-2xl'>{sub.help}</p>}</div>
-  <div className='flex flex-wrap gap-2'>{pageActions.map((a,i)=>{const create=a.client==='create'&&!res.noCreate;return <button key={a.key} onClick={()=>startAction(a,null)} className={(i===0||a.tone==='primary')&&a.client!=='export'?'btn-primary':'btn-outline'}>{a.client==='create'||a.key==='invite'||a.key==='open'?<Plus size={15}/>:a.client==='import'?<Upload size={14}/>:a.client==='export'?<Download size={14}/>:a.client==='print'?<Printer size={14}/>:null}{a.label}{create?'':''}</button>})}
+  <div className='flex flex-wrap gap-2'>{(view==='orgsetup'?[]:pageActions).map((a,i)=>{const create=a.client==='create'&&!res.noCreate;return <button key={a.key} onClick={()=>startAction(a,null)} className={(i===0||a.tone==='primary')&&a.client!=='export'?'btn-primary':'btn-outline'}>{a.client==='create'||a.key==='invite'||a.key==='open'?<Plus size={15}/>:a.client==='import'?<Upload size={14}/>:a.client==='export'?<Download size={14}/>:a.client==='print'?<Printer size={14}/>:null}{a.label}{create?'':''}</button>})}
    {isWS&&sub.resource==='leads'&&mod.submodules.some(x=>x.slug==='distribute'&&(!x.roles||user?.role==='super_admin'||x.roles.includes(user?.role||'')))&&<button className='btn-outline' onClick={()=>router.push(`/module/${mod.key}/distribute`)}><Users size={14}/> Distribute</button>}
-   <button className='btn-outline' onClick={bump}><RefreshCw size={14}/> Refresh</button></div></div>;
+   {view!=='orgsetup'&&<button className='btn-outline' onClick={bump}><RefreshCw size={14}/> Refresh</button>}</div></div>;
 
  // ─── non-table views
  const extra=view==='analytics'?<AnalyticsView res={res} sub={sub} refreshKey={tick}/>
@@ -220,6 +233,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   :view==='insights'?<InsightsView refreshKey={tick}/>
   :view==='agentreport'?<AgentReportView refreshKey={tick}/>
   :view==='reorder'?<ReorderView refreshKey={tick} onDone={bump}/>
+  :view==='orgsetup'?<OrgSetupView refreshKey={tick}/>
   :view==='platforms'?<PlatformsView refreshKey={tick} accountRows={rows} canAct={k=>!!res.actions.find(a=>a.key===k&&meta.allowed(res.key,a))} onAction={(k,r)=>{const a=res.actions.find(x=>x.key===k);if(a)startAction(a,r);}} onCreate={preset=>openForm('create',undefined,preset)}/>
   :view==='inbox'?<InboxView res={res} tick={tick} rowActions={rowActions} onAction={(a,r)=>startAction(a,r)} onDetail={setDetail}
     onReply={async(r,text)=>{try{const x:any=await api(`/modules/${res.key}/${r.id}/actions/reply`,{method:'POST',body:JSON.stringify({message:text})});toast.push('ok',x.message);return true;}catch(e:any){toast.push('err',e.message);bump();return false;}}}/>:null;
@@ -320,7 +334,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const fuRows=(b:string)=>fuScope.filter(r=>b==='done'?doneToday(r):fuBucket(r)===b).sort((x,y)=>String(x.payload.dueDate||'').localeCompare(String(y.payload.dueDate||'')));
  const completeAct=res?.actions.find(a=>a.key==='complete');
  const fuView=!isFU?null:<div className='space-y-6'>
-  <section className='rounded-3xl bg-gradient-to-br from-teal to-[#24505a] text-white p-6 md:p-7 relative overflow-hidden'>
+  <section className='rounded-3xl bg-gradient-to-br from-teal to-teal/80 text-white p-6 md:p-7 relative overflow-hidden'>
    <div className='absolute -right-10 -top-10 w-48 h-48 rounded-full bg-white/5'/><div className='absolute right-24 -bottom-16 w-40 h-40 rounded-full bg-gold/10'/>
    <div className='relative flex flex-wrap items-end justify-between gap-6'>
     <div><p className='text-[12px] uppercase tracking-[.18em] text-white/60'>Follow-ups · {nowD.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}</p>
@@ -478,7 +492,385 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    {prRows.length>prShow&&<div className='text-center py-4 border-t border-slate-100'><button className='btn-outline !rounded-full' onClick={()=>setPrShow(n=>n+25)}>Show more ({prRows.length-prShow} left)</button></div>}
   </section>}
  </div>;
- const main=isPR?prView:isCL?clView:isFU?fuView:isCust&&isWS?<>{custHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading customers…</div>:tableView}</>:isWS?<>{wsHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading leads…</div>:mode==='board'?<KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/>:tableView}</>:extra||(res.key==='customerpackages'&&view==='table'&&layout==='cards'?pkgView:view==='kanban'?<><div className='mb-3 flex gap-2 no-print'><div className='relative max-w-sm flex-1'><Search size={16} className='absolute left-3 top-3 text-muted'/><input className='field pl-9' placeholder='Search pipeline…' value={q} onChange={e=>setQ(e.target.value)}/></div></div><KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/></>
+
+ // ─── Integration hub: simple cards for outside services
+ const hubAll=isHUB?rowsRaw.filter(r=>r.status!=='archived'):[];
+ const HUB_ICON:Record<string,any>={'Messaging':MessageCircle,'Lead capture':Target,'Advertising':Megaphone,'Analytics':BarChart3,'Payments':CreditCard,'Storage':Cloud};
+ const HUB_COL:Record<string,string>={'Messaging':'#25A06B','Lead capture':'#17343B','Advertising':'#D08A3C','Analytics':'#6B8E9B','Payments':'#B89A63','Storage':'#8A6F3E'};
+ const hubCats=[...new Set(hubAll.map(r=>String(r.payload.category||'Other')))];
+ const hubRows=hubAll.filter(r=>(!hubCat||r.payload.category===hubCat)&&(!hubStat||(hubStat==='on'?r.status==='configured':hubStat==='error'?r.status==='error':r.status==='disconnected'))&&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase())));
+ const hubOn=hubAll.filter(r=>r.status==='configured').length;
+ const hubAgo=(iso:any)=>{const t=Date.parse(String(iso||''));if(isNaN(t))return 'never';const m=Math.round((Date.now()-t)/60000);return m<60?`${Math.max(m,1)} min ago`:m<1440?`${Math.floor(m/60)} h ago`:`${Math.floor(m/1440)} d ago`;};
+ const connectAct=res?.actions.find(a=>a.key==='connect');const disconnectAct=res?.actions.find(a=>a.key==='disconnect');const testAct=res?.actions.find(a=>a.key==='test_connection');
+ const hubSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
+ const hubView=!isHUB?null:<div className='space-y-6'>
+  <section className='bg-white rounded-3xl border border-slate-100 p-6 flex flex-wrap items-center justify-between gap-5'>
+   <div><p className='text-[12px] uppercase tracking-[.16em] text-muted'>Connected services</p><p className='text-4xl font-semibold mt-1.5 leading-none'>{hubOn}<span className='text-lg font-normal text-muted'> of {hubAll.length}</span></p></div>
+   <div className='flex-1 min-w-[220px] max-w-md'><div className='h-2.5 rounded-full bg-slate-100'><div className='h-2.5 rounded-full bg-teal transition-all duration-500' style={{width:`${hubAll.length?hubOn/hubAll.length*100:0}%`}}/></div><p className='text-[12.5px] text-muted mt-2'>{hubOn===0?'Nothing is connected yet. Pick a service below to get started.':`${hubAll.length-hubOn} more can be connected whenever you need them.`}</p></div></section>
+
+  <div className='flex flex-wrap items-center gap-2 no-print'>
+   <div className='relative flex-1 min-w-[200px] max-w-xs'><Search size={15} className='absolute left-3.5 top-2.5 text-muted'/><input aria-label='Search services' className='w-full rounded-full bg-white border border-slate-200 pl-9 pr-3 py-2 text-[13px] outline-none focus:border-teal' placeholder='Search services…' value={q} onChange={e=>setQ(e.target.value)}/></div>
+   <div className='inline-flex flex-wrap gap-1.5' role='group' aria-label='Category'>{[['','All',hubAll.length] as [string,string,number],...hubCats.map(c=>[c,c,hubAll.filter(r=>r.payload.category===c).length] as [string,string,number])].map(([k,l,n])=><button key={k||'all'} onClick={()=>setHubCat(k)} aria-pressed={hubCat===k} className={`px-3.5 py-1.5 rounded-full text-[12.5px] border transition ${hubCat===k?'bg-teal text-white border-teal':'bg-white border-slate-200 text-muted hover:text-ink hover:border-slate-300'}`}>{l} <b className={hubCat===k?'text-white':'text-ink'}>{n}</b></button>)}</div>
+   <select aria-label='Status' className={hubSel} value={hubStat} onChange={e=>setHubStat(e.target.value)}><option value=''>Any status</option><option value='on'>Connected</option><option value='off'>Not connected</option><option value='error'>Needs attention</option></select>
+   {(q||hubCat||hubStat)&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={()=>{setQ('');setHubCat('');setHubStat('');}}><XIcon size={13}/> Clear filters</button>}</div>
+
+  {loading&&!rowsRaw.length?<div className='grid sm:grid-cols-2 xl:grid-cols-3 gap-4'>{[0,1,2].map(i=><div key={i} className='h-44 rounded-3xl bg-white border border-slate-100 animate-pulse'/>)}</div>
+  :hubRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>No services match these filters.</div>
+  :<div className='grid sm:grid-cols-2 xl:grid-cols-3 gap-4'>{hubRows.map(r=>{const cat=String(r.payload.category||'Other');const I=HUB_ICON[cat]||Plug2;const c=HUB_COL[cat]||'#66757A';const on=r.status==='configured';const bad=r.status==='error';
+   return <article key={r.id} className='bg-white rounded-3xl border border-slate-100 p-5 flex flex-col hover:shadow-md transition'>
+    <header className='flex items-start gap-3'><span className='w-11 h-11 rounded-2xl grid place-items-center shrink-0' style={{background:`${c}1a`,color:c}}><I size={20}/></span>
+     <div className='min-w-0 flex-1'><h3 className='font-semibold leading-tight truncate'>{r.payload.name}</h3><p className='text-[12.5px] text-muted truncate'>{r.payload.provider} · {cat}</p></div>
+     <span className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium px-2.5 py-1 rounded-full whitespace-nowrap ${on?'bg-green-50 text-green-700':bad?'bg-red-50 text-red-700':'bg-slate-100 text-slate-600'}`}><i className={`w-1.5 h-1.5 rounded-full ${on?'bg-green-500':bad?'bg-red-500':'bg-slate-400'}`}/>{on?'Connected':bad?'Needs attention':'Not connected'}</span></header>
+    <p className='text-[12.5px] text-muted mt-4 flex-1'>{on?`Last synced ${hubAgo(r.payload.lastSync)} · ${r.payload.environment==='production'?'Live':'Test mode'}`:bad?(r.payload.lastError||'Something went wrong. Reconnect to fix it.'):'Not set up yet.'}</p>
+    <footer className='flex items-center gap-2 mt-4 pt-4 border-t border-slate-100'>
+     {!on&&connectAct&&meta.allowed(res!.key,connectAct)&&<button className='btn-primary !rounded-full !py-1.5 !text-[13px]' onClick={()=>startAction(connectAct,r)}><Plus size={13}/> {bad?'Reconnect':'Connect'}</button>}
+     {on&&testAct&&<button className='btn-outline !rounded-full !py-1.5 !text-[13px]' onClick={()=>startAction(testAct,r)}><CheckCircle2 size={13}/> Test</button>}
+     {on&&disconnectAct&&meta.allowed(res!.key,disconnectAct)&&<button className='text-[13px] text-red-600 hover:underline ml-1' onClick={()=>startAction(disconnectAct,r)}>Disconnect</button>}
+     <span className='ml-auto no-print'><ActionMenu r={r} compact/></span></footer></article>;})}</div>}
+ </div>;
+
+ // ─── Appointment list: day-by-day schedule with quick actions and filters
+ const apAll=isAP?rowsRaw.filter(r=>r.status!=='archived'):[];
+ const apDay=(r:Row)=>String(r.payload.dateTime||'').slice(0,10);
+ const apTime=(r:Row)=>String(r.payload.dateTime||'').slice(11,16);
+ const apRange=(k:string):[string,string]=>{const d=new Date();const iso3=(x:Date)=>`${x.getFullYear()}-${pad2(x.getMonth()+1)}-${pad2(x.getDate())}`;const a=new Date(d),b=new Date(d);
+  if(k==='today')return [iso3(d),iso3(d)];if(k==='tomorrow'){a.setDate(d.getDate()+1);return [iso3(a),iso3(a)];}
+  if(k==='week'){a.setDate(d.getDate()-((d.getDay()+1)%7));b.setDate(a.getDate()+6);return [iso3(a),iso3(b)];}
+  if(k==='month')return [iso3(new Date(d.getFullYear(),d.getMonth(),1)),iso3(new Date(d.getFullYear(),d.getMonth()+1,0))];return ['',''];};
+ const apDocs=[...new Set(apAll.map(r=>String(r.payload.doctor||'')).filter(Boolean))].sort();
+ const apSvcs=[...new Set(apAll.map(r=>String(r.payload.service||'')).filter(Boolean))].sort();
+ const apSrcs=[...new Set(apAll.map(r=>String(r.payload.source||'')).filter(Boolean))].sort();
+ const [apFrom,apTo]=apRange(apWhen);
+ const apScope=apAll.filter(r=>(!apDoc||r.payload.doctor===apDoc)&&(!apSvc||r.payload.service===apSvc)&&(!apSrc||r.payload.source===apSrc)&&(!apFrom||(apDay(r)>=apFrom&&apDay(r)<=apTo))&&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase())));
+ const apRows=apScope.filter(r=>!apStat||r.status===apStat).sort((a,b)=>{const fa=apDay(a)>=todayS,fb=apDay(b)>=todayS;if(fa!==fb)return fa?-1:1;const c=String(a.payload.dateTime).localeCompare(String(b.payload.dateTime));return fa?c:-c;});
+ const apCnt=(s:string)=>apScope.filter(r=>r.status===s).length;
+ const apToday=apScope.filter(r=>apDay(r)===todayS).length;
+ const apUpcoming=apScope.filter(r=>apDay(r)>=todayS&&['pending','confirmed','rescheduled','checked_in','in_progress'].includes(r.status)).length;
+ const apMissed=apCnt('cancelled')+apCnt('no_show');
+ const apAny=!!(q||apDoc||apSvc||apSrc||apWhen!=='all'||apStat);
+ const apClear=()=>{setQ('');setApDoc('');setApSvc('');setApSrc('');setApWhen('all');setApStat('');};
+ const AP_ST:Record<string,[string,string,string]>={pending:['Pending','#B7791F','#FDF3DC'],confirmed:['Confirmed','#1F6F8B','#E3F1F7'],checked_in:['Checked in','#6B46C1','#EEE8FA'],in_progress:['In progress','#2B6CB0','#E3EEFB'],completed:['Completed','#2F855A','#E4F4EA'],cancelled:['Cancelled','#C53030','#FCE8E8'],rescheduled:['Rescheduled','#66757A','#EEF1F2'],no_show:['No show','#9B2C2C','#F9E3E3']};
+ const AP_NEXT:Record<string,[string,string]>={pending:['confirm','Confirm'],rescheduled:['confirm','Confirm'],confirmed:['check_in','Check in'],checked_in:['start_consultation','Start'],in_progress:['complete','Complete']};
+ const apTitle=(d:string)=>{if(d===todayS)return 'Today';const t=new Date(nowD);t.setDate(nowD.getDate()+1);if(d===`${t.getFullYear()}-${pad2(t.getMonth()+1)}-${pad2(t.getDate())}`)return 'Tomorrow';const y=new Date(nowD);y.setDate(nowD.getDate()-1);if(d===`${y.getFullYear()}-${pad2(y.getMonth()+1)}-${pad2(y.getDate())}`)return 'Yesterday';return d?new Date(d+'T00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):'No date';};
+ const apShown=apRows.slice(0,apShow);const apGroups:[string,Row[]][]=[];apShown.forEach(r=>{const d=apDay(r);const g=apGroups[apGroups.length-1];if(g&&g[0]===d)g[1].push(r);else apGroups.push([d,[r]]);});
+ const apSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
+ const apView=!isAP?null:<div className='space-y-5'>
+  <div className='grid grid-cols-2 lg:grid-cols-4 gap-3'>{([[CalendarCheck,'Appointments',apScope.length,'in this view','#17343B'],[ClockIcon,'Today',apToday,`${apUpcoming} still to come`,'#1F6F8B'],[CheckCircle2,'Completed',apCnt('completed'),apScope.length?`${Math.round(apCnt('completed')/apScope.length*100)}% of all`:'—','#2F855A'],[AlertTriangle,'Missed',apMissed,`${apCnt('cancelled')} cancelled · ${apCnt('no_show')} no-show`,'#C53030']] as any[]).map(([I,l,v,h,c])=><div key={l} className='bg-white rounded-2xl border border-slate-100 px-4 py-3.5 flex items-center gap-3'><span className='w-10 h-10 rounded-xl grid place-items-center shrink-0' style={{background:`${c}1a`,color:c}}><I size={18}/></span><div className='min-w-0'><p className='text-[12px] text-muted'>{l}</p><p className='text-xl font-semibold leading-tight'>{v}</p><p className='text-[11.5px] text-muted truncate'>{h}</p></div></div>)}</div>
+
+  <div className='bg-white rounded-2xl border border-slate-100 p-4 space-y-3 no-print'>
+   <div className='flex flex-wrap items-center gap-2'>
+    <div className='relative flex-1 min-w-[200px] max-w-xs'><Search size={15} className='absolute left-3.5 top-2.5 text-muted'/><input aria-label='Search appointments' className='w-full rounded-full bg-white border border-slate-200 pl-9 pr-3 py-2 text-[13px] outline-none focus:border-teal' placeholder='Search customer, service or doctor…' value={q} onChange={e=>setQ(e.target.value)}/></div>
+    <select aria-label='Doctor' className={apSel} value={apDoc} onChange={e=>setApDoc(e.target.value)}><option value=''>All doctors</option>{apDocs.map(x=><option key={x}>{x}</option>)}</select>
+    <select aria-label='Service' className={apSel} value={apSvc} onChange={e=>setApSvc(e.target.value)}><option value=''>All services</option>{apSvcs.map(x=><option key={x}>{x}</option>)}</select>
+    <select aria-label='Source' className={apSel} value={apSrc} onChange={e=>setApSrc(e.target.value)}><option value=''>Any source</option>{apSrcs.map(x=><option key={x}>{x}</option>)}</select>
+    {apAny&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={apClear}><XIcon size={13}/> Clear filters</button>}</div>
+   <div className='flex flex-wrap items-center gap-3'>
+    <div className='inline-flex rounded-full bg-slate-50 border border-slate-200 p-1' role='group' aria-label='When'>{([['all','All time'],['today','Today'],['tomorrow','Tomorrow'],['week','This week'],['month','This month']] as const).map(([k,l])=><button key={k} onClick={()=>setApWhen(k)} aria-pressed={apWhen===k} className={`px-3.5 py-1 rounded-full text-[12.5px] transition ${apWhen===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}</button>)}</div>
+    <div className='flex flex-wrap gap-1.5'>{[['','All',apScope.length] as [string,string,number],...Object.keys(AP_ST).map(k=>[k,AP_ST[k][0],apCnt(k)] as [string,string,number])].filter(([k,,n])=>!k||n>0||apStat===k).map(([k,l,n])=><button key={k||'all'} onClick={()=>setApStat(apStat===k?'':k)} aria-pressed={apStat===k} className={`px-3 py-1 rounded-full text-[12.5px] border transition ${apStat===k?'bg-teal text-white border-teal':'bg-white border-slate-200 text-muted hover:text-ink hover:border-slate-300'}`}>{l} <b className={apStat===k?'text-white':'text-ink'}>{n}</b></button>)}</div></div>
+  </div>
+
+  {loading&&!rowsRaw.length?<div className='h-48 rounded-3xl bg-white border border-slate-100 animate-pulse'/>
+  :apRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{apAny?'No appointments match these filters.':'No appointments yet.'}</div>
+  :<div className='space-y-5'>{apGroups.map(([day,list])=><section key={day} className='bg-white rounded-3xl border border-slate-100 overflow-hidden'>
+   <header className='flex items-center gap-2.5 px-5 py-3 border-b border-slate-100 bg-slate-50/50'><h3 className={`font-semibold text-sm ${day===todayS?'text-teal':''}`}>{apTitle(day)}</h3><span className='text-[12px] bg-white border border-slate-200 text-slate-600 rounded-full px-2 py-0.5'>{list.length} appointment{list.length===1?'':'s'}</span></header>
+   <ul className='divide-y divide-slate-100'>{list.slice().sort((a,b)=>String(a.payload.dateTime).localeCompare(String(b.payload.dateTime))).map(r=>{const st=AP_ST[r.status]||[r.status,'#66757A','#EEF1F2'];const nx=AP_NEXT[r.status];const act=nx?rowActions(r).find(a=>a.key===nx[0]):undefined;const cust=String(r.payload.customer||'?');const ci=Math.max(0,apDocs.indexOf(String(r.payload.doctor||'')));
+    return <li key={r.id} className='flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 hover:bg-slate-50/70'>
+     <div className='w-16 shrink-0'><p className='text-base font-semibold tabular-nums leading-tight'>{apTime(r)||'—'}</p><p className='text-[11.5px] text-muted'>{r.payload.duration?`${r.payload.duration} min`:''}</p></div>
+     <span className='w-10 h-10 rounded-full grid place-items-center text-white font-semibold shrink-0' style={{background:AV[ci%AV.length]}}>{cust[0]}</span>
+     <div className='min-w-0 flex-1 basis-52'><button className='block text-left font-medium text-sm truncate hover:underline max-w-full' onClick={()=>setDetail(r)}>{cust}</button><p className='text-[12.5px] text-muted truncate'>{r.payload.service}{r.payload.doctor?` · ${r.payload.doctor}`:''}</p></div>
+     {r.payload.source&&<span className='text-[11.5px] rounded-full px-2.5 py-0.5 bg-slate-100 text-slate-600 hidden sm:inline'>{r.payload.source}</span>}
+     <span className='text-[12px] font-medium rounded-full px-2.5 py-1 whitespace-nowrap' style={{background:st[2],color:st[1]}}>{st[0]}</span>
+     <span className='flex items-center gap-1.5 ml-auto no-print'>{act&&nx&&<button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>startAction(act,r)}>{nx[1]}</button>}{editable(r)&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></li>;})}</ul></section>)}
+   {apRows.length>apShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setApShow(n=>n+40)}>Show more ({apRows.length-apShow} left)</button></div>}</div>}
+ </div>;
+
+ // ─── Doctor schedule: one card per doctor with a weekly grid and time off
+ const dsAll=isDS?rowsRaw.filter(r=>r.status!=='archived'):[];
+ const DAYS=['Sat','Sun','Mon','Tue','Wed','Thu','Fri'];
+ const dsMin=(t:any)=>{const m=/^(\d{1,2}):(\d{2})/.exec(String(t||''));return m?Number(m[1])*60+Number(m[2]):0;};
+ const dsHrs=(r:Row)=>Math.max(0,dsMin(r.payload.endTime)-dsMin(r.payload.startTime))/60;
+ const dsType=(r:Row)=>String(r.payload.type||'available');
+ const dsTypeCol:Record<string,[string,string,string]>={available:['Working','#2F855A','#E4F4EA'],blocked:['Blocked','#B7791F','#FDF3DC'],leave:['On leave','#C53030','#FCE8E8'],holiday:['Holiday','#6B46C1','#EEE8FA']};
+ const dsSearch=(r:Row)=>!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase());
+ const dsScope=dsAll.filter(r=>(!dsDoc||r.payload.doctor===dsDoc)&&(!dsKind||dsType(r)===dsKind)&&(!dsDay||r.payload.day===dsDay)&&dsSearch(r));
+ const dsDoctors=[...new Set([...dsAll.map(r=>String(r.payload.doctor||'')),...dsNames].filter(Boolean))].sort();
+ const dsShownDocs=dsDoctors.filter(d=>(!dsDoc||d===dsDoc)&&(dsScope.some(r=>r.payload.doctor===d)||(!dsKind&&!dsDay&&!q)));
+ const dsWeekHours=dsAll.filter(r=>dsType(r)==='available'&&r.payload.day&&(!dsDoc||r.payload.doctor===dsDoc)).reduce((s,r)=>s+dsHrs(r),0);
+ const dsOffNow=dsAll.filter(r=>dsType(r)!=='available'&&(!r.payload.dateTo||String(r.payload.dateTo)>=todayS)&&(!dsDoc||r.payload.doctor===dsDoc));
+ const dsAway=dsOffNow.filter(r=>r.payload.dateFrom&&String(r.payload.dateFrom)<=todayS&&String(r.payload.dateTo||r.payload.dateFrom)>=todayS).length;
+ const dsAny=!!(q||dsDoc||dsKind||dsDay);
+ const dsClear=()=>{setQ('');setDsDoc('');setDsKind('');setDsDay('');};
+ const dsFmtD=(d:any)=>d?new Date(String(d).slice(0,10)+'T00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'}):'';
+ const dsSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
+ const dsOpen=(r:Row)=>editable(r)?openForm('edit',r):setDetail(r);
+ const dsView=!isDS?null:<div className='space-y-5'>
+  <div className='grid grid-cols-2 lg:grid-cols-4 gap-3'>{([[Users,'Doctors',dsDoctors.length,'with a schedule or listed','#17343B'],[ClockIcon,'Hours per week',`${Math.round(dsWeekHours*10)/10} h`,'total working time','#2F855A'],[CalendarCheck,'Away now',dsAway,'on leave or blocked today','#C53030'],[AlertTriangle,'Time off ahead',dsOffNow.length,'leave, blocks and holidays','#B7791F']] as any[]).map(([I,l,v,h,c])=><div key={l} className='bg-white rounded-2xl border border-slate-100 px-4 py-3.5 flex items-center gap-3'><span className='w-10 h-10 rounded-xl grid place-items-center shrink-0' style={{background:`${c}1a`,color:c}}><I size={18}/></span><div className='min-w-0'><p className='text-[12px] text-muted'>{l}</p><p className='text-xl font-semibold leading-tight'>{v}</p><p className='text-[11.5px] text-muted truncate'>{h}</p></div></div>)}</div>
+
+  <div className='bg-white rounded-2xl border border-slate-100 p-4 flex flex-wrap items-center gap-2 no-print'>
+   <div className='relative flex-1 min-w-[200px] max-w-xs'><Search size={15} className='absolute left-3.5 top-2.5 text-muted'/><input aria-label='Search schedule' className='w-full rounded-full bg-white border border-slate-200 pl-9 pr-3 py-2 text-[13px] outline-none focus:border-teal' placeholder='Search doctor or reason…' value={q} onChange={e=>setQ(e.target.value)}/></div>
+   <select aria-label='Doctor' className={dsSel} value={dsDoc} onChange={e=>setDsDoc(e.target.value)}><option value=''>All doctors</option>{dsDoctors.map(x=><option key={x}>{x}</option>)}</select>
+   <select aria-label='Day' className={dsSel} value={dsDay} onChange={e=>setDsDay(e.target.value)}><option value=''>Any day</option>{DAYS.map(x=><option key={x}>{x}</option>)}</select>
+   <div className='inline-flex rounded-full bg-slate-50 border border-slate-200 p-1' role='group' aria-label='Type'>{([['','All'],['available','Working'],['blocked','Blocked'],['leave','Leave'],['holiday','Holiday']] as const).map(([k,l])=><button key={k||'all'} onClick={()=>setDsKind(k)} aria-pressed={dsKind===k} className={`px-3.5 py-1 rounded-full text-[12.5px] transition ${dsKind===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}</button>)}</div>
+   {dsAny&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={dsClear}><XIcon size={13}/> Clear filters</button>}</div>
+
+  {loading&&!rowsRaw.length?<div className='h-56 rounded-3xl bg-white border border-slate-100 animate-pulse'/>
+  :dsShownDocs.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{dsAny?'No schedules match these filters.':'No schedules yet. Use “Add Availability” to start.'}</div>
+  :<div className='space-y-5'>{dsShownDocs.map((doc,di)=>{const mine=dsScope.filter(r=>r.payload.doctor===doc);const weekly=mine.filter(r=>r.payload.day);const off=mine.filter(r=>!r.payload.day).sort((a,b)=>String(a.payload.dateFrom||'').localeCompare(String(b.payload.dateFrom||'')));
+   const hrs=weekly.filter(r=>dsType(r)==='available').reduce((s,r)=>s+dsHrs(r),0);const slot=weekly.find(r=>dsType(r)==='available')?.payload.slotMinutes;const none=mine.length===0;
+   return <article key={doc} className='bg-white rounded-3xl border border-slate-100 p-5'>
+    <header className='flex flex-wrap items-center gap-3'>
+     <span className='w-11 h-11 rounded-full grid place-items-center text-white font-semibold shrink-0' style={{background:AV[di%AV.length]}}>{doc.replace(/^Dr\.?\s*/i,'')[0]}</span>
+     <div className='min-w-0 flex-1'><h3 className='font-semibold leading-tight truncate'>{doc}</h3><p className='text-[12.5px] text-muted'>{none?'No schedule yet':`${Math.round(hrs*10)/10} h per week${slot?` · ${slot} min slots`:''}`}</p></div>
+     {canDo('create')&&<button className='btn-outline !rounded-full !py-1.5 !text-[13px] no-print' onClick={()=>openForm('create',undefined,{doctor:doc,type:'available'})}><Plus size={13}/> Add time</button>}</header>
+    {none?<p className='text-sm text-muted mt-4'>This doctor has no working hours set, so no one can book them. Add the days they work.</p>:<>
+    <div className='mt-4 grid grid-cols-7 gap-2 min-w-[640px] overflow-x-auto'>{DAYS.map(d=>{const items=weekly.filter(r=>r.payload.day===d).sort((a,b)=>dsMin(a.payload.startTime)-dsMin(b.payload.startTime));
+     return <div key={d} className={`rounded-2xl border p-2.5 min-h-[84px] ${items.length?'border-slate-200 bg-white':'border-dashed border-slate-200 bg-slate-50/60'}`}>
+      <p className={`text-[11.5px] font-semibold uppercase tracking-wide mb-1.5 ${items.length?'text-ink':'text-muted'}`}>{d}</p>
+      {items.length===0?<p className='text-[12px] text-muted'>Off</p>:<ul className='space-y-1.5'>{items.map(r=>{const c=dsTypeCol[dsType(r)]||dsTypeCol.available;return <li key={r.id}><button onClick={()=>dsOpen(r)} title={`${c[0]} · click to ${editable(r)?'edit':'view'}`} className='w-full text-left rounded-lg px-2 py-1 text-[12px] font-medium tabular-nums hover:brightness-95 transition' style={{background:c[2],color:c[1]}}>{String(r.payload.startTime||'').slice(0,5)}–{String(r.payload.endTime||'').slice(0,5)}</button></li>;})}</ul>}</div>;})}</div></>}
+    {off.length>0&&<div className='mt-4 pt-4 border-t border-slate-100'><p className='text-[12px] text-muted mb-2'>Time off and blocks</p>
+     <div className='flex flex-wrap gap-2'>{off.map(r=>{const c=dsTypeCol[dsType(r)]||dsTypeCol.blocked;const past=r.payload.dateTo&&String(r.payload.dateTo)<todayS;const a=dsFmtD(r.payload.dateFrom),b=dsFmtD(r.payload.dateTo);
+      return <button key={r.id} onClick={()=>dsOpen(r)} className={`inline-flex items-center gap-2 rounded-full pl-3 pr-3.5 py-1.5 text-[12.5px] transition hover:brightness-95 ${past?'opacity-50':''}`} style={{background:c[2],color:c[1]}}><b>{c[0]}</b><span>{a}{b&&b!==a?` – ${b}`:''}</span>{r.payload.reason&&<span className='opacity-75 hidden sm:inline'>· {r.payload.reason}</span>}</button>;})}</div></div>}
+   </article>;})}</div>}
+ </div>;
+
+ // ─── Check-in queue: three lanes (expected → waiting → with doctor)
+ const quAll=isQU?rowsRaw.filter(r=>['confirmed','checked_in','in_progress'].includes(r.status)):[];
+ const quDay=(r:Row)=>String(r.payload.dateTime||'').slice(0,10);
+ const quTimeOf=(r:Row)=>String(r.payload.dateTime||'').slice(11,16);
+ const quSince=(r:Row,label:string)=>{const a=(Array.isArray(r.payload.activity)?r.payload.activity:[]).find((x:any)=>x.action===label);return a?String(a.at):'';};
+ const quMins=(iso:string)=>iso?Math.max(0,Math.round((Date.now()-Date.parse(iso))/60000)):0;
+ const quDocs=[...new Set(quAll.map(r=>String(r.payload.doctor||'')).filter(Boolean))].sort();
+ const quSvcs=[...new Set(quAll.map(r=>String(r.payload.service||'')).filter(Boolean))].sort();
+ const quScope=quAll.filter(r=>(quWhen==='all'||quDay(r)===todayS)&&(!quDoc||r.payload.doctor===quDoc)&&(!quSvc||r.payload.service===quSvc)&&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase())));
+ const quLane=(s:string)=>quScope.filter(r=>r.status===s).sort((a,b)=>s==='checked_in'?quSince(a,'Check-in').localeCompare(quSince(b,'Check-in')):String(a.payload.dateTime).localeCompare(String(b.payload.dateTime)));
+ const quExp=quLane('confirmed'),quWait=quLane('checked_in'),quDoctor=quLane('in_progress');
+ const quAvg=quWait.length?Math.round(quWait.reduce((s,r)=>s+quMins(quSince(r,'Check-in')),0)/quWait.length):0;
+ const quLate=quExp.filter(r=>quDay(r)===todayS&&quTimeOf(r)&&`${todayS}T${quTimeOf(r)}`<nowS).length;
+ const quAny=!!(q||quDoc||quSvc||quWhen!=='today');
+ const quSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
+ const quLanes:[string,string,Row[],string,string,string,[string,string]|null][]=[
+  ['confirmed','Expected','Confirmed, not arrived yet' as any,'#1F6F8B','#E3F1F7',quExp as any,['check_in','Check in']] as any,
+  ['checked_in','Waiting','Arrived, waiting for the doctor' as any,'#6B46C1','#EEE8FA',quWait as any,['start_consultation','Start']] as any,
+  ['in_progress','With the doctor','Consultation in progress' as any,'#2B6CB0','#E3EEFB',quDoctor as any,['complete','Complete']] as any];
+ const quView=!isQU?null:<div className='space-y-5'>
+  <div className='grid grid-cols-2 lg:grid-cols-4 gap-3'>{([[CalendarCheck,'Expected',quExp.length,quLate?`${quLate} running late`:'on schedule','#1F6F8B'],[Users,'Waiting now',quWait.length,quWait.length?`avg wait ${quAvg} min`:'nobody waiting','#6B46C1'],[Boxes,'With doctor',quDoctor.length,'consultations running','#2B6CB0'],[CheckCircle2,'In the queue',quScope.length,quWhen==='today'?'today':'all days','#2F855A']] as any[]).map(([I,l,v,h,c])=><div key={l} className='bg-white rounded-2xl border border-slate-100 px-4 py-3.5 flex items-center gap-3'><span className='w-10 h-10 rounded-xl grid place-items-center shrink-0' style={{background:`${c}1a`,color:c}}><I size={18}/></span><div className='min-w-0'><p className='text-[12px] text-muted'>{l}</p><p className='text-xl font-semibold leading-tight'>{v}</p><p className='text-[11.5px] text-muted truncate'>{h}</p></div></div>)}</div>
+
+  <div className='bg-white rounded-2xl border border-slate-100 p-4 flex flex-wrap items-center gap-2 no-print'>
+   <div className='relative flex-1 min-w-[200px] max-w-xs'><Search size={15} className='absolute left-3.5 top-2.5 text-muted'/><input aria-label='Search queue' className='w-full rounded-full bg-white border border-slate-200 pl-9 pr-3 py-2 text-[13px] outline-none focus:border-teal' placeholder='Search customer or service…' value={q} onChange={e=>setQ(e.target.value)}/></div>
+   <select aria-label='Doctor' className={quSel} value={quDoc} onChange={e=>setQuDoc(e.target.value)}><option value=''>All doctors</option>{quDocs.map(x=><option key={x}>{x}</option>)}</select>
+   <select aria-label='Service' className={quSel} value={quSvc} onChange={e=>setQuSvc(e.target.value)}><option value=''>All services</option>{quSvcs.map(x=><option key={x}>{x}</option>)}</select>
+   <div className='inline-flex rounded-full bg-slate-50 border border-slate-200 p-1' role='group' aria-label='Days'>{([['today','Today'],['all','All days']] as const).map(([k,l])=><button key={k} onClick={()=>setQuWhen(k)} aria-pressed={quWhen===k} className={`px-3.5 py-1 rounded-full text-[12.5px] transition ${quWhen===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}</button>)}</div>
+   {quAny&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={()=>{setQ('');setQuDoc('');setQuSvc('');setQuWhen('today');}}><XIcon size={13}/> Clear filters</button>}</div>
+
+  {loading&&!rowsRaw.length?<div className='grid lg:grid-cols-3 gap-4'>{[0,1,2].map(i=><div key={i} className='h-64 rounded-3xl bg-white border border-slate-100 animate-pulse'/>)}</div>
+  :<div className='grid lg:grid-cols-3 gap-4 items-start'>{quLanes.map(([st,title,sub_,c,bg,list_,nx]:any)=>{const list=list_ as Row[];
+   return <section key={st} className='rounded-3xl border border-slate-100 bg-slate-50/60 p-3'>
+    <header className='flex items-center gap-2.5 px-2 py-2'><i className='w-2.5 h-2.5 rounded-full' style={{background:c}}/><h3 className='font-semibold'>{title}</h3><span className='text-[12px] rounded-full px-2 py-0.5 font-medium' style={{background:bg,color:c}}>{list.length}</span><span className='text-[11.5px] text-muted ml-auto hidden xl:inline'>{sub_}</span></header>
+    {list.length===0?<p className='text-sm text-muted text-center py-10'>{st==='checked_in'?'Nobody waiting':st==='in_progress'?'No one with a doctor':'No one expected'}</p>
+    :<ul className='space-y-2.5'>{list.map(r=>{const act=nx?rowActions(r).find(a=>a.key===nx[0]):undefined;const cust=String(r.payload.customer||'?');const di=Math.max(0,quDocs.indexOf(String(r.payload.doctor||'')));
+     const wait=st==='checked_in'?quMins(quSince(r,'Check-in')):0;const inSvc=st==='in_progress'?quMins(quSince(r,'Start Consultation')):0;
+     const late=st==='confirmed'&&quDay(r)===todayS&&quTimeOf(r)&&`${todayS}T${quTimeOf(r)}`<nowS?Math.round((Date.now()-Date.parse(`${todayS}T${quTimeOf(r)}`))/60000):0;
+     const pastDay=st==='confirmed'&&quDay(r)<todayS;
+     return <li key={r.id} className='bg-white rounded-2xl border border-slate-100 p-3.5 shadow-sm'>
+      <div className='flex items-start gap-3'><span className='w-10 h-10 rounded-full grid place-items-center text-white font-semibold shrink-0' style={{background:AV[di%AV.length]}}>{cust[0]}</span>
+       <div className='min-w-0 flex-1'><button className='block text-left font-medium text-sm truncate hover:underline max-w-full' onClick={()=>setDetail(r)}>{cust}</button><p className='text-[12.5px] text-muted truncate'>{r.payload.service}</p><p className='text-[12px] text-muted truncate'>{r.payload.doctor}</p></div>
+       <div className='text-right shrink-0'><p className='text-base font-semibold tabular-nums leading-tight'>{quTimeOf(r)}</p>{quWhen==='all'&&<p className='text-[11px] text-muted'>{fmtDate(String(r.payload.dateTime)).split(',')[0]}</p>}</div></div>
+      <div className='flex items-center justify-between gap-2 mt-3'>
+       <span className='text-[12px]'>{st==='checked_in'?<span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${wait>30?'bg-red-50 text-red-700':wait>15?'bg-amber-50 text-amber-800':'bg-green-50 text-green-700'}`}><ClockIcon size={12}/> waiting {wait} min</span>
+        :st==='in_progress'?<span className='inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium bg-blue-50 text-blue-700'><ClockIcon size={12}/> {inSvc?`${inSvc} min in`:'in progress'}</span>
+        :pastDay?<span className='inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium bg-red-50 text-red-700'>missed day</span>:late>0?<span className='inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium bg-red-50 text-red-700'><AlertTriangle size={12}/> {late} min late</span>:<span className='text-muted'>on time</span>}</span>
+       <span className='flex items-center gap-1.5 no-print'>{act&&nx&&<button className='btn-primary !rounded-full !py-1.5 !px-3.5 text-[13px]' onClick={()=>startAction(act,r)}>{nx[1]}</button>}<ActionMenu r={r} compact/></span></div></li>;})}</ul>}
+   </section>;})}</div>}
+ </div>;
+
+ // ─── Patients: cards with medical info up front, plus registration and history in one place
+ const ptAll=isPT?rowsRaw.filter(r=>r.status!=='archived'):[];
+ const ptAge=(r:Row):number|null=>{const d=Date.parse(String(r.payload.dateOfBirth||''));if(isNaN(d))return null;const a=new Date(d);let y=nowD.getFullYear()-a.getFullYear();const m=nowD.getMonth()-a.getMonth();if(m<0||(m===0&&nowD.getDate()<a.getDate()))y--;return y>=0?y:null;};
+ const ptList=(v:any)=>String(v||'').split(/[,;\n]/).map(x=>x.trim()).filter(x=>x&&!/^(none|no|nil|n\/a|nka|-)(?![a-z])/i.test(x));
+ const ptBands:[string,string,(a:number)=>boolean][]=[['child','Child (0–12)',a=>a<=12],['teen','Teen (13–17)',a=>a>=13&&a<=17],['adult','Adult (18–59)',a=>a>=18&&a<=59],['senior','Senior (60+)',a=>a>=60]];
+ const ptBlood=[...new Set(ptAll.map(r=>String(r.payload.bloodGroup||'').trim()).filter(Boolean))].sort();
+ const ptScope=ptAll.filter(r=>(!ptGender||r.payload.gender===ptGender)&&(!ptBloodF||String(r.payload.bloodGroup||'').trim()===ptBloodF)&&(!ptStat||r.status===ptStat)
+  &&(!ptAgeF||(()=>{const a=ptAge(r);const b=ptBands.find(x=>x[0]===ptAgeF);return a!==null&&!!b&&b[2](a);})())
+  &&(!ptFlag||(ptFlag==='allergy'?ptList(r.payload.allergies).length>0:ptFlag==='alert'?!!String(r.payload.alerts||'').trim():!!String(r.payload.medicalHistory||'').trim()&&!/^(none|no|nil|n\/a|-)(?![a-z])/i.test(String(r.payload.medicalHistory||'').trim())))
+  &&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase())));
+ const ptRows=[...ptScope].sort((a,b)=>String(a.payload.name).localeCompare(String(b.payload.name)));
+ const ptMonth=ptAll.filter(r=>String(r.created_at).slice(0,7)===todayS.slice(0,7)).length;
+ const ptAllergy=ptAll.filter(r=>ptList(r.payload.allergies).length>0).length;const ptAlert=ptAll.filter(r=>!!String(r.payload.alerts||'').trim()).length;
+ const ptAny=!!(q||ptGender||ptBloodF||ptStat||ptAgeF||ptFlag);
+ const ptClear=()=>{setQ('');setPtGender('');setPtBloodF('');setPtStat('');setPtAgeF('');setPtFlag('');};
+ const ptShown=ptRows.slice(0,ptShow);
+ const ptSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
+ const GCOL:Record<string,string>={Female:'#B5547A',Male:'#2B6CB0',Other:'#6B8E9B'};
+ const bookAct=res?.actions.find(a=>a.key==='book');
+ const ptView=!isPT?null:<div className='space-y-5'>
+  <div className='grid grid-cols-2 lg:grid-cols-4 gap-3'>{([[Users,'Patients',ptAll.length,`${ptMonth} new this month`,'#17343B',''],[AlertTriangle,'With allergies',ptAllergy,'check before treatment','#C53030','allergy'],[AlertTriangle,'With alerts',ptAlert,'special care notes','#B7791F','alert'],[CheckCircle2,'Showing',ptRows.length,ptAny?'matching your filters':'everyone','#2F855A','']] as any[]).map(([I,l,v,h,c,go])=>{const Tag:any=go?'button':'div';return <Tag key={l} onClick={go?()=>setPtFlag(ptFlag===go?'':go):undefined} className={`text-left bg-white rounded-2xl border px-4 py-3.5 flex items-center gap-3 ${go?'hover:shadow-md transition cursor-pointer':''} ${go&&ptFlag===go?'border-teal ring-2 ring-teal/15':'border-slate-100'}`}><span className='w-10 h-10 rounded-xl grid place-items-center shrink-0' style={{background:`${c}1a`,color:c}}><I size={18}/></span><div className='min-w-0'><p className='text-[12px] text-muted'>{l}</p><p className='text-xl font-semibold leading-tight'>{v}</p><p className='text-[11.5px] text-muted truncate'>{h}</p></div></Tag>;})}</div>
+
+  <div className='bg-white rounded-2xl border border-slate-100 p-4 space-y-3 no-print'>
+   <div className='flex flex-wrap items-center gap-2'>
+    <div className='relative flex-1 min-w-[200px] max-w-sm'><Search size={15} className='absolute left-3.5 top-2.5 text-muted'/><input aria-label='Search patients' className='w-full rounded-full bg-white border border-slate-200 pl-9 pr-3 py-2 text-[13px] outline-none focus:border-teal' placeholder='Search name, phone, code, allergy…' value={q} onChange={e=>setQ(e.target.value)}/></div>
+    <select aria-label='Gender' className={ptSel} value={ptGender} onChange={e=>setPtGender(e.target.value)}><option value=''>Any gender</option><option>Female</option><option>Male</option><option>Other</option></select>
+    <select aria-label='Age' className={ptSel} value={ptAgeF} onChange={e=>setPtAgeF(e.target.value)}><option value=''>Any age</option>{ptBands.map(b=><option key={b[0]} value={b[0]}>{b[1]}</option>)}</select>
+    <select aria-label='Blood group' className={ptSel} value={ptBloodF} onChange={e=>setPtBloodF(e.target.value)}><option value=''>Any blood group</option>{ptBlood.map(b=><option key={b}>{b}</option>)}</select>
+    <select aria-label='Status' className={ptSel} value={ptStat} onChange={e=>setPtStat(e.target.value)}><option value=''>Any status</option><option value='active'>Active</option><option value='inactive'>Inactive</option></select>
+    {ptAny&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={ptClear}><XIcon size={13}/> Clear filters</button>}</div>
+   <div className='inline-flex rounded-full bg-slate-50 border border-slate-200 p-1' role='group' aria-label='Medical notes'>{([['','All patients'],['allergy','Has allergies'],['alert','Has alerts'],['history','Has medical history']] as const).map(([k,l])=><button key={k||'all'} onClick={()=>setPtFlag(k)} aria-pressed={ptFlag===k} className={`px-3.5 py-1 rounded-full text-[12.5px] transition ${ptFlag===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}</button>)}</div>
+  </div>
+
+  {loading&&!rowsRaw.length?<div className='grid md:grid-cols-2 gap-4'>{[0,1,2,3].map(i=><div key={i} className='h-56 rounded-3xl bg-white border border-slate-100 animate-pulse'/>)}</div>
+  :ptRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{ptAny?'No patients match these filters.':'No patients yet. Use “Register Patient” to add the first one.'}</div>
+  :<div className='grid md:grid-cols-2 gap-4'>{ptShown.map(r=>{const p=r.payload;const age=ptAge(r);const g=String(p.gender||'');const gc=GCOL[g]||'#17343B';const al=ptList(p.allergies);const alert_=String(p.alerts||'').trim();const hist0=String(p.medicalHistory||'').trim();const hist=/^(none|no|nil|n\/a|-)(?![a-z])/i.test(hist0)?'':hist0;
+   return <article key={r.id} className='bg-white rounded-3xl border border-slate-100 p-5 flex flex-col hover:shadow-md transition'>
+    <header className='flex items-start gap-3'>
+     <span className='w-12 h-12 rounded-full grid place-items-center text-white font-semibold text-lg shrink-0' style={{background:gc}}>{String(p.name||'?')[0]}</span>
+     <div className='min-w-0 flex-1'><button className='block text-left font-semibold truncate hover:underline max-w-full' onClick={()=>setDetail(r)}>{p.name}</button>
+      <p className='text-[12.5px] text-muted truncate'>{p.patientCode}{age!==null?` · ${age} yrs`:''}{g?` · ${g}`:''}</p>
+      <p className='text-[12.5px] text-slate-600 truncate mt-0.5'>{p.phone}{p.email?` · ${p.email}`:''}</p></div>
+     <div className='flex flex-col items-end gap-1.5 shrink-0'>{p.bloodGroup&&<span className='text-[11.5px] font-semibold rounded-full px-2.5 py-0.5 bg-red-50 text-red-700'>{p.bloodGroup}</span>}{r.status!=='active'&&<span className='text-[11px] rounded-full px-2 py-0.5 bg-slate-100 text-slate-600 capitalize'>{r.status}</span>}</div></header>
+    <div className='mt-4 space-y-2.5 flex-1'>
+     {alert_&&<p className='text-[12.5px] rounded-xl bg-amber-50 text-amber-900 px-3 py-2 flex items-start gap-2'><AlertTriangle size={14} className='mt-0.5 shrink-0'/><span className='line-clamp-2'>{alert_}</span></p>}
+     {al.length>0?<div className='flex flex-wrap items-center gap-1.5'><span className='text-[11.5px] text-muted mr-0.5'>Allergies</span>{al.slice(0,4).map(a=><span key={a} className='text-[12px] rounded-full px-2.5 py-0.5 bg-red-50 text-red-700'>{a}</span>)}{al.length>4&&<span className='text-[12px] text-muted'>+{al.length-4}</span>}</div>:<p className='text-[12px] text-muted'>No known allergies</p>}
+     {hist?<p className='text-[12.5px] text-slate-600 line-clamp-2'><span className='text-muted'>History: </span>{hist}</p>:<p className='text-[12px] text-muted'>No medical history noted yet</p>}</div>
+    <footer className='flex items-center gap-2 mt-4 pt-4 border-t border-slate-100'>
+     <button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>setDetail(r)}><Eye size={13}/> Profile & history</button>
+     {bookAct&&meta.allowed(res!.key,bookAct)&&<button className='btn-primary !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>startAction(bookAct,r)}><CalendarCheck size={13}/> Book</button>}
+     <span className='ml-auto flex items-center gap-1 no-print'>{editable(r)&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></footer></article>;})}</div>}
+  {ptRows.length>ptShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setPtShow(n=>n+24)}>Show more ({ptRows.length-ptShow} left)</button></div>}
+ </div>;
+
+ // ─── Clinical records (encounters, diagnoses, plans, prescriptions, sessions): one feed, shaped per page
+ const crKind=sub.slug==='diagnosis'?'diagnosis':sub.slug==='consultation'?'consultation':sub.resource;
+ const crAll=isCR?rowsRaw.filter(r=>r.status!=='archived'&&(crKind!=='diagnosis'||String(r.payload.diagnosis||'').trim())):[];
+ const crDateKey:Record<string,string>={encounters:'visitDate',consultation:'visitDate',diagnosis:'visitDate',treatmentsessions:'sessionDate'};
+ const crDay=(r:Row)=>String(r.payload[crDateKey[crKind]||'']||r.created_at||'').slice(0,10);
+ const crTime=(r:Row)=>{const v=String(r.payload[crDateKey[crKind]||'']||'');return v.length>10?v.slice(11,16):'';};
+ const crPerson=(r:Row)=>String(crKind==='treatmentsessions'?r.payload.therapist||'':r.payload.doctor||'');
+ const ST:Record<string,[string,string,string]>={draft:['Draft','#B7791F','#FDF3DC'],finalized:['Finalized','#2F855A','#E4F4EA'],amended:['Amended','#6B46C1','#EEE8FA'],planned:['Planned','#1F6F8B','#E3F1F7'],in_progress:['In progress','#2B6CB0','#E3EEFB'],completed:['Completed','#2F855A','#E4F4EA'],cancelled:['Cancelled','#C53030','#FCE8E8'],active:['Active','#2B6CB0','#E3EEFB'],dispensed:['Dispensed','#2F855A','#E4F4EA'],scheduled:['Scheduled','#1F6F8B','#E3F1F7']};
+ const CRI:Record<string,[any,string]>={encounters:[Stethoscope,'#17343B'],consultation:[Stethoscope,'#B7791F'],diagnosis:[ClipboardList,'#6B46C1'],treatmentplans:[Activity,'#2B6CB0'],prescriptions:[Pill,'#2F855A'],treatmentsessions:[Syringe,'#B5547A']};
+ const crPeople=[...new Set(crAll.map(crPerson).filter(Boolean))].sort();
+ const crRangeOk=(r:Row)=>{if(crWhen==='all')return true;const d=crDay(r);if(!d)return false;const t=new Date(todayS+'T00:00');if(crWhen==='today')return d===todayS;const from=new Date(t);from.setDate(t.getDate()-(crWhen==='7'?6:29));const f=`${from.getFullYear()}-${pad2(from.getMonth()+1)}-${pad2(from.getDate())}`;return d>=f&&d<=todayS;};
+ const crScope=crAll.filter(r=>(!crPersonF||crPerson(r)===crPersonF)&&crRangeOk(r)&&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase())));
+ const crRows=crScope.filter(r=>!crStat||r.status===crStat).sort((a,b)=>(crDay(b)+crTime(b)).localeCompare(crDay(a)+crTime(a)));
+ const crCnt=(s:string)=>crScope.filter(r=>r.status===s).length;
+ const crToday=crScope.filter(r=>crDay(r)===todayS).length;
+ const crStatuses=crKind==='treatmentplans'?['planned','in_progress','completed','cancelled']:crKind==='prescriptions'?['active','dispensed','cancelled']:crKind==='treatmentsessions'?['scheduled','completed','cancelled']:crKind==='consultation'?['draft']:['draft','finalized','amended'];
+ const crTop=(()=>{const m=new Map<string,number>();crScope.forEach(r=>{const k=String(r.payload.diagnosis||'').split(/\n|;/)[0].trim();if(k)m.set(k,(m.get(k)||0)+1);});return [...m.entries()].sort((a,b)=>b[1]-a[1])[0];})();
+ const crDone=crScope.filter(r=>crKind==='treatmentplans').reduce((s,r)=>s+(Number(r.payload.completedSessions)||0),0);const crPlanned=crScope.filter(r=>crKind==='treatmentplans').reduce((s,r)=>s+(Number(r.payload.sessions)||0),0);
+ const crCards:[any,string,any,string,string][]=(()=>{const [Ic,col]=CRI[crKind]||CRI.encounters;
+  if(crKind==='treatmentplans')return [[Ic,'Plans',crScope.length,`${crToday} added today`,col],[Activity,'In progress',crCnt('in_progress'),'treatments running','#2B6CB0'],[CheckCircle2,'Completed',crCnt('completed'),'finished plans','#2F855A'],[Syringe,'Sessions done',`${crDone}/${crPlanned||0}`,crPlanned?`${Math.round(crDone/crPlanned*100)}% of planned`:'—','#B5547A']];
+  if(crKind==='prescriptions')return [[Ic,'Prescriptions',crScope.length,`${crToday} today`,col],[Clock2,'To hand over',crCnt('active'),'still active','#2B6CB0'],[CheckCircle2,'Dispensed',crCnt('dispensed'),'given to patients','#2F855A'],[Users,'Patients',new Set(crScope.map(r=>r.payload.patient)).size,'with a prescription','#B7791F']];
+  if(crKind==='treatmentsessions')return [[Ic,'Sessions',crScope.length,`${crToday} today`,col],[Clock2,'Scheduled',crCnt('scheduled'),'coming up','#1F6F8B'],[CheckCircle2,'Completed',crCnt('completed'),'done','#2F855A'],[AlertTriangle,'Cancelled',crCnt('cancelled'),'did not happen','#C53030']];
+  if(crKind==='diagnosis')return [[Ic,'Diagnoses',crScope.length,'recorded','#6B46C1'],[Activity,'Most common',crTop?crTop[0].slice(0,18):'—',crTop?`${crTop[1]} patient visit${crTop[1]===1?'':'s'}`:'no data','#B7791F'],[Users,'Patients',new Set(crScope.map(r=>r.payload.patient)).size,'diagnosed','#2B6CB0'],[Stethoscope,'Doctors',new Set(crScope.map(crPerson).filter(Boolean)).size,'recording them','#17343B']];
+  if(crKind==='consultation')return [[Ic,'Open drafts',crScope.length,'still being written','#B7791F'],[Clock2,'Today',crToday,'started today','#2B6CB0'],[Users,'Patients',new Set(crScope.map(r=>r.payload.patient)).size,'waiting for notes','#17343B'],[Stethoscope,'Doctors',crPeople.length,'with drafts','#6B46C1']];
+  return [[Ic,'Encounters',crScope.length,`${crToday} today`,col],[Clock2,'Drafts',crCnt('draft'),'to finish','#B7791F'],[CheckCircle2,'Finalized',crCnt('finalized'),'signed off','#2F855A'],[Users,'Patients',new Set(crScope.map(r=>r.payload.patient)).size,'seen','#17343B']];})();
+ const crTitle=(d:string)=>{if(d===todayS)return 'Today';const y=new Date(nowD);y.setDate(nowD.getDate()-1);if(d===`${y.getFullYear()}-${pad2(y.getMonth()+1)}-${pad2(y.getDate())}`)return 'Yesterday';return d?new Date(d+'T00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):'No date';};
+ const crShown=crRows.slice(0,crShow);const crGroups:[string,Row[]][]=[];crShown.forEach(r=>{const d=crDay(r);const g=crGroups[crGroups.length-1];if(g&&g[0]===d)g[1].push(r);else crGroups.push([d,[r]]);});
+ const crAny=!!(q||crPersonF||crStat||crWhen!=='all');
+ const crSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
+ const crNext=(r:Row):[string,string]|null=>{if(crKind==='treatmentplans')return r.status==='planned'?['start','Start']:r.status==='in_progress'?['record_session','Record session']:null;if(crKind==='prescriptions')return r.status==='active'?['dispense','Dispensed']:null;if(crKind==='treatmentsessions')return r.status==='scheduled'?['complete','Complete']:null;return null;};
+ const crBody=(r:Row):React.ReactNode=>{const p=r.payload;const L=(t:string,v:any)=>v?<p className='text-[13px] text-slate-700 line-clamp-2'><span className='text-muted'>{t} </span>{String(v)}</p>:null;
+  if(crKind==='diagnosis')return <>{<p className='text-[14px] font-medium text-slate-800 line-clamp-2'>{String(p.diagnosis)}</p>}{L('Assessment:',p.assessment)}</>;
+  if(crKind==='treatmentplans'){const done=Number(p.completedSessions)||0,tot=Number(p.sessions)||0;return <><p className='text-[14px] font-medium text-slate-800'>{p.procedure}</p>{tot>0&&<div className='flex items-center gap-2 mt-1.5'><div className='flex-1 h-1.5 rounded-full bg-slate-100 max-w-[260px]'><div className='h-1.5 rounded-full bg-blue-500' style={{width:`${Math.min(100,done/tot*100)}%`}}/></div><span className='text-[12px] text-muted tabular-nums'>{done}/{tot} sessions</span></div>}{p.followUpDate&&<p className='text-[12px] text-muted mt-1'>Follow-up {fmtDate(String(p.followUpDate)).split(',')[0]}</p>}{L('',p.instructions)}</>;}
+  if(crKind==='prescriptions')return <><p className='text-[14px] font-medium text-slate-800'>{p.medicine}</p><p className='text-[13px] text-slate-700'>{[p.dose,p.frequency,p.duration].filter(Boolean).join(' · ')}</p>{L('',p.instructions)}</>;
+  if(crKind==='treatmentsessions')return <><p className='text-[14px] font-medium text-slate-800'>{p.procedure}</p>{p.packageRef&&<p className='text-[12px] text-muted'>Package {p.packageRef}</p>}{L('',p.notes)}</>;
+  return <>{L('Symptoms:',p.symptoms)}{L('Findings:',p.observations)}{p.diagnosis&&<p className='text-[13px] text-slate-800 line-clamp-2'><span className='text-muted'>Diagnosis </span><b>{String(p.diagnosis)}</b></p>}{!p.symptoms&&!p.observations&&!p.diagnosis&&<p className='text-[13px] text-muted'>No notes yet</p>}</>;};
+ const crView=!isCR?null:<div className='space-y-5'>
+  <div className='grid grid-cols-2 lg:grid-cols-4 gap-3'>{crCards.map(([I,l,v,h,c])=><div key={l} className='bg-white rounded-2xl border border-slate-100 px-4 py-3.5 flex items-center gap-3'><span className='w-10 h-10 rounded-xl grid place-items-center shrink-0' style={{background:`${c}1a`,color:c}}><I size={18}/></span><div className='min-w-0'><p className='text-[12px] text-muted'>{l}</p><p className='text-xl font-semibold leading-tight truncate'>{v}</p><p className='text-[11.5px] text-muted truncate'>{h}</p></div></div>)}</div>
+
+  <div className='bg-white rounded-2xl border border-slate-100 p-4 space-y-3 no-print'>
+   <div className='flex flex-wrap items-center gap-2'>
+    <div className='relative flex-1 min-w-[200px] max-w-sm'><Search size={15} className='absolute left-3.5 top-2.5 text-muted'/><input aria-label='Search records' className='w-full rounded-full bg-white border border-slate-200 pl-9 pr-3 py-2 text-[13px] outline-none focus:border-teal' placeholder='Search patient, medicine, diagnosis…' value={q} onChange={e=>setQ(e.target.value)}/></div>
+    {crPeople.length>0&&<select aria-label={crKind==='treatmentsessions'?'Therapist':'Doctor'} className={crSel} value={crPersonF} onChange={e=>setCrPersonF(e.target.value)}><option value=''>{crKind==='treatmentsessions'?'All therapists':'All doctors'}</option>{crPeople.map(x=><option key={x}>{x}</option>)}</select>}
+    <div className='inline-flex rounded-full bg-slate-50 border border-slate-200 p-1' role='group' aria-label='Period'>{([['all','All time'],['today','Today'],['7','7 days'],['30','30 days']] as const).map(([k,l])=><button key={k} onClick={()=>setCrWhen(k)} aria-pressed={crWhen===k} className={`px-3.5 py-1 rounded-full text-[12.5px] transition ${crWhen===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}</button>)}</div>
+    {crAny&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={()=>{setQ('');setCrPersonF('');setCrStat('');setCrWhen('all');}}><XIcon size={13}/> Clear filters</button>}</div>
+   {crStatuses.length>1&&<div className='flex flex-wrap gap-1.5'>{[['','All',crScope.length] as [string,string,number],...crStatuses.map(s=>[s,ST[s][0],crCnt(s)] as [string,string,number])].map(([k,l,n])=><button key={k||'all'} onClick={()=>setCrStat(crStat===k?'':k)} aria-pressed={crStat===k} className={`px-3 py-1 rounded-full text-[12.5px] border transition ${crStat===k?'bg-teal text-white border-teal':'bg-white border-slate-200 text-muted hover:text-ink hover:border-slate-300'}`}>{l} <b className={crStat===k?'text-white':'text-ink'}>{n}</b></button>)}</div>}
+  </div>
+
+  {loading&&!rowsRaw.length?<div className='h-48 rounded-3xl bg-white border border-slate-100 animate-pulse'/>
+  :crRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{crAny?'Nothing matches these filters.':'Nothing recorded yet.'}</div>
+  :<div className='space-y-5'>{crGroups.map(([day,list])=><section key={day} className='bg-white rounded-3xl border border-slate-100 overflow-hidden'>
+   <header className='flex items-center gap-2.5 px-5 py-3 border-b border-slate-100 bg-slate-50/50'><h3 className={`font-semibold text-sm ${day===todayS?'text-teal':''}`}>{crTitle(day)}</h3><span className='text-[12px] bg-white border border-slate-200 text-slate-600 rounded-full px-2 py-0.5'>{list.length}</span></header>
+   <ul className='divide-y divide-slate-100'>{list.map(r=>{const [Ic,col]=CRI[crKind]||CRI.encounters;const st=ST[r.status]||[r.status,'#66757A','#EEF1F2'];const nx=crNext(r);const act=nx?rowActions(r).find(a=>a.key===nx[0]):undefined;const who=crPerson(r);const t=crTime(r);
+    return <li key={r.id} className='flex gap-4 px-5 py-4 hover:bg-slate-50/60'>
+     <span className='w-10 h-10 rounded-full grid place-items-center shrink-0 mt-0.5' style={{background:`${col}1a`,color:col}}><Ic size={17}/></span>
+     <div className='min-w-0 flex-1'>
+      <div className='flex flex-wrap items-center gap-x-3 gap-y-1'><button className='font-semibold text-sm hover:underline text-left' onClick={()=>setDetail(r)}>{r.payload.patient||'Unknown patient'}</button><span className='text-[12px] font-medium rounded-full px-2.5 py-0.5' style={{background:st[2],color:st[1]}}>{st[0]}</span><span className='ml-auto text-[12px] text-muted tabular-nums'>{t}</span></div>
+      <div className='mt-1.5 space-y-0.5'>{crBody(r)}</div>
+      <p className='text-[12px] text-muted mt-2'>{who||'—'}</p></div>
+     <span className='flex items-start gap-1.5 no-print shrink-0'>{act&&nx&&<button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>startAction(act,r)}>{nx[1]}</button>}{crKind==='consultation'&&editable(r)&&<button className='btn-primary !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>openForm('edit',r)}>Continue</button>}{editable(r)&&crKind!=='consultation'&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></li>;})}</ul></section>)}
+   {crRows.length>crShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setCrShow(n=>n+30)}>Show more ({crRows.length-crShow} left)</button></div>}</div>}
+ </div>;
+
+ // ─── Doctors: profile cards with working hours, workload and credentials
+ const dcAll=isDC?rowsRaw.filter(r=>r.status!=='archived'):[];
+ const DCD=['Sat','Sun','Mon','Tue','Wed','Thu','Fri'];
+ const dcMin=(t:any)=>{const m=/^(\d{1,2}):(\d{2})/.exec(String(t||''));return m?Number(m[1])*60+Number(m[2]):0;};
+ const dcName=(r:Row)=>String(r.payload.name||'');
+ const dcHours=(n:string)=>dcSched.filter(s=>s.payload.doctor===n&&s.payload.type==='available'&&s.payload.day&&s.status!=='archived');
+ const dcOff=(n:string)=>dcSched.filter(s=>s.payload.doctor===n&&s.payload.type!=='available'&&s.status!=='archived'&&s.payload.dateFrom&&String(s.payload.dateFrom)<=todayS&&String(s.payload.dateTo||s.payload.dateFrom)>=todayS);
+ const dcToday=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][nowD.getDay()];
+ const dcWorkingToday=(r:Row)=>r.status==='active'&&dcHours(dcName(r)).some(s=>s.payload.day===dcToday)&&dcOff(dcName(r)).length===0;
+ const dcAppts=(n:string)=>dcAppt.filter(a=>a.payload.doctor===n&&!['cancelled','no_show'].includes(a.status));
+ const dcApptToday=(n:string)=>dcAppts(n).filter(a=>String(a.payload.dateTime||'').slice(0,10)===todayS).length;
+ const dcUpcoming=(n:string)=>dcAppts(n).filter(a=>String(a.payload.dateTime||'').slice(0,10)>todayS&&['pending','confirmed','rescheduled'].includes(a.status)).length;
+ const dcPatients=(n:string)=>new Set(dcAppts(n).map(a=>a.payload.customer||a.payload.patient)).size;
+ const dcSpecs=[...new Set(dcAll.map(r=>String(r.payload.specialty||'').trim()).filter(Boolean))].sort();
+ const dcSvcs=[...new Set(dcAll.flatMap(r=>Array.isArray(r.payload.services)?r.payload.services.map(String):[]))].sort();
+ const dcRows=dcAll.filter(r=>(!dcSpec||r.payload.specialty===dcSpec)&&(!dcSvc||(Array.isArray(r.payload.services)&&r.payload.services.includes(dcSvc)))&&(!dcDay||dcHours(dcName(r)).some(s=>s.payload.day===dcDay))&&(!dcStat||r.status===dcStat)&&(!dcFlag||(dcFlag==='today'?dcWorkingToday(r):dcFlag==='away'?dcOff(dcName(r)).length>0||r.status==='on_leave':dcFlag==='nohours'?dcHours(dcName(r)).length===0:true))&&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>dcName(a).localeCompare(dcName(b)));
+ const dcWorkNow=dcAll.filter(dcWorkingToday).length;const dcAwayN=dcAll.filter(r=>dcOff(dcName(r)).length>0||r.status==='on_leave').length;const dcNoHours=dcAll.filter(r=>dcHours(dcName(r)).length===0).length;
+ const dcApptsTodayAll=dcAll.reduce((s,r)=>s+dcApptToday(dcName(r)),0);
+ const dcAny=!!(q||dcSpec||dcSvc||dcDay||dcStat||dcFlag);
+ const dcClear=()=>{setQ('');setDcSpec('');setDcSvc('');setDcDay('');setDcStat('');setDcFlag('');};
+ const dcSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
+ const DCST:Record<string,[string,string,string]>={active:['Active','#2F855A','#E4F4EA'],on_leave:['On leave','#B7791F','#FDF3DC'],inactive:['Inactive','#66757A','#EEF1F2']};
+ const dcView=!isDC?null:<div className='space-y-5'>
+  <div className='grid grid-cols-2 lg:grid-cols-4 gap-3'>{([[Users,'Doctors',dcAll.length,`${dcAll.filter(r=>r.status==='active').length} active`,'#17343B',''],[CheckCircle2,'Working today',dcWorkNow,'by their schedule','#2F855A','today'],[CalendarCheck,'Appointments today',dcApptsTodayAll,'across all doctors','#1F6F8B',''],[AlertTriangle,'Need attention',dcNoHours+dcAwayN,`${dcNoHours} without hours · ${dcAwayN} away`,'#B7791F','nohours']] as any[]).map(([I,l,v,h,c,go])=>{const Tag:any=go?'button':'div';return <Tag key={l} onClick={go?()=>setDcFlag(dcFlag===go?'':go):undefined} className={`text-left bg-white rounded-2xl border px-4 py-3.5 flex items-center gap-3 ${go?'hover:shadow-md transition cursor-pointer':''} ${go&&dcFlag===go?'border-teal ring-2 ring-teal/15':'border-slate-100'}`}><span className='w-10 h-10 rounded-xl grid place-items-center shrink-0' style={{background:`${c}1a`,color:c}}><I size={18}/></span><div className='min-w-0'><p className='text-[12px] text-muted'>{l}</p><p className='text-xl font-semibold leading-tight'>{v}</p><p className='text-[11.5px] text-muted truncate'>{h}</p></div></Tag>;})}</div>
+
+  <div className='bg-white rounded-2xl border border-slate-100 p-4 space-y-3 no-print'>
+   <div className='flex flex-wrap items-center gap-2'>
+    <div className='relative flex-1 min-w-[200px] max-w-sm'><Search size={15} className='absolute left-3.5 top-2.5 text-muted'/><input aria-label='Search doctors' className='w-full rounded-full bg-white border border-slate-200 pl-9 pr-3 py-2 text-[13px] outline-none focus:border-teal' placeholder='Search name, specialty, license…' value={q} onChange={e=>setQ(e.target.value)}/></div>
+    <select aria-label='Specialty' className={dcSel} value={dcSpec} onChange={e=>setDcSpec(e.target.value)}><option value=''>All specialties</option>{dcSpecs.map(x=><option key={x}>{x}</option>)}</select>
+    <select aria-label='Service' className={dcSel} value={dcSvc} onChange={e=>setDcSvc(e.target.value)}><option value=''>Any service</option>{dcSvcs.map(x=><option key={x}>{x}</option>)}</select>
+    <select aria-label='Works on' className={dcSel} value={dcDay} onChange={e=>setDcDay(e.target.value)}><option value=''>Works any day</option>{DCD.map(x=><option key={x}>{x}</option>)}</select>
+    <select aria-label='Status' className={dcSel} value={dcStat} onChange={e=>setDcStat(e.target.value)}><option value=''>Any status</option><option value='active'>Active</option><option value='on_leave'>On leave</option><option value='inactive'>Inactive</option></select>
+    {dcAny&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={dcClear}><XIcon size={13}/> Clear filters</button>}</div>
+   <div className='inline-flex rounded-full bg-slate-50 border border-slate-200 p-1' role='group' aria-label='Show'>{([['','All doctors'],['today','Working today'],['away','Away'],['nohours','No hours set']] as const).map(([k,l])=><button key={k||'all'} onClick={()=>setDcFlag(k)} aria-pressed={dcFlag===k} className={`px-3.5 py-1 rounded-full text-[12.5px] transition ${dcFlag===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}</button>)}</div>
+  </div>
+
+  {loading&&!rowsRaw.length?<div className='grid lg:grid-cols-2 gap-4'>{[0,1].map(i=><div key={i} className='h-80 rounded-3xl bg-white border border-slate-100 animate-pulse'/>)}</div>
+  :dcRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{dcAny?'No doctors match these filters.':'No doctors yet. Use “Register Doctor” to add the first one.'}</div>
+  :<div className='grid lg:grid-cols-2 gap-5'>{dcRows.map((r,i)=>{const p=r.payload;const n=dcName(r);const hrs=dcHours(n);const off=dcOff(n);const st=DCST[r.status]||DCST.active;const svcs:string[]=Array.isArray(p.services)?p.services.map(String):[];const perWeek=hrs.reduce((s,x)=>s+Math.max(0,dcMin(x.payload.endTime)-dcMin(x.payload.startTime))/60,0);const slot=hrs[0]?.payload.slotMinutes||p.consultationMinutes;
+   return <article key={r.id} className='bg-white rounded-3xl border border-slate-100 p-5 flex flex-col hover:shadow-md transition'>
+    <header className='flex items-start gap-3'>
+     <span className='w-14 h-14 rounded-2xl grid place-items-center text-white font-semibold text-xl shrink-0' style={{background:AV[i%AV.length]}}>{n.replace(/^Dr\.?\s*/i,'')[0]||'D'}</span>
+     <div className='min-w-0 flex-1'><button className='block text-left font-semibold text-[15px] truncate hover:underline max-w-full' onClick={()=>setDetail(r)}>{n}</button>
+      <p className='text-[12.5px] text-muted truncate'>{[p.designation,p.specialty].filter(Boolean).join(' · ')||'Doctor'}</p>
+      <p className='text-[12.5px] text-slate-600 truncate mt-0.5'>{[p.phone,p.email].filter(Boolean).join(' · ')}</p></div>
+     <div className='flex flex-col items-end gap-1.5 shrink-0'><span className='text-[11.5px] font-medium rounded-full px-2.5 py-0.5' style={{background:st[2],color:st[1]}}>{st[0]}</span>{dcWorkingToday(r)&&<span className='text-[11px] rounded-full px-2 py-0.5 bg-green-50 text-green-700'>working today</span>}{off.length>0&&<span className='text-[11px] rounded-full px-2 py-0.5 bg-amber-50 text-amber-800'>away today</span>}</div></header>
+
+    {(p.qualifications||p.licenseNo||p.experienceYears||p.consultationFee)?<dl className='mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-[12.5px]'>
+     {p.qualifications&&<div className='col-span-2'><dt className='text-muted'>Qualifications</dt><dd className='text-slate-800'>{p.qualifications}</dd></div>}
+     {p.licenseNo&&<div><dt className='text-muted'>License no.</dt><dd className='text-slate-800'>{p.licenseNo}</dd></div>}
+     {Number(p.experienceYears)>0&&<div><dt className='text-muted'>Experience</dt><dd className='text-slate-800'>{p.experienceYears} years</dd></div>}
+     {Number(p.consultationFee)>0&&<div><dt className='text-muted'>Consultation fee</dt><dd className='text-slate-800'>{money(Number(p.consultationFee))}</dd></div>}
+     {p.languages&&<div><dt className='text-muted'>Languages</dt><dd className='text-slate-800'>{p.languages}</dd></div>}</dl>:null}
+
+    {svcs.length>0&&<div className='mt-3 flex flex-wrap gap-1.5'>{svcs.slice(0,5).map(x=><span key={x} className='text-[12px] rounded-full px-2.5 py-0.5 bg-cream text-teal'>{x}</span>)}{svcs.length>5&&<span className='text-[12px] text-muted self-center'>+{svcs.length-5} more</span>}</div>}
+
+    <div className='mt-4'>
+     <div className='flex items-center justify-between mb-2'><p className='text-[12px] text-muted'>Working hours</p><p className='text-[12px] text-muted'>{hrs.length?`${Math.round(perWeek*10)/10} h/week${slot?` · ${slot} min visits`:''}`:''}</p></div>
+     {hrs.length===0?<div className='rounded-2xl border border-dashed border-amber-300 bg-amber-50/60 px-4 py-3 text-[13px] text-amber-900 flex items-center justify-between gap-3'><span>No working hours yet, so patients cannot book this doctor.</span>{canDo('edit')&&<button className='btn-primary !rounded-full !py-1.5 !px-3 text-[13px] shrink-0' onClick={()=>setDcHours(r)}>Set hours</button>}</div>
+     :<div className='grid grid-cols-7 gap-1.5'>{DCD.map(d=>{const x=hrs.find(s=>s.payload.day===d);return <div key={d} className={`rounded-xl px-1 py-2 text-center ${x?'bg-green-50':'bg-slate-50'} ${d===dcToday?'ring-1 ring-teal/40':''}`} title={x?`${d}: ${String(x.payload.startTime).slice(0,5)}–${String(x.payload.endTime).slice(0,5)}`:`${d}: off`}><p className={`text-[10.5px] font-semibold uppercase ${x?'text-green-800':'text-slate-400'}`}>{d}</p><p className={`text-[10.5px] leading-tight mt-1 tabular-nums ${x?'text-green-700':'text-slate-400'}`}>{x?<>{String(x.payload.startTime).slice(0,5)}<br/>{String(x.payload.endTime).slice(0,5)}</>:'off'}</p></div>;})}</div>}</div>
+
+    <div className='mt-4 grid grid-cols-3 gap-2 text-center'>{[['Today',dcApptToday(n)],['Upcoming',dcUpcoming(n)],['Patients',dcPatients(n)]].map(([l,v])=><div key={String(l)} className='rounded-xl bg-slate-50 py-2'><p className='text-lg font-semibold leading-tight'>{v}</p><p className='text-[11px] text-muted'>{l}</p></div>)}</div>
+
+    <footer className='flex items-center gap-2 mt-4 pt-4 border-t border-slate-100 flex-wrap'>
+     {canDo('edit')&&hrs.length>0&&<button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>setDcHours(r)}><ClockIcon size={13}/> Working hours</button>}
+     <button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>router.push('/module/appointments/availability')}><CalendarCheck size={13}/> Availability</button>
+     <button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>setDetail(r)}><Eye size={13}/> Profile</button>
+     <span className='ml-auto flex items-center gap-1 no-print'>{editable(r)&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></footer></article>;})}</div>}
+  {dcHoursFor&&<DoctorHours doctor={dcName(dcHoursFor)} branch={String(dcHoursFor.payload.branch||'')} defaultSlot={Number(dcHoursFor.payload.consultationMinutes)||30} schedules={dcSched} onClose={()=>setDcHours(null)} onSaved={()=>{loadDc();bump();}}/>}
+ </div>;
+ const main=isDC?dcView:isCR?crView:isPT?ptView:isQU?quView:isDS?dsView:isAP?apView:isHUB?hubView:isPR?prView:isCL?clView:isFU?fuView:isCust&&isWS?<>{custHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading customers…</div>:tableView}</>:isWS?<>{wsHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading leads…</div>:mode==='board'?<KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/>:tableView}</>:extra||(res.key==='customerpackages'&&view==='table'&&layout==='cards'?pkgView:view==='kanban'?<><div className='mb-3 flex gap-2 no-print'><div className='relative max-w-sm flex-1'><Search size={16} className='absolute left-3 top-3 text-muted'/><input className='field pl-9' placeholder='Search pipeline…' value={q} onChange={e=>setQ(e.target.value)}/></div></div><KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/></>
   :view==='calendar'?<>{res.key==='appointments'&&<TodayReport doctor={calDoctor} refreshKey={tick}/>}<CalendarView res={res} rows={rows} dateField={sub.dateField||res.dateField||''} onRange={(f,t)=>setRange(r=>r[0]===f&&r[1]===t?r:[f,t])} onOpen={setDetail} filters={calendarFilters} onSlot={dt=>{if(canDo('create')&&!res.noCreate)openForm('create',undefined,{[sub.dateField||res.dateField||'']:dt,...(calDoctor?{doctor:calDoctor}:{})})}}/></>
   :view==='gallery'?<GalleryView res={res} rows={rows} onOpen={setDetail}/>:tableView);
 

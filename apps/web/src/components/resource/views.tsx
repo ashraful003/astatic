@@ -157,13 +157,54 @@ export function AnalyticsView({res,sub,refreshKey}:{res:Resource;sub:Sub;refresh
 
 // ───────────────── Availability
 export function AvailabilityView({onPick}:{onPick:(p:{doctor:string;dateTime:string;service:string})=>void}){
- const [docs,setDocs]=useState<string[]>([]);const [svcs,setSvcs]=useState<string[]>([]);const [doctor,setDoctor]=useState('');const [service,setService]=useState('');const [date,setDate]=useState(new Date().toISOString().slice(0,10));const [d,setD]=useState<any>(null);const [err,setErr]=useState('');
- useEffect(()=>{api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>{const n=r.data.map((x:Row)=>x.payload.name);setDocs(n);setDoctor(n[0]||'')});api<any>('/modules/services?limit=100&statuses=active').then(r=>setSvcs(r.data.map((x:Row)=>x.payload.name)))},[]);
- useEffect(()=>{if(!doctor)return;setErr('');api(`/modules/appointments/availability?doctor=${encodeURIComponent(doctor)}&date=${date}&service=${encodeURIComponent(service)}`).then(setD).catch(e=>setErr(e.message))},[doctor,date,service]);
- return <div className='panel'><div className='grid md:grid-cols-3 gap-3 mb-5'><div><label className='label'>Doctor</label><select className='field' value={doctor} onChange={e=>setDoctor(e.target.value)}>{docs.map(x=><option key={x}>{x}</option>)}</select></div><div><label className='label'>Date</label><input type='date' className='field' value={date} onChange={e=>setDate(e.target.value)}/></div><div><label className='label'>Service (sets slot length)</label><select className='field' value={service} onChange={e=>setService(e.target.value)}><option value=''>Any (30 min)</option>{svcs.map(x=><option key={x}>{x}</option>)}</select></div></div>
-  {err&&<p className='text-red-600 text-sm'>{err}</p>}{d?.message&&<div className='bg-amber-50 text-amber-800 rounded-xl p-3 text-sm'>{d.message}</div>}
-  {d&&!d.message&&<><p className='text-xs text-muted mb-3'>Source: {d.source==='schedule'?'configured doctor schedule':'default clinic hours (no schedule set)'} · slot {d.step} min. Click a free slot to book.</p>
-  <div className='grid grid-cols-3 md:grid-cols-6 xl:grid-cols-8 gap-2'>{d.slots.map((s:any)=><button key={s.time} disabled={!s.available} title={s.reason} onClick={()=>onPick({doctor,service,dateTime:`${date}T${s.time}`})} className={`rounded-xl border px-2 py-2 text-xs ${s.available?'border-green-200 bg-green-50 text-green-800 hover:bg-green-100':'border-slate-100 bg-slate-50 text-slate-400 line-through cursor-not-allowed'}`}>{s.time}</button>)}</div></>}</div>;
+ const pad=(n:number)=>String(n).padStart(2,'0');const iso=(d:Date)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+ const [docs,setDocs]=useState<string[]>([]);const [svcs,setSvcs]=useState<string[]>([]);const [doctor,setDoctor]=useState('');const [service,setService]=useState('');
+ const [date,setDate]=useState(iso(new Date()));const [d,setD]=useState<any>(null);const [err,setErr]=useState('');const [loading,setLoading]=useState(false);
+ const [freeOnly,setFreeOnly]=useState(false);const [part,setPart]=useState<''|'morning'|'afternoon'|'evening'>('');
+ useEffect(()=>{api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>{const n=r.data.filter((x:Row)=>x.status==='active').map((x:Row)=>x.payload.name);setDocs(n);setDoctor(n[0]||'')});api<any>('/modules/services?limit=100&statuses=active').then(r=>setSvcs(r.data.map((x:Row)=>x.payload.name)))},[]);
+ useEffect(()=>{if(!doctor)return;setErr('');setLoading(true);api(`/modules/appointments/availability?doctor=${encodeURIComponent(doctor)}&date=${date}&service=${encodeURIComponent(service)}`).then(setD).catch(e=>setErr(e.message)).finally(()=>setLoading(false));},[doctor,date,service]);
+ const days=useMemo(()=>Array.from({length:7},(_,i)=>{const x=new Date();x.setDate(x.getDate()+i);return {v:iso(x),w:x.toLocaleDateString('en-GB',{weekday:'short'}),n:x.getDate(),m:x.toLocaleDateString('en-GB',{month:'short'}),label:i===0?'Today':i===1?'Tomorrow':''};}),[]);// eslint-disable-line
+ const shift=(n:number)=>{const x=new Date(date+'T00:00');x.setDate(x.getDate()+n);setDate(iso(x));};
+ const slots:{time:string;available:boolean;reason?:string}[]=d?.slots||[];
+ const free=slots.filter(s=>s.available).length;const booked=slots.length-free;
+ const hr=(t:string)=>Number(String(t).slice(0,2));
+ const PARTS:[('morning'|'afternoon'|'evening'),string,(h:number)=>boolean][]=[['morning','Morning',h=>h<12],['afternoon','Afternoon',h=>h>=12&&h<17],['evening','Evening',h=>h>=17]];
+ const nextFree=slots.find(s=>s.available);
+ const niceDate=new Date(date+'T00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
+ const AVC=['#17343B','#B89A63','#3F8F6B','#D08A3C','#6B8E9B'];
+ return <div className='space-y-5'>
+  <section className='bg-white rounded-3xl border border-slate-100 p-5 space-y-5'>
+   <div><p className='text-[12px] text-muted mb-2'>Doctor</p>
+    <div className='flex flex-wrap gap-2'>{docs.length===0?<p className='text-sm text-muted'>No active doctors found.</p>:docs.map((n,i)=><button key={n} onClick={()=>setDoctor(n)} aria-pressed={doctor===n} className={`inline-flex items-center gap-2.5 rounded-full pl-1.5 pr-4 py-1.5 border text-sm transition ${doctor===n?'border-teal bg-teal text-white shadow-sm':'border-slate-200 bg-white hover:border-slate-300'}`}><span className='w-7 h-7 rounded-full grid place-items-center text-[12px] font-semibold text-white' style={{background:doctor===n?'rgba(255,255,255,.25)':AVC[i%AVC.length]}}>{n.replace(/^Dr\.?\s*/i,'')[0]}</span>{n}</button>)}</div></div>
+   <div><p className='text-[12px] text-muted mb-2'>Day</p>
+    <div className='flex flex-wrap items-center gap-2'>
+     <button className='icon-btn' aria-label='Previous day' onClick={()=>shift(-1)}><ChevronLeft size={16}/></button>
+     {days.map(x=><button key={x.v} onClick={()=>setDate(x.v)} aria-pressed={date===x.v} className={`w-[62px] rounded-2xl border py-2 text-center transition ${date===x.v?'border-teal bg-teal text-white shadow-sm':'border-slate-200 bg-white hover:border-slate-300'}`}><span className={`block text-[11px] ${date===x.v?'text-white/70':'text-muted'}`}>{x.label||x.w}</span><span className='block text-lg font-semibold leading-tight'>{x.n}</span><span className={`block text-[10.5px] ${date===x.v?'text-white/70':'text-muted'}`}>{x.m}</span></button>)}
+     <button className='icon-btn' aria-label='Next day' onClick={()=>shift(1)}><ChevronRight size={16}/></button>
+     <input type='date' aria-label='Pick a date' className='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal ml-1' value={date} onChange={e=>e.target.value&&setDate(e.target.value)}/></div></div>
+   <div className='flex flex-wrap items-center gap-2'>
+    <select aria-label='Service' className='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal' value={service} onChange={e=>setService(e.target.value)}><option value=''>Any service (30 min slots)</option>{svcs.map(x=><option key={x}>{x}</option>)}</select>
+    <div className='inline-flex rounded-full bg-slate-50 border border-slate-200 p-1' role='group' aria-label='Time of day'>{([['','All day'],['morning','Morning'],['afternoon','Afternoon'],['evening','Evening']] as const).map(([k,l])=><button key={k||'all'} onClick={()=>setPart(k)} aria-pressed={part===k} className={`px-3.5 py-1 rounded-full text-[12.5px] transition ${part===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}</button>)}</div>
+    <label className='inline-flex items-center gap-2 text-[13px] cursor-pointer ml-1'><input type='checkbox' checked={freeOnly} onChange={e=>setFreeOnly(e.target.checked)}/> Free slots only</label></div>
+  </section>
+
+  {err&&<div className='rounded-2xl bg-red-50 text-red-700 text-sm px-4 py-3'>{err}</div>}
+  {d?.message&&<div className='rounded-3xl bg-amber-50 border border-amber-100 text-amber-900 px-5 py-4 text-sm'><p className='font-medium'>{doctor} is not available on {niceDate}</p><p className='mt-1 text-amber-800'>{d.message}</p></div>}
+
+  {!d?.message&&<section className='bg-white rounded-3xl border border-slate-100 p-5'>
+   <div className='flex flex-wrap items-end justify-between gap-4 mb-5'>
+    <div><h3 className='font-semibold'>{niceDate}</h3><p className='text-[12.5px] text-muted mt-0.5'>{loading?'Checking…':d?`${doctor} · ${d.step} min slots · ${d.source==='schedule'?'from the doctor\'s schedule':'default clinic hours'}`:''}</p></div>
+    {d&&<div className='flex gap-3'><div className='rounded-2xl bg-green-50 px-4 py-2 text-center'><p className='text-xl font-semibold text-green-700 leading-tight'>{free}</p><p className='text-[11.5px] text-green-700'>free</p></div><div className='rounded-2xl bg-slate-100 px-4 py-2 text-center'><p className='text-xl font-semibold text-slate-600 leading-tight'>{booked}</p><p className='text-[11.5px] text-slate-600'>taken</p></div></div>}</div>
+   {d&&nextFree&&<button onClick={()=>onPick({doctor,service,dateTime:`${date}T${nextFree.time}`})} className='mb-5 inline-flex items-center gap-2 rounded-full bg-cream text-teal px-4 py-2 text-[13px] font-medium hover:brightness-95'>Next free slot: <b>{nextFree.time}</b> · Book it</button>}
+   {d&&free===0&&slots.length>0&&<p className='mb-4 text-sm text-amber-800 bg-amber-50 rounded-xl px-3 py-2'>Fully booked on this day. Try another day or doctor.</p>}
+   {PARTS.filter(([k])=>!part||part===k).map(([k,label,test])=>{const list=slots.filter(s=>test(hr(s.time))&&(!freeOnly||s.available));if(!list.length)return null;
+    return <div key={k} className='mb-5 last:mb-0'><p className='text-[12px] uppercase tracking-wide text-muted mb-2'>{label} <span className='normal-case'>· {list.filter(s=>s.available).length} free</span></p>
+     <div className='grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-8 gap-2'>{list.map(s=><button key={s.time} disabled={!s.available} title={s.available?'Book this time':(s.reason||'Not available')} onClick={()=>onPick({doctor,service,dateTime:`${date}T${s.time}`})} className={`rounded-xl border px-2 py-2.5 text-sm tabular-nums transition ${s.available?'border-green-200 bg-green-50 text-green-800 font-medium hover:bg-green-100 hover:shadow-sm':'border-slate-100 bg-slate-50 text-slate-400 line-through cursor-not-allowed'}`}>{s.time}</button>)}</div></div>;})}
+   {d&&slots.length>0&&PARTS.every(([k,,test])=>(part&&part!==k)||!slots.some(s=>test(hr(s.time))&&(!freeOnly||s.available)))&&<p className='text-sm text-muted text-center py-6'>No slots match this filter.</p>}
+   {d&&slots.length===0&&!d.message&&<p className='text-sm text-muted text-center py-8'>No slots on this day.</p>}
+   <div className='flex gap-4 text-[12px] text-muted mt-5 pt-4 border-t border-slate-100'><span className='inline-flex items-center gap-1.5'><i className='w-3 h-3 rounded bg-green-200'/> Free: click to book</span><span className='inline-flex items-center gap-1.5'><i className='w-3 h-3 rounded bg-slate-200'/> Taken or off</span></div>
+  </section>}
+ </div>;
 }
 
 // ───────────────── Duplicates (review & merge)

@@ -1,5 +1,5 @@
 ﻿import {Router} from 'express';import {auth} from '../middleware/auth';import {pool} from '../db/pool';
-import * as reorder from '../services/reorder.service';import {overview,distribute,setAutoAssign,agentReport} from '../services/distribution';import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
+import {getOrg,saveOrg} from '../services/orgsettings';import * as reorder from '../services/reorder.service';import {overview,distribute,setAutoAssign,agentReport} from '../services/distribution';import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
 const router=Router();
 router.get('/health',async(_req,res)=>{try{if(process.env.NODE_ENV!=='test')await pool.query('SELECT 1');res.json({status:'ok',service:'revere-api',database:process.env.NODE_ENV==='test'?'test-adapter':'connected'});}catch{res.status(503).json({status:'degraded',database:'unavailable'});}});
 router.get('/my-work',auth,async(req,res)=>{try{res.json(await myWork(req.user!,req.query.agent?String(req.query.agent):undefined));}catch(e:any){console.error(e);res.status(500).json({message:'Could not load your work'});}});
@@ -23,6 +23,9 @@ router.get('/integrations/status',auth,async(req,res)=>{
  const rows=await allRecords('integrations',req.user!);
  res.json({providers:rows.map(r=>({key:r.id,label:r.payload.name,configured:r.status==='configured',mode:r.status==='configured'?'credentials-saved':'adapter-ready'}))});
 });
+// Organization setup (everyone can read it to show the clinic name and colours; admins change it)
+router.get('/org',auth,async(_req,res)=>{try{res.json(await getOrg());}catch(e:any){console.error(e);res.status(500).json({message:'Could not load organization settings'});}});
+router.put('/org',auth,async(req,res)=>{try{if(!['super_admin','clinic_admin'].includes(req.user!.role)){res.status(403).json({message:'Only admins can change the organization setup'});return;}res.json(await saveOrg(req.body||{},req.user!));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(500).json({message:'Could not save'});}});
 // Low-stock → supplier emails
 const STOCK_ROLES=['super_admin','clinic_admin','branch_manager','inventory_manager'];
 const needStock=(req:any,res:any)=>{if(!STOCK_ROLES.includes(req.user.role)){res.status(403).json({message:'Only inventory managers and admins can email suppliers'});return false;}return true;};
