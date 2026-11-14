@@ -24,19 +24,20 @@ export async function overview(actor:Actor){
  return {
   autoAssign:await autoAssignOn(),
   unassigned:leads.filter(unassigned).length,
+  sources:[...new Set(leads.filter(l=>unassigned(l)||untouched(l)).map(l=>String(l.payload.source||'Unknown')))].sort().map(src=>({source:src,unassigned:leads.filter(l=>unassigned(l)&&String(l.payload.source||'Unknown')===src).length,uncontacted:leads.filter(l=>untouched(l)&&!unassigned(l)&&String(l.payload.source||'Unknown')===src).length})),
   uncontacted:leads.filter(r=>untouched(r)&&!unassigned(r)).length,
   agents:agents.map(a=>{const n=String(a.payload.name);const mine=leads.filter(l=>same(l.payload.owner,n));
    return {name:n,open:mine.length,untouched:mine.filter(untouched).length,callsToday:calls.filter(c=>same(c.payload.agent,n)&&String(c.payload.calledAt||'').slice(0,10)===day).length};})
  };
 }
 
-export async function distribute(actor:Actor,plan:{agent:string;count:number}[],includeUncontacted:boolean){
+export async function distribute(actor:Actor,plan:{agent:string;count:number}[],includeUncontacted:boolean,source=''){
  const agents=(await agentsOf()).map(a=>String(a.payload.name));
  const clean=plan.map(p=>({agent:String(p.agent),count:Math.max(0,Math.floor(Number(p.count)||0))})).filter(p=>p.count>0);
  if(!clean.length)throw new HttpError(400,'Choose how many leads each agent should get');
  for(const p of clean)if(!agents.some(a=>same(a,p.agent)))throw new HttpError(400,`${p.agent} is not an active call-center agent`);
  const leads=await findAll('leads',OPEN);
- const pool=leads.filter(r=>unassigned(r)||(includeUncontacted&&untouched(r))).sort((a,b)=>a.created_at.localeCompare(b.created_at));
+ const pool=leads.filter(r=>(!source||String(r.payload.source||'Unknown')===source)&&(unassigned(r)||(includeUncontacted&&untouched(r)))).sort((a,b)=>a.created_at.localeCompare(b.created_at));
  const need=clean.reduce((s,p)=>s+p.count,0);
  if(need>pool.length)throw new HttpError(409,`Only ${pool.length} lead(s) are available, but ${need} were requested`);
  let i=0;const done:Record<string,number>={};
