@@ -38,7 +38,7 @@ export default function MyWork({agent}:{agent?:string}){
  const Row=({lead,sub,badge,onCall}:{lead:Lead|null;sub:string;badge?:React.ReactNode;onCall?:()=>void})=>lead?<li className='flex items-center gap-3 py-3'>
   <span className='w-9 h-9 rounded-full bg-cream text-teal grid place-items-center shrink-0'><Phone size={15}/></span>
   <span className='min-w-0 flex-1'><button type='button' onClick={()=>openView(lead)} className='block text-left text-sm font-medium truncate hover:underline max-w-full'>{lead.name}</button><span className='block text-[12px] text-muted truncate'>{lead.phone||'No phone'} · {sub}</span></span>
-  {badge}{lead.phone&&<a href={`tel:${lead.phone}`} aria-label={`Call ${lead.name}`} title='Call from your phone' className='icon-btn'><Phone size={15}/></a>}{lead.phone&&<a href={`https://wa.me/${String(lead.phone).replace(/\D/g,'')}`} target='_blank' rel='noreferrer' aria-label={`WhatsApp ${lead.name}`} title='Open WhatsApp' className='icon-btn !text-green-700'><MessageCircle size={15}/></a>}<button className='btn-primary !py-1.5 !px-3 text-[13px]' onClick={onCall}><PhoneCall size={13}/> Log result</button></li>:null;
+  {badge}<button className='btn-primary !py-1.5 !px-3 text-[13px]' onClick={onCall}><PhoneCall size={13}/> Log result</button></li>:null;
  return <Shell title='My Work'>
   <div className='flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-6'>
    <div><p className='text-[13px] text-muted'>{new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</p>
@@ -87,7 +87,7 @@ export default function MyWork({agent}:{agent?:string}){
   {view&&<Modal title={view.name} eyebrow={`${pretty(view.status)} · ${view.source||'Lead'}`} onClose={()=>setView(null)}>
    <div className='p-6 space-y-5'>
     <div className='grid sm:grid-cols-2 gap-x-6 gap-y-3 text-sm'>
-     <div><p className='text-[12px] text-muted'>Phone</p><p className='font-medium'>{view.phone?<a className='text-teal hover:underline' href={`tel:${view.phone}`}>{view.phone}</a>:'—'}</p></div>
+     <div><p className='text-[12px] text-muted'>Phone</p><p className='font-medium'>{view.phone||'—'}</p></div>
      <div><p className='text-[12px] text-muted'>Email</p><p className='font-medium break-all'>{view.email||'—'}</p></div>
      <div><p className='text-[12px] text-muted'>Interested in</p><p className='font-medium'>{svcText(view.interestedService)||'—'}</p></div>
      <div><p className='text-[12px] text-muted'>Priority</p><p className='font-medium capitalize'>{view.priority||'—'}</p></div>
@@ -100,7 +100,6 @@ export default function MyWork({agent}:{agent?:string}){
     <div className='border-t border-slate-100 pt-4'>
      <div className='flex flex-wrap gap-2'>
       <button className='btn-primary' onClick={()=>{const l=view;setView(null);openCall(l);}}><PhoneCall size={14}/> Log result</button>
-      {view.phone&&<a className='btn-outline' target='_blank' rel='noreferrer' href={`https://wa.me/${String(view.phone).replace(/\D/g,'')}`}><MessageCircle size={14}/> WhatsApp</a>}
       <Link className='btn-outline' href={`/module/appointments/appointment-list?new=1&prefill=${encodeURIComponent(JSON.stringify({customer:view.name,source:'Phone'}))}`}><CalendarPlus size={14}/> Book appointment</Link>
       <button className='btn-outline' onClick={()=>setMode(mode==='follow'?'':'follow')}><CalendarClock size={14}/> Follow-up</button>
       <button className='btn-outline' onClick={()=>setMode(mode==='stage'?'':'stage')}>Move stage</button>

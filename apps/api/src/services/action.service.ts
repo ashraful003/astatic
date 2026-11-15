@@ -93,6 +93,7 @@ H['leads.log_call']=async({rec,input,actor})=>{
  // never let the lead disappear: book a retry for tomorrow morning unless the number is wrong
  let followUp=input.nextFollowUp||'';
  if(!followUp&&NOT_CONNECTED.includes(input.outcome)&&input.outcome!=='Wrong number'){const d=new Date(Date.now()+864e5);d.setHours(10,0,0,0);followUp=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T10:00`;}
+ if(connected&&String(input.summary||'').trim().length<5)throw new HttpError(400,'Write what you talked about with the customer (a few words is enough)');
  const channel=input.channel==='WhatsApp'||String(input.outcome).startsWith('WhatsApp')?'WhatsApp':'Phone';const tags:string[]=Array.isArray(input.tags)?input.tags.map(String):String(input.tags||'').split(',').map((x:string)=>x.trim()).filter(Boolean);
  const summary=String(input.summary||'').trim()||`${channel==='WhatsApp'?'WhatsApp chat':'Phone call'} — ${input.outcome}${tags.length?'. '+tags.join(', '):''}${followUp?'. Call back '+String(followUp).replace('T',' '):''}.`;
  const log=await sys('calllogs',{lead:rec.payload.name,phone:rec.payload.phone||'',agent,channel,outcome:input.outcome,tags,summary,durationMin:Number(input.durationMin)||0,stageAfter:next,nextFollowUp:followUp||'',calledAt:nowIso(),leadId:rec.id},connected?'connected':'not_connected',actor);created.push(link(log));
