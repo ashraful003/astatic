@@ -1,10 +1,11 @@
 // Report + dashboard computations over resource records. Every report states its definitions/attribution assumptions.
 import {Actor,Row,loadAll} from './store';
+import {clinicToday,clinicNow,clinicDay} from './clock';
 import {today} from './record.service';
 const num=(v:any)=>Number(v)||0;const r2=(n:number)=>Math.round(n*100)/100;
 const pct=(a:number,b:number)=>b?r2(a/b*100):0;
 const DATE_FIELDS=['issueDate','date','dateTime','startDate','paidAt','sessionDate','visitDate','orderDate'];
-const dateOf=(r:Row)=>{for(const f of DATE_FIELDS)if(r.payload[f])return String(r.payload[f]).slice(0,10);return r.created_at.slice(0,10);};
+const dateOf=(r:Row)=>{for(const f of DATE_FIELDS)if(r.payload[f])return String(r.payload[f]).slice(0,10);return clinicDay(r.created_at);};
 export type Report={type:string;title:string;definitions:string[];summary:{label:string;value:string|number}[];columns:{key:string;label:string;type?:'money'|'percent'|'number'}[];rows:Record<string,any>[]};
 const inRange=(r:Row,from:string,to:string,branch:string)=>{const d=dateOf(r);return (!from||d>=from)&&(!to||d<=to)&&(!branch||r.branch_id===branch);};
 async function get(keys:string[],actor:Actor,from:string,to:string,branch:string){
@@ -21,7 +22,7 @@ export async function buildReport(type:string,actor:Actor,q:{from?:string;to?:st
   for(const r of d.appointments)row(bucket(dateOf(r),g)).appointments++;
   for(const r of d.patients)row(bucket(dateOf(r),g)).patients++;
   for(const r of d.invoices.filter(x=>x.status!=='cancelled'&&x.status!=='draft'))row(bucket(dateOf(r),g)).invoiced+=num(r.payload.total);
-  for(const r of d.payments.filter(x=>x.status==='verified'))row(bucket(dateOf(r),g)).collected+=num(r.payload.amount);
+  for(const r of d.payments.filter(x=>netPay(x)))row(bucket(dateOf(r),g)).collected+=num(r.payload.amount);
   for(const r of d.expenses.filter(x=>x.status!=='rejected'))row(bucket(dateOf(r),g)).expenses+=num(r.payload.amount);
   const list=[...rows.values()].sort((a,b)=>b.period.localeCompare(a.period)).map(x=>({...x,invoiced:r2(x.invoiced),collected:r2(x.collected),expenses:r2(x.expenses),net:r2(x.collected-x.expenses)}));
   const sum=(k:string)=>r2(list.reduce((s,x:any)=>s+x[k],0));
@@ -60,7 +61,7 @@ export async function buildReport(type:string,actor:Actor,q:{from?:string;to?:st
  }
  if(type==='finance'){
   const d=await get(['invoices','payments','refunds','expenses'],actor,from,to,branch);const inv=d.invoices.filter(i=>!['draft','cancelled'].includes(i.status));
-  const methods=new Map<string,number>();for(const p of d.payments.filter(p=>p.status==='verified'))methods.set(p.payload.method,(methods.get(p.payload.method)||0)+num(p.payload.amount));
+  const methods=new Map<string,number>();for(const p of d.payments.filter(p=>netPay(p)))methods.set(p.payload.method,(methods.get(p.payload.method)||0)+num(p.payload.amount));
   const invoiced=inv.reduce((s,i)=>s+num(i.payload.total),0),collected=[...methods.values()].reduce((s,v)=>s+v,0),pending=inv.reduce((s,i)=>s+num(i.payload.balance),0),refunds=d.refunds.filter(r=>r.status==='processed').reduce((s,r)=>s+num(r.payload.amount),0),exp=d.expenses.filter(e=>e.status!=='rejected').reduce((s,e)=>s+num(e.payload.amount),0);
   const rows=[...methods.entries()].map(([method,amount])=>({method,amount:r2(amount),share:pct(amount,collected)}));
   return {type,title:'Finance',definitions:['Invoice value = finalized invoices (excl. draft/cancelled). Collected cash = verified payments. Pending = outstanding invoice balances. These are distinct measures.'],
@@ -68,7 +69,7 @@ export async function buildReport(type:string,actor:Actor,q:{from?:string;to?:st
    columns:[{key:'method',label:'Payment method'},{key:'amount',label:'Collected',type:'money'},{key:'share',label:'Share %',type:'percent'}],rows};
  }
  if(type==='inventory'){
-  const d=await get(['products','batches'],actor,'','',branch);const soon=new Date(Date.now()+60*864e5).toISOString().slice(0,10);
+  const d=await get(['products','batches'],actor,'','',branch);const soon=clinicToday(Date.now()+60*864e5);
   const rows=d.products.filter(p=>p.status!=='archived').map(p=>({product:p.payload.name,sku:p.payload.sku,quantity:num(p.payload.quantity),reorder:num(p.payload.reorderLevel),value:r2(num(p.payload.quantity)*num(p.payload.unitCost)),state:num(p.payload.quantity)<=num(p.payload.reorderLevel)?'Low stock':'OK'}));
   return {type,title:'Inventory position',definitions:['Valuation = quantity × unit cost.'],summary:[{label:'Products',value:rows.length},{label:'Stock value',value:r2(rows.reduce((s,x)=>s+x.value,0))},{label:'Low stock',value:rows.filter(x=>x.state!=='OK').length},{label:'Batches expiring ≤60d',value:d.batches.filter(b=>b.status==='available'&&String(b.payload.expiryDate)<=soon).length}],
    columns:[{key:'product',label:'Product'},{key:'sku',label:'SKU'},{key:'quantity',label:'Qty',type:'number'},{key:'reorder',label:'Reorder',type:'number'},{key:'value',label:'Value',type:'money'},{key:'state',label:'State'}],rows};
@@ -76,7 +77,7 @@ export async function buildReport(type:string,actor:Actor,q:{from?:string;to?:st
  if(type==='branch-comparison'){
   const d=await get(['leads','appointments','invoices','payments','expenses'],actor,from,to,'');const by=new Map<string,any>();
   const b=(r:Row)=>{const k=r.branch_id||'Unassigned';if(!by.has(k))by.set(k,{branch:k,leads:0,appointments:0,invoiced:0,collected:0,expenses:0});return by.get(k)};
-  d.leads.forEach(r=>b(r).leads++);d.appointments.forEach(r=>b(r).appointments++);d.invoices.filter(i=>!['draft','cancelled'].includes(i.status)).forEach(r=>b(r).invoiced+=num(r.payload.total));d.payments.filter(p=>p.status==='verified').forEach(r=>b(r).collected+=num(r.payload.amount));d.expenses.forEach(r=>b(r).expenses+=num(r.payload.amount));
+  d.leads.forEach(r=>b(r).leads++);d.appointments.forEach(r=>b(r).appointments++);d.invoices.filter(i=>!['draft','cancelled'].includes(i.status)).forEach(r=>b(r).invoiced+=num(r.payload.total));d.payments.filter(p=>netPay(p)).forEach(r=>b(r).collected+=num(r.payload.amount));d.expenses.forEach(r=>b(r).expenses+=num(r.payload.amount));
   const rows=[...by.values()].map(x=>({...x,invoiced:r2(x.invoiced),collected:r2(x.collected),expenses:r2(x.expenses)}));
   return {type,title:'Branch comparison',definitions:['Records keep their original branch attribution. Visible only to users with consolidated access.'],summary:[{label:'Branches',value:rows.length}],
    columns:[{key:'branch',label:'Branch'},{key:'leads',label:'Leads',type:'number'},{key:'appointments',label:'Appointments',type:'number'},{key:'invoiced',label:'Invoiced',type:'money'},{key:'collected',label:'Collected',type:'money'},{key:'expenses',label:'Expenses',type:'money'}],rows};
@@ -85,9 +86,10 @@ export async function buildReport(type:string,actor:Actor,q:{from?:string;to?:st
 }
 
 // ── Call-center "My Work": everything assigned that still needs action. The goal is to bring "toDo" to zero each day.
+const netPay=(r:Row)=>r.status==='verified'||(r.status==='refunded'&&num(r.payload.amount)<0); // received money net of refunds
 export async function myWork(actor:Actor,agentName?:string){
  const a=agentName&&actor.role!=='call_center_agent'?{...actor,role:'call_center_agent',name:agentName}:actor;
- const now=new Date().toISOString().slice(0,16);const day=now.slice(0,10);
+ const now=clinicNow();const day=now.slice(0,10);
  const leads=(await loadAll('leads',a)).filter(r=>!['archived','lost','converted'].includes(r.status));
  const tasks=(await loadAll('tasks',a)).filter(r=>['pending','escalated'].includes(r.status)&&String(r.payload.dueDate||'').slice(0,10)<=day);
  const calls=(await loadAll('calllogs',a)).filter(r=>String(r.payload.calledAt||'').slice(0,10)===day);
@@ -106,7 +108,7 @@ export async function dashboard(actor:Actor,scope:string){
  const keys=['conversations','leads','appointments','patients','invoices','payments','campaigns','tasks','products','customers','expenses','customerpackages'];
  const d:Record<string,Row[]>={};for(const k of keys)d[k]=await loadAll(k,actor);
  const month=today().slice(0,7);const inv=d.invoices.filter(i=>!['draft','cancelled'].includes(i.status));
- const collected=d.payments.filter(p=>p.status==='verified').reduce((s,p)=>s+num(p.payload.amount),0);
+ const collected=d.payments.filter(p=>netPay(p)).reduce((s,p)=>s+num(p.payload.amount),0);
  const attended=d.appointments.filter(a=>['completed','checked_in','in_progress'].includes(a.status)).length,noShow=d.appointments.filter(a=>a.status==='no_show').length;
  const spent=d.campaigns.reduce((s,c)=>s+num(c.payload.spent),0);const conv=d.leads.filter(l=>l.status==='converted').length;
  const stages=['new','contacted','interested','consultation_requested','appointment_booked','visited','converted','lost'].map(s=>({stage:s,count:d.leads.filter(l=>l.status===s).length}));
@@ -115,9 +117,9 @@ export async function dashboard(actor:Actor,scope:string){
  const low=d.products.filter(p=>p.status!=='archived'&&num(p.payload.quantity)<=num(p.payload.reorderLevel));
  return {scope,kpis:{leads:d.leads.length,appointments:d.appointments.length,patients:d.patients.length,revenue:r2(inv.reduce((s,i)=>s+num(i.payload.total),0)),collected:r2(collected),outstanding:r2(inv.reduce((s,i)=>s+num(i.payload.balance),0)),
   conversionRate:pct(conv,d.leads.length),costPerLead:d.campaigns.reduce((s,c)=>s+num(c.payload.leads),0)?r2(spent/d.campaigns.reduce((s,c)=>s+num(c.payload.leads),0)):0,showRate:pct(attended,attended+noShow),appointmentsToday:todayAppts.length,activeCampaigns:d.campaigns.filter(c=>c.status==='active').length,
-  overdueTasks:d.tasks.filter(t=>t.status==='pending'&&String(t.payload.dueDate)<new Date().toISOString().slice(0,16)).length,lowStock:low.length,customers:d.customers.length,newLeadsThisMonth:d.leads.filter(l=>l.created_at.slice(0,7)===month).length,
+  overdueTasks:d.tasks.filter(t=>t.status==='pending'&&String(t.payload.dueDate)<clinicNow()).length,lowStock:low.length,customers:d.customers.length,newLeadsThisMonth:d.leads.filter(l=>clinicDay(l.created_at).slice(0,7)===month).length,
   unanswered:d.conversations.filter(c=>['new','open','pending'].includes(c.status)&&(c.payload.messages||[])[0]?.dir==='in').length,
-  expiringPackages:d.customerpackages.filter(c=>c.status==='active'&&num(c.payload.available)>0&&String(c.payload.expiryDate||'')>=today()&&String(c.payload.expiryDate||'')<=new Date(Date.now()+30*864e5).toISOString().slice(0,10)).length,
+  expiringPackages:d.customerpackages.filter(c=>c.status==='active'&&num(c.payload.available)>0&&String(c.payload.expiryDate||'')>=today()&&String(c.payload.expiryDate||'')<=clinicToday(Date.now()+30*864e5)).length,
   activePackages:d.customerpackages.filter(c=>c.status==='active').length,expenses:r2(d.expenses.filter(e=>e.status!=='rejected').reduce((s,e)=>s+num(e.payload.amount),0))},
   stages,sources:[...srcMap.entries()].map(([source,count])=>({source,count})).sort((a,b)=>b.count-a.count).slice(0,6),
   today:todayAppts.slice(0,8).map(a=>({id:a.id,customer:a.payload.customer,service:a.payload.service,doctor:a.payload.doctor,time:String(a.payload.dateTime).slice(11,16),status:a.status})),

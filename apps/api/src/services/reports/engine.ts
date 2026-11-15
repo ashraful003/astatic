@@ -1,6 +1,7 @@
 // Report engine: every report is computed from live module records (never hard-coded numbers).
 // Builders: L = detail list, G = grouped summary, S = time series. Custom reports return an Out directly.
 import {Actor,Row,loadAll} from '../store';
+import {clinicToday,clinicNow,clinicDay} from '../clock';
 import {normalizePhone} from '../record.service';
 
 export type ColType='text'|'money'|'num'|'pct'|'date'|'status';
@@ -21,9 +22,9 @@ export const pc=(a:number,b:number)=>b?r2(a/b*100):0;
 export const avg=(a:number[])=>a.length?r2(a.reduce((s,x)=>s+x,0)/a.length):0;
 export const sum=(rs:Row[],k:string)=>r2(rs.reduce((s,r)=>s+n(r.payload[k]),0));
 export const col=(key:string,label:string,type?:ColType):Col=>({key,label,type});
-export const today=()=>new Date().toISOString().slice(0,10);
+export const today=()=>clinicToday();
 export const addDays=(d:string,k:number)=>new Date(Date.parse(d+'T00:00:00Z')+k*864e5).toISOString().slice(0,10);
-export const cdate=(r:Row)=>r.created_at.slice(0,10);
+export const cdate=(r:Row)=>clinicDay(r.created_at);
 export const pdate=(k:string)=>(r:Row)=>T(r.payload[k]).slice(0,10)||cdate(r);
 export const DATE:Record<string,(r:Row)=>string>={appointments:pdate('dateTime'),invoices:pdate('issueDate'),payments:pdate('paidAt'),expenses:pdate('date'),tasks:pdate('dueDate'),encounters:pdate('visitDate'),treatmentsessions:pdate('sessionDate'),
  consents:pdate('signedAt'),customerpackages:pdate('purchaseDate'),packageledger:pdate('entryDate'),stockmovements:pdate('movedAt'),purchaseorders:pdate('orderDate'),goodsreceipts:pdate('receivedAt'),cashsessions:pdate('openedAt'),

@@ -123,7 +123,7 @@ def('deliverylog','Delivery Log','Delivery',['channel','recipient*','subject','p
 
 // ───────────── Appointments
 const APPT=['pending','confirmed','checked_in','in_progress','completed','cancelled','rescheduled','no_show'];
-def('appointments','Appointments','Appointment',['customer*','patient','service*','doctor','branch','dateTime*:dt','duration:n','source:s(Phone|Walk-in|Website|WhatsApp|Facebook|Instagram|CRM)','room','cancelReason!','rescheduleHistory:l!#','notes:x'],APPT,['customer','service','doctor','dateTime','duration','source','status'],[
+def('appointments','Appointments','Appointment',['customer*','patient','service*','doctor','branch','dateTime*:dt','duration:n','source:s(Phone|Walk-in|Website|WhatsApp|Facebook|Instagram|CRM)','room:s(Room 1|Room 2|Room 3|Consultation room|Procedure room)','cancelReason!','rescheduleHistory:l!#','notes:x'],APPT,['customer','service','doctor','dateTime','duration','source','status'],[
  page('create','New Appointment',{client:'create'}),page('today','Today',{client:'link',link:'@appointments:calendar'}),printPage,exportPage,
  row('confirm','Confirm',{from:['pending','rescheduled'],to:'confirmed',tone:'good'}),row('reschedule','Reschedule',{from:['pending','confirmed','rescheduled'],in:['dateTime*:dt','reason*']}),
  row('cancel','Cancel',{from:['pending','confirmed','rescheduled','checked_in'],in:['reason*'],tone:'danger'}),row('check_in','Check-in',{from:['pending','confirmed','rescheduled'],to:'checked_in'}),
@@ -219,8 +219,8 @@ def('invoices','Invoices','Invoice',['invoiceNo!','customer*','patient','branch'
  row('credit_note','Credit Note',{from:['finalized','partially_paid','overdue'],in:['amount*:c','reason*'],roles:FIN}),row('print','Print / PDF',{client:'print'}),row('cancel','Cancel',{from:['draft'],to:'cancelled',confirm:'Cancel this draft invoice?'})],
  {autoNumber:{field:'invoiceNo',prefix:'INV'},lockedStatuses:['finalized','partially_paid','paid','overdue','refunded','cancelled'],lockedAllow:['notes'],archiveOnly:true});
 def('payments','Payments','Payment',['receiptNo!','invoiceNo','customer','amount*:c','method*:s(cash|bank_transfer|bkash|nagad|card|online_gateway)','reference','paidAt:dt','verifiedBy!','checkoutLink!'],['pending','verified','failed','refunded'],['receiptNo','invoiceNo','customer','amount','method','reference','paidAt','status'],[
- page('create','Add Payment',{client:'create'}),exportPage,row('verify','Verify',{from:['pending'],to:'verified',tone:'good'}),row('mark_failed','Mark Failed',{from:['pending'],to:'failed',in:['reason']}),
- row('allocate','Allocate',{from:['verified'],in:['invoiceNo*']}),row('print_receipt','Print Receipt',{client:'print'})],{autoNumber:{field:'receiptNo',prefix:'RC'},immutable:true});
+ page('create','Add Payment',{client:'create'}),exportPage,row('verify','Verify',{from:['pending'],to:'verified',tone:'good',roles:FIN}),row('mark_failed','Mark Failed',{from:['pending'],to:'failed',in:['reason'],roles:FIN}),
+ row('allocate','Allocate',{from:['verified'],in:['invoiceNo*'],roles:FIN}),row('print_receipt','Print Receipt',{client:'print'})],{autoNumber:{field:'receiptNo',prefix:'RC'},immutable:true});
 def('refunds','Refunds','Refund',['refundNo!','invoiceNo*','customer','amount*:c','reason:x','method:s(cash|bank_transfer|bkash|nagad|card|online_gateway)','requestedBy!','approvedBy!','processedAt:dt!'],['requested','approved','rejected','processed'],['refundNo','invoiceNo','customer','amount','reason','status'],[
  page('create','Request Refund',{client:'create'}),exportPage,row('approve','Approve',{from:['requested'],roles:FIN,tone:'good'}),row('reject','Reject',{from:['requested'],in:['reason*'],to:'rejected',roles:FIN,tone:'danger'}),
  row('process','Process',{from:['approved'],roles:FIN,confirm:'Process this refund?'}),row('print','Print',{client:'print'})],{autoNumber:{field:'refundNo',prefix:'RF'}});
@@ -257,7 +257,7 @@ def('backups','Backup Status','Backup',['backupId*','type:s(full|incremental)','
 
 def('dropdownoptions','Dropdown Options','Option',['resource*','field*','value*','kind:s(custom|hidden)'],['active'],['resource','field','value','kind'],[],{noCreate:true,immutable:true,titleField:'value'});
 /** Business-taxonomy dropdowns the clinic may extend / rename / remove. Workflow dropdowns (status, payment method, movement type…) stay fixed because system logic depends on them. */
-export const EDITABLE_OPTIONS=['leads.source','leads.priority','leads.lostReason','campaigns.objective','campaigns.channel','tasks.type','tasks.priority','appointments.source','feedback.source','templates.category','templates.language','patients.gender','patientfiles.category','integrations.category','automations.actionType'];
+export const EDITABLE_OPTIONS=['leads.source','leads.priority','leads.lostReason','campaigns.objective','campaigns.channel','tasks.type','tasks.priority','appointments.source','appointments.room','feedback.source','templates.category','templates.language','patients.gender','patientfiles.category','integrations.category','automations.actionType'];
 export const RESOURCES=R;
 export const resourceByKey=(key:string)=>R.find(r=>r.key===key);
 export const moduleByKey=resourceByKey; // backwards compatible name

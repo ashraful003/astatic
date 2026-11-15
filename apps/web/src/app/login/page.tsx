@@ -1,10 +1,10 @@
 'use client';
 import {useState} from 'react';import {useRouter} from 'next/navigation';import {useAuth} from '@/components/AuthProvider';import {Sparkles,LockKeyhole} from 'lucide-react';
-export default function Login(){const {login}=useAuth();const router=useRouter();const [email,setEmail]=useState('admin@revere.local'),[password,setPassword]=useState('Revere@12345'),[error,setError]=useState(''),[busy,setBusy]=useState(false),[cc,setCc]=useState(false);
+export default function Login(){const {login}=useAuth();const router=useRouter();const [email,setEmail]=useState(process.env.NODE_ENV==='production'&&process.env.NEXT_PUBLIC_DEMO_LOGINS!=='on'?'':'admin@revere.local'),[password,setPassword]=useState(process.env.NODE_ENV==='production'&&process.env.NEXT_PUBLIC_DEMO_LOGINS!=='on'?'':'Revere@12345'),[error,setError]=useState(''),[busy,setBusy]=useState(false),[cc,setCc]=useState(false);
 const DEMO=['admin@revere.local','Revere@12345'];
 // Demo shortcuts: click a card to sign in. Switch off for a real launch with NEXT_PUBLIC_DEMO_LOGINS=off.
 const QUICK:{label:string;role:string;email:string;pw:string;cc:boolean}[]=[{label:'Admin',role:'Owner · full access',email:'admin@revere.local',pw:'Revere@12345',cc:false},{label:'Nusrat Jahan',role:'Call center agent',email:'nusrat@revere.local',pw:'Nusrat@2026',cc:true}];
-const showQuick=process.env.NEXT_PUBLIC_DEMO_LOGINS!=='off';
+const showQuick=process.env.NEXT_PUBLIC_DEMO_LOGINS==='on'||(process.env.NEXT_PUBLIC_DEMO_LOGINS!=='off'&&process.env.NODE_ENV!=='production');
 async function quick(q:typeof QUICK[number]){setBusy(true);setError('');setCc(q.cc);setEmail(q.email);setPassword(q.pw);try{await login(q.email,q.pw,q.cc);router.replace('/dashboard')}catch(x:any){setError(x.message)}finally{setBusy(false)}}
 const toggleCc=(v:boolean)=>{setCc(v);setError('');if(v&&email===DEMO[0]&&password===DEMO[1]){setEmail('');setPassword('');}if(!v&&!email&&!password){setEmail(DEMO[0]);setPassword(DEMO[1]);}};
 async function submit(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');try{await login(email,password,cc);router.replace('/dashboard')}catch(x:any){setError(x.message)}finally{setBusy(false)}}

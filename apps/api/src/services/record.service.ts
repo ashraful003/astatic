@@ -1,4 +1,5 @@
 import {resourceByKey,ResourceDef,FieldDef} from '../modules/registry';
+import {clinicToday,clinicNow,clinicDay} from './clock';
 import {audit} from './audit.service';
 import {Actor,Row,loadAll,loadOne,insertRow,saveRow,removeRow,resetMemory as resetStore} from './store';
 import {beforeSave,afterSave,beforeList} from './hooks.service';
@@ -6,8 +7,8 @@ import {knownOptions,loadOptionOverrides} from './options.service';
 export type {Actor,Row};
 export class HttpError extends Error{constructor(public status:number,message:string){super(message)}}
 export const resetMemory=()=>resetStore();
-export const today=()=>new Date().toISOString().slice(0,10);
-export const nowIso=()=>new Date().toISOString().slice(0,16);
+export const today=()=>clinicToday();
+export const nowIso=()=>clinicNow();
 export const money=(n:number)=>Math.round((Number(n)||0)*100)/100;
 export function normalizePhone(p:any){let s=String(p||'').replace(/[^\d+]/g,'');if(!s)return '';if(s.startsWith('00'))s='+'+s.slice(2);if(s.startsWith('+'))return s;if(s.startsWith('880'))return '+'+s;if(s.startsWith('0'))return '+880'+s.slice(1);return '+880'+s;}
 export const normalizeEmail=(e:any)=>String(e||'').trim().toLowerCase();
@@ -39,6 +40,7 @@ export function validate(def:{fields?:FieldDef[];key?:string},data:any,opts:{par
   if(!has){if(!opts.partial&&!opts.skipRequired&&f.required)errors.push(`${f.label} is required`);continue;}
   if(f.type==='secret'&&String(data[f.key])===MASK)continue;
   const v=coerce(f,data[f.key],errors,def.key);
+  if(!opts.system&&(f.type==='currency'||f.type==='number')&&typeof v==='number'&&v<0)errors.push(`${f.label} cannot be negative`);
   if(f.required&&(v===''||v===null||v===undefined)&&!opts.skipRequired)errors.push(`${f.label} is required`);
   out[f.key]=v;
  }
@@ -62,9 +64,9 @@ export function matches(row:Row,def:ResourceDef,q:string,status:string,o:ListOpt
  if(o.special==='lowstock'&&!(Number(p.quantity)<=Number(p.reorderLevel)&&row.status!=='archived'))return false;
  if(o.special==='unassigned'&&(String(p.owner||'').trim()!==''||['converted','lost','archived'].includes(row.status)))return false;
  if(o.special==='social'&&!['Facebook','Messenger','Instagram','WhatsApp'].includes(String(p.source)))return false;
- if(o.special==='expiring'&&!(['available','blocked','expired'].includes(row.status)&&Number(p.quantity)>0&&String(p.expiryDate||'')<=new Date(Date.now()+60*864e5).toISOString().slice(0,10)))return false;
- if(o.special==='pkgexpiring'&&!(['active','expired'].includes(row.status)&&Number(p.available)>0&&String(p.expiryDate||'')<=new Date(Date.now()+30*864e5).toISOString().slice(0,10)))return false;
- if(o.dateField&&(o.from||o.to)){const d=String(o.dateField==='created_at'?row.created_at:p[o.dateField]||'').slice(0,10);if(!d||(o.from&&d<o.from)||(o.to&&d>o.to))return false;}
+ if(o.special==='expiring'&&!(['available','blocked','expired'].includes(row.status)&&Number(p.quantity)>0&&String(p.expiryDate||'')<=clinicToday(Date.now()+60*864e5)))return false;
+ if(o.special==='pkgexpiring'&&!(['active','expired'].includes(row.status)&&Number(p.available)>0&&String(p.expiryDate||'')<=clinicToday(Date.now()+30*864e5)))return false;
+ if(o.dateField&&(o.from||o.to)){const d=o.dateField==='created_at'?clinicDay(row.created_at):String(p[o.dateField]||'').slice(0,10);if(!d||(o.from&&d<o.from)||(o.to&&d>o.to))return false;}
  if(q){const hay=(def.fields.filter(f=>f.type!=='secret').map(f=>JSON.stringify(p[f.key]??'')).join(' ')+' '+row.status.replace(/_/g,' ')).toLowerCase();for(const w of q.toLowerCase().split(/\s+/).filter(Boolean))if(!hay.includes(w))return false;}
  return true;
 }

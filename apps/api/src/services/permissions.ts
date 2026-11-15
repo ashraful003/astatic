@@ -13,7 +13,8 @@ export const AREAS:{key:string;label:string;resources:string[]}[]=[
  {key:'people',label:'Doctors & staff',resources:['staff','attendance']},
  {key:'catalog',label:'Services & packages',resources:['services','servicecategories','pricehistory','packages','customerpackages','packageledger','memberships']},
  {key:'inventory',label:'Inventory & pharmacy',resources:['products','reorderrequests','batches','stockmovements','transfers','suppliers','purchaseorders','goodsreceipts']},
- {key:'finance',label:'Billing & finance',resources:['invoices','payments','refunds','expenses','expensecategories','cashsessions','reconciliations']},
+ {key:'finance',label:'Billing (invoices & payments)',resources:['invoices','payments']},
+ {key:'accounts',label:'Accounts (refunds, expenses, cash)',resources:['refunds','expenses','expensecategories','cashsessions','reconciliations']},
  {key:'notifications',label:'Notifications',resources:['notifications']},
  {key:'admin',label:'Users & roles',resources:['users','roles']}
 ];
@@ -21,21 +22,21 @@ export const areaOf=(resource:string)=>AREAS.find(a=>a.resources.includes(resour
 const ALL=[...ACTIONS] as string[];const RW=['view','create','edit','export','print'];const V=['view'];const VX=['view','export','print'];
 type M=Record<string,string[]>;
 const base=(o:M):M=>o;
-const adminBase:M={social:ALL,organization:['view','create','edit'],campaigns:ALL,crm:ALL,communication:ALL,appointments:ALL,patients:ALL,emr:['view','print'],people:ALL,catalog:ALL,inventory:ALL,finance:ALL,notifications:ALL,admin:['view','create','edit','manage']};
+const adminBase:M={social:ALL,organization:['view','create','edit'],campaigns:ALL,crm:ALL,communication:ALL,appointments:ALL,patients:ALL,emr:['view','print'],people:ALL,catalog:ALL,inventory:ALL,finance:ALL,accounts:ALL,notifications:ALL,admin:['view','create','edit','manage']};
 export const DEFAULT_MATRIX:Record<string,M>={
  super_admin:Object.fromEntries(AREAS.map(a=>[a.key,ALL])),
  clinic_admin:adminBase,
  branch_manager:{...adminBase,admin:V},
  marketing_manager:base({social:['view','create','edit','export'],campaigns:ALL,crm:[...RW,'archive'],communication:ALL,appointments:V,catalog:V,notifications:['view','edit'],people:V}),
  marketing_executive:base({social:V,campaigns:V,crm:['view','create','edit'],communication:['view','create','edit'],notifications:V}),
- receptionist:base({social:V,crm:['view','create','edit'],communication:['view','create'],appointments:[...RW,'archive'],patients:['view','create','edit','print'],catalog:V,finance:['view','create','print'],people:V,notifications:['view','edit']}),
+ receptionist:base({social:V,crm:['view','create','edit'],communication:['view','create'],appointments:[...RW,'archive'],patients:['view','create','edit','print'],catalog:V,finance:['view','create','edit','approve','print'],people:V,notifications:['view','edit']}),
  call_center_agent:base({crm:['view','create','edit'],communication:['view','create'],appointments:['view','create'],catalog:V,notifications:['view','edit']}),
  doctor:base({appointments:['view','edit'],patients:['view','edit','print'],emr:['view','create','edit','approve','print'],catalog:V,people:V,notifications:['view','edit']}),
  nurse:base({appointments:V,patients:['view','edit'],emr:['view','create','edit'],catalog:V,notifications:['view','edit']}),
  therapist:base({appointments:V,patients:['view','edit'],emr:['view','create','edit'],catalog:V,notifications:['view','edit']}),
- accountant:base({finance:ALL,catalog:V,crm:V,inventory:V,notifications:['view','edit']}),
+ accountant:base({finance:ALL,accounts:ALL,catalog:V,crm:V,inventory:V,notifications:['view','edit']}),
  inventory_manager:base({inventory:ALL,catalog:V,notifications:['view','edit']}),
- management_viewer:base({organization:V,campaigns:VX,crm:VX,communication:VX,appointments:VX,patients:V,people:VX,catalog:VX,inventory:VX,finance:VX,notifications:V})
+ management_viewer:base({organization:V,campaigns:VX,crm:VX,communication:VX,appointments:VX,patients:V,people:VX,catalog:VX,inventory:VX,finance:VX,accounts:VX,notifications:V})
 };
 let cache:{at:number;map:Record<string,M>}|null=null;
 export const clearPermissionCache=()=>{cache=null;};
@@ -43,7 +44,10 @@ const SYS:Actor={id:'system',role:'super_admin',branchId:null};
 async function matrices(){
  if(cache&&Date.now()-cache.at<30000)return cache.map;
  const map:Record<string,M>={...DEFAULT_MATRIX};
- try{for(const r of await loadAll('roles',SYS))if(r.payload.permissions&&typeof r.payload.permissions==='object'&&r.payload.roleKey!=='super_admin')map[r.payload.roleKey]=r.payload.permissions;}catch{/* defaults */}
+ try{for(const r of await loadAll('roles',SYS))if(r.payload.permissions&&typeof r.payload.permissions==='object'&&r.payload.roleKey!=='super_admin'){
+   const stored:M={...r.payload.permissions};const dflt=DEFAULT_MATRIX[r.payload.roleKey]||{};
+   for(const a of AREAS)if(!(a.key in stored))stored[a.key]=dflt[a.key]||[]; // an area added after the role was saved falls back to the built-in default
+   map[r.payload.roleKey]=stored;}}catch{/* defaults */}
  cache={at:Date.now(),map};return map;
 }
 export async function can(role:string,resource:string,action:string){

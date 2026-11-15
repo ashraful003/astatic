@@ -38,3 +38,9 @@ svg.lucide-search+input:focus{background:#fff!important;border-color:rgb(var(--c
 @keyframes bellring{0%,60%,100%{transform:rotate(0)}10%{transform:rotate(14deg)}20%{transform:rotate(-12deg)}30%{transform:rotate(9deg)}40%{transform:rotate(-6deg)}50%{transform:rotate(3deg)}}
 .bell-ring{transform-origin:50% 0;animation:bellring 2.4s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){.bell-ring{animation:none}}
+
+/* every drop-down shows a search + chevron icon, so it is clear you can search inside it */
+select:not([multiple]):not([size]):not([data-native]){
+ -webkit-appearance:none;appearance:none;background-repeat:no-repeat;background-size:14px 14px,13px 13px;background-position:right 30px center,right 11px center;padding-right:3.3rem!important;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%238a9a9e' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E"),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%238a9a9e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}

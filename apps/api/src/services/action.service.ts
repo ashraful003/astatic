@@ -1,5 +1,6 @@
 // Executes page/row/bulk buttons defined in the registry. Each handler implements the SRS "expected behaviour".
 import {randomBytes} from 'crypto';
+import {clinicToday,clinicNow} from './clock';
 import jwt from 'jsonwebtoken';
 import {loadOptionOverrides} from './options.service';
 import bcrypt from 'bcryptjs';
@@ -8,7 +9,7 @@ import {pool} from '../db/pool';
 import {audit} from './audit.service';
 import {Actor,Row,loadAll,loadOne,saveRow} from './store';
 import {HttpError,res,validate,addActivity,normalizePhone,normalizeEmail,today,nowIso,money,maskRow} from './record.service';
-import {SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,ACTIVE_APPT,PROVIDER_NOTE} from './hooks.service';
+import {SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,cashExpected,ACTIVE_APPT,PROVIDER_NOTE} from './hooks.service';
 import {createRecord} from './record.service';
 import {sendSocial,SOCIAL_CHANNELS,captureLead,platformOfLabel,handleWebhook,buildTestPayload,graph,subscribeAccount,checkPermissions,newVerifyToken,socialLog} from './social.service';
 
@@ -60,10 +61,10 @@ async function sellPackage(pkg:Row,customer:string,method:string|undefined,actor
  const line={description:`${pkg.payload.name} (v${pkg.payload.version||1})`,itemType:'package',quantity:1,unitPrice:price,amount:price};
  inv.payload.lines=[line];await recalcInvoice(inv.payload);await patchRow(inv,{},actor,['Package sold',pkg.payload.name],'finalized');
  const cp=await sys('customerpackages',{customer,package:pkg.payload.name,purchased:Number(pkg.payload.sessions)||0,redeemed:0,adjustments:0,expired:0,refunded:0,available:Number(pkg.payload.sessions)||0,purchaseDate:today(),
-  expiryDate:new Date(Date.now()+(Number(pkg.payload.validityDays)||365)*864e5).toISOString().slice(0,10),invoiceNo:inv.payload.invoiceNo,awaitingPayment:true,terms:pkg.payload.publishedTerms||''},'suspended',actor);
+  expiryDate:clinicToday(Date.now()+(Number(pkg.payload.validityDays)||365)*864e5),invoiceNo:inv.payload.invoiceNo,awaitingPayment:true,terms:pkg.payload.publishedTerms||''},'suspended',actor);
  await ledger(cp,'purchase',Number(pkg.payload.sessions)||0,Number(pkg.payload.sessions)||0,inv.payload.invoiceNo,actor);
  let paid=false;
- if(method&&method!=='online_gateway'){await sys('payments',{invoiceNo:inv.payload.invoiceNo,customer,amount:price,method,reference:'Package sale'},undefined,actor);paid=true;}
+ if(method&&method!=='online_gateway'){await sys('payments',{invoiceNo:inv.payload.invoiceNo,customer,amount:inv.payload.total,method,reference:`PKG-${inv.payload.invoiceNo}`},undefined,actor);paid=true;}
  return {cp,inv,paid};
 }
 async function invoiceOf(no:string){const i=await find('invoices',r=>same(r.payload.invoiceNo,no));if(!i)throw new HttpError(404,`Invoice ${no} not found`);return i;}
@@ -139,7 +140,7 @@ const taskContact=(kind:'call'|'whatsapp'|'email')=>async({rec,input}:Ctx)=>{
 H['tasks.call']=taskContact('call');H['tasks.whatsapp']=taskContact('whatsapp');H['tasks.email']=taskContact('email');
 H['tasks.complete']=async({rec,input,actor})=>{
  const created:any[]=[];
- if(input.nextAction){const t=await sys('tasks',{title:input.nextAction,type:rec.payload.type||'Call',relatedType:rec.payload.relatedType,relatedTo:rec.payload.relatedTo,assignee:rec.payload.assignee,dueDate:new Date(Date.now()+864e5).toISOString().slice(0,16),priority:rec.payload.priority||'medium'},'pending',actor);created.push(link(t));}
+ if(input.nextAction){const t=await sys('tasks',{title:input.nextAction,type:rec.payload.type||'Call',relatedType:rec.payload.relatedType,relatedTo:rec.payload.relatedTo,assignee:rec.payload.assignee,dueDate:clinicNow(Date.now()+864e5),priority:rec.payload.priority||'medium'},'pending',actor);created.push(link(t));}
  return {patch:{outcome:input.outcome,nextAction:input.nextAction||'',completedAt:nowIso()},status:'completed',created,activity:['Completed',input.outcome]};
 };
 H['tasks.escalate']=async({rec,actor})=>{await notify(actor,'branch_manager','Task escalated',`${rec.payload.title} (${rec.payload.assignee||'unassigned'}) needs attention`,'follow-up','high');return {activity:['Escalated','Manager notified'],message:'Manager notified'};};
@@ -314,7 +315,7 @@ H['appointments.start_consultation']=async({rec,actor})=>{
  return {status:'in_progress',created,activity:['Consultation started','Encounter opened'],message:'Consultation started — draft encounter opened in EMR'};
 };
 H['appointments.complete']=async({rec,actor})=>{
- const t=await sys('tasks',{title:`Post-treatment follow-up: ${rec.payload.customer}`,type:'Call',relatedType:'Appointment',relatedTo:rec.payload.customer,assignee:rec.payload.doctor||'',dueDate:new Date(Date.now()+3*864e5).toISOString().slice(0,16),priority:'medium'},'pending',actor);
+ const t=await sys('tasks',{title:`Post-treatment follow-up: ${rec.payload.customer}`,type:'Call',relatedType:'Appointment',relatedTo:rec.payload.customer,assignee:rec.payload.doctor||'',dueDate:clinicNow(Date.now()+3*864e5),priority:'medium'},'pending',actor);
  await emit('appointment_completed',{...rec,status:'completed'},actor);
  let hint='';
  for(const p of await findAll('customerpackages',r=>same(r.payload.customer,rec.payload.customer)&&r.status==='active'&&avail(r.payload)>0)){
@@ -456,6 +457,7 @@ H['appointments.redeem_package']=async({rec,actor})=>{
 H['services.set_discount']=async({rec,input})=>{const d=Number(input.discountPercent);if(d<0||d>100)throw new HttpError(400,'Discount must be between 0 and 100%');return {patch:{discountPercent:d},activity:['Discount set',`${d}%${input.reason?' — '+input.reason:''}`],message:`Discount set to ${d}%. Applies to future invoices only; past invoices keep their price.`};};
 H['products.stock_in']=async({rec,input,actor})=>{
  const q=Number(input.quantity);if(!(q>0))throw new HttpError(400,'Quantity must be greater than zero');
+ if(String(input.expiryDate)<today())throw new HttpError(400,'That expiry date has already passed. Expired stock cannot be received.');
  if(rec.status==='blocked')throw new HttpError(409,'This product is blocked');
  await stockMove(rec,'receipt',q,input.reason||'Stock in',input.batchNo,actor);
  const b=await sys('batches',{product:rec.payload.name,batchNo:input.batchNo,quantity:q,expiryDate:input.expiryDate,supplier:input.supplier||rec.payload.supplier||'',receivedDate:today()},input.expiryDate<today()?'expired':'available',actor);
@@ -489,7 +491,7 @@ H['purchaseorders.upload_invoice']=async({input,actor})=>{
  return {patch:{supplierInvoiceNo:input.supplierInvoiceNo,supplierInvoice:meta.dataUrl?{name:meta.name,type:meta.type,size:meta.size,dataUrl:meta.dataUrl}:{name:meta.name,type:meta.type,size:meta.size}},activity:['Purchase invoice uploaded',`${input.supplierInvoiceNo} (${meta.name||'file'}) by ${who(actor)}`],message:'Supplier invoice attached to this purchase order'};
 };
 H['customerpackages.extend']=async({rec,input,actor})=>{
- const base=Math.max(Date.parse(String(rec.payload.expiryDate))||Date.now(),Date.now());const exp=new Date(base+Number(input.days)*864e5).toISOString().slice(0,10);
+ const base=Math.max(Date.parse(String(rec.payload.expiryDate))||Date.now(),Date.now());const exp=clinicToday(base+Number(input.days)*864e5);
  await ledger(rec,'adjust',0,avail(rec.payload),`Extended ${input.days}d: ${input.reason}`,actor);
  return {patch:{expiryDate:exp},status:rec.status==='expired'?'active':undefined,activity:['Validity extended',`→ ${exp} (${input.reason})`]};
 };
@@ -542,6 +544,7 @@ H['purchaseorders.submit']=async({rec})=>{if(!(rec.payload.lines||[]).length)thr
 H['purchaseorders.approve']=async({actor})=>({status:'approved',activity:['Approved',who(actor)],message:'Approved'});
 H['purchaseorders.email_supplier']=async({rec,input,actor})=>{await logDelivery(actor,'Email',input.toEmail,`Purchase order ${rec.payload.poNumber}`);return {patch:{emailedAt:nowIso()},status:'ordered',activity:['Emailed to supplier',input.toEmail],message:`PO queued for ${input.toEmail}. ${PROVIDER_NOTE}`};};
 H['purchaseorders.receive_stock']=async({rec,input,actor})=>{
+ if(String(input.expiryDate)<today())throw new HttpError(400,'That expiry date has already passed. Expired stock cannot be received.');
  const lines=[...(rec.payload.lines||[])];const i=lines.findIndex((l:any)=>same(l.product,input.product));if(i<0)throw new HttpError(404,`"${input.product}" is not on this PO`);
  const qty=Number(input.quantity);const left=lines[i].quantity-lines[i].received;if(qty<=0||qty>left)throw new HttpError(400,`Received quantity must be 1–${left} (ordered ${lines[i].quantity}, already received ${lines[i].received}). Log discrepancies separately.`);
  lines[i]={...lines[i],received:lines[i].received+qty};
@@ -573,7 +576,16 @@ H['invoices.apply_discount']=async({rec,input,actor})=>{
  const p:any={...rec.payload,discount:amt};await recalcInvoice(p);
  return {patch:{discount:amt,tax:p.tax,total:p.total,balance:p.balance},activity:['Discount applied',`৳${amt}: ${input.reason}`]};
 };
-H['invoices.finalize']=async({rec})=>{if(!(rec.payload.lines||[]).length)throw new HttpError(400,'Add at least one item before finalizing');return {patch:{issueDate:rec.payload.issueDate||today()},status:'finalized',activity:['Finalized','Totals locked'],message:`Invoice ${rec.payload.invoiceNo} finalized`};};
+H['invoices.finalize']=async({rec,actor})=>{
+ if(!(rec.payload.lines||[]).length)throw new HttpError(400,'Add at least one item before finalizing');
+ // products on the bill leave the shelf now: check everything is in stock first, then take it out (oldest expiry first)
+ const need=new Map<string,number>();for(const l of rec.payload.lines)if(l.itemType==='product')need.set(lc(l.description),(need.get(lc(l.description))||0)+Number(l.quantity||0));
+ const taken:string[]=[];const plan:{prod:Row;qty:number}[]=[];
+ for(const [name,qty] of need){const prod=await findProduct(name);if(!prod)throw new HttpError(409,`"${name}" is not in the product list, so stock cannot be taken out. Remove the line or add the product first.`);
+  if(prod.status==='blocked')throw new HttpError(409,`${prod.payload.name} is blocked and cannot be sold`);
+  const onHand=Number(prod.payload.quantity||0);if(qty>onHand)throw new HttpError(409,`Not enough stock for ${prod.payload.name}: ${onHand} on hand, ${qty} on this invoice.`);plan.push({prod,qty});}
+ for(const {prod,qty} of plan){await runAction('products',prod.id,'stock_out',{quantity:qty,reason:'sale'},actor);taken.push(`${qty} × ${prod.payload.name}`);}
+ return {patch:{issueDate:rec.payload.issueDate||today(),stockTaken:taken},status:'finalized',activity:['Finalized',taken.length?`Totals locked · stock out: ${taken.join(', ')}`:'Totals locked'],message:`Invoice ${rec.payload.invoiceNo} finalized${taken.length?`. Stock updated: ${taken.join(', ')}`:''}`};};
 H['invoices.send']=async({rec,input,actor})=>{const c=await contactOf(rec.payload.customer,input.channel);await logDelivery(actor,input.channel,c.to||rec.payload.customer,`Invoice ${rec.payload.invoiceNo}`);return {patch:{lastSentAt:nowIso()},activity:['Sent',input.channel],message:`Invoice queued on ${input.channel}. ${PROVIDER_NOTE}`};};
 H['invoices.collect_payment']=async({rec,input,actor})=>{
  const p=await createRecord('payments',{invoiceNo:rec.payload.invoiceNo,customer:rec.payload.customer,amount:input.amount,method:input.method,reference:input.reference||''},actor,{system:true});
@@ -610,9 +622,11 @@ H['refunds.approve']=async({rec,actor})=>{
 };
 H['refunds.process']=async({rec,actor})=>{
  const inv=await invoiceOf(rec.payload.invoiceNo);const amt=Number(rec.payload.amount);if(amt>Number(inv.payload.paid)+0.005)throw new HttpError(409,'Refund exceeds paid amount');
- const p:any={...inv.payload,paid:money(Number(inv.payload.paid)-amt)};await recalcInvoice(p);
- await patchRow(inv,{paid:p.paid,balance:p.balance},actor,['Refund processed',`৳${amt}`],p.paid<=0.005?'refunded':'partially_paid');
- await sys('payments',{invoiceNo:rec.payload.invoiceNo,customer:rec.payload.customer,amount:-amt,method:rec.payload.method||'cash',reference:rec.payload.refundNo,paidAt:nowIso(),verifiedBy:who(actor)},'refunded',actor).catch(()=>null);
+ // the refunded amount comes off both what was paid and what was billed, so the customer does not show as owing it again
+ const credit=[...(inv.payload.creditNotes||[]),{amount:amt,reason:`Refund ${rec.payload.refundNo}`,at:nowIso(),refund:true}];
+ const p:any={...inv.payload,creditNotes:credit,paid:money(Number(inv.payload.paid)-amt)};await recalcInvoice(p);
+ await patchRow(inv,{paid:p.paid,balance:p.balance,total:p.total,creditNotes:credit},actor,['Refund processed',`৳${amt}`],p.paid<=0.005?'refunded':p.balance<=0.005?'paid':'partially_paid');
+ await sys('payments',{invoiceNo:rec.payload.invoiceNo,customer:rec.payload.customer,amount:-amt,method:rec.payload.method||'cash',reference:rec.payload.refundNo,paidAt:nowIso(),verifiedBy:who(actor)},'refunded',actor);
  const cust=await find('customers',r=>same(r.payload.name,rec.payload.customer));if(cust)await patchRow(cust,{lifetimeValue:Math.max(0,money(Number(cust.payload.lifetimeValue||0)-amt))},actor);
  return {patch:{processedAt:nowIso()},status:'processed',activity:['Processed',`৳${amt}`],message:'Refund processed and ledger updated'};
 };
@@ -624,15 +638,13 @@ H['cashsessions.open']=async({input,actor})=>{
 };
 const cashMove=(dir:1|-1)=>async({rec,input}:Ctx):Promise<Out>=>{
  const amt=Number(input.amount);if(amt<=0)throw new HttpError(400,'Amount must be greater than zero');
+ if(dir<0){const have=await cashExpected(rec);if(amt>have+0.005)throw new HttpError(409,`The drawer should hold ৳${have}. You cannot take out ৳${amt}.`);}
  const p={...rec.payload};if(dir>0)p.cashIn=money(Number(p.cashIn||0)+amt);else p.cashOut=money(Number(p.cashOut||0)+amt);
- return {patch:{cashIn:p.cashIn,cashOut:p.cashOut,expected:money(Number(p.openingFloat)+Number(p.cashIn)-Number(p.cashOut))},activity:[dir>0?'Cash in':'Cash out',`৳${amt}: ${input.reason}`]};
+ return {patch:{cashIn:p.cashIn,cashOut:p.cashOut,expected:await cashExpected({...rec,payload:{...rec.payload,cashIn:p.cashIn,cashOut:p.cashOut}} as Row)},activity:[dir>0?'Cash in':'Cash out',`৳${amt}: ${input.reason}`]};
 };
 H['cashsessions.cash_in']=cashMove(1);H['cashsessions.cash_out']=cashMove(-1);
 H['cashsessions.close']=async({rec,input})=>{
- const since=String(rec.payload.openedAt);
- const sales=(await findAll('payments',r=>r.status==='verified'&&r.payload.method==='cash'&&Number(r.payload.amount)>0&&String(r.payload.paidAt)>=since)).reduce((s,r)=>s+Number(r.payload.amount),0);
- const refunds=(await findAll('payments',r=>r.status==='refunded'&&r.payload.method==='cash'&&String(r.payload.paidAt)>=since)).reduce((s,r)=>s+Math.abs(Number(r.payload.amount)),0);
- const expected=money(Number(rec.payload.openingFloat)+Number(rec.payload.cashIn||0)-Number(rec.payload.cashOut||0)+sales-refunds);const counted=Number(input.counted);
+ const expected=await cashExpected(rec);const counted=Number(input.counted);
  return {patch:{expected,counted,variance:money(counted-expected),closedAt:nowIso(),notes:input.notes||rec.payload.notes},status:'closed',activity:['Closed',`expected ৳${expected}, counted ৳${counted}, variance ৳${money(counted-expected)}`],message:`Closed. Expected ৳${expected}, counted ৳${counted}, variance ৳${money(counted-expected)}.`};
 };
 H['cashsessions.submit_variance']=async({rec,input})=>{if(!Number(rec.payload.variance))throw new HttpError(409,'There is no variance to submit');return {patch:{notes:input.explanation},status:'pending_review',activity:['Variance submitted',input.explanation]};};

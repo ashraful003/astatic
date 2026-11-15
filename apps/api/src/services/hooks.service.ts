@@ -1,5 +1,6 @@
 // Cross-cutting business rules: validation hooks, derived data, automation events and shared helpers.
 import {ResourceDef} from '../modules/registry';
+import {clinicToday,clinicNow} from './clock';
 import {Actor,Row,loadAll,saveRow,insertRow} from './store';
 import {createRecord,HttpError,normalizePhone,normalizeEmail,today,nowIso,money,addActivity} from './record.service';
 
@@ -108,7 +109,7 @@ export async function emit(event:string,row:Row,actor:Actor){
    try{
     const target=String(rule.payload.actionTarget||'');const label=row.payload.name||row.payload.customer||row.payload.invoiceNo||row.payload.title||row.id;
     if(rule.payload.actionType==='notify')await notify(actor,target||'branch_manager',`${rule.payload.name}`,`${event}: ${label}`,'system');
-    else if(rule.payload.actionType==='create_task')await sys('tasks',{title:target||`Follow up: ${label}`,type:'Call',relatedType:'Lead',relatedTo:String(label),assignee:row.payload.owner||'',dueDate:new Date(Date.now()+(Number(rule.payload.delayMinutes)||60)*6e4).toISOString().slice(0,16),priority:'medium'},'pending',actor);
+    else if(rule.payload.actionType==='create_task')await sys('tasks',{title:target||`Follow up: ${label}`,type:'Call',relatedType:'Lead',relatedTo:String(label),assignee:row.payload.owner||'',dueDate:clinicNow(Date.now()+(Number(rule.payload.delayMinutes)||60)*6e4),priority:'medium'},'pending',actor);
     else if(rule.payload.actionType==='send_message'){const to=row.payload.phone||row.payload.email||'';if(await isSuppressed(to,'WhatsApp')){await log('skipped','Recipient suppressed');continue;}
      if(!(row.payload.consent||row.payload.marketingConsent)){await log('skipped','No consent recorded');continue;}await logDelivery(actor,'WhatsApp',to,target||rule.payload.name);}
     await log('success',`Action ${rule.payload.actionType} executed`);await patchRow(rule,{lastRunAt:nowIso()},SYSTEM);
@@ -126,11 +127,27 @@ async function nextNumber(def:ResourceDef){
 async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ctx:{warnings:string[]}){
  const svc=await find('services',r=>same(r.payload.name,p.service));
  if(svc&&svc.status!=='active')throw new HttpError(400,`Service "${p.service}" is ${svc.status} and cannot be booked`);
+ if(p.service&&!svc&&(!old||!same(old.payload.service,p.service)))throw new HttpError(400,`Service "${p.service}" is not in the service list. Pick one from the list or add it under Services first.`);
+ if(p.doctor&&(!old||!same(old.payload.doctor,p.doctor))){const dr=await find('staff',r=>same(r.payload.name,p.doctor));
+  if(!dr)throw new HttpError(400,`"${p.doctor}" is not on the staff list`);
+  if(dr.status!=='active')throw new HttpError(409,`${p.doctor} is ${String(dr.status).replace(/_/g,' ')} and cannot take bookings`);}
  if(!p.duration)p.duration=Number(svc?.payload.duration)||30;
  const start=Date.parse(p.dateTime);if(isNaN(start))throw new HttpError(400,'Date and time are required');
  const dur=Number(p.duration)+(Number(svc?.payload.bufferMinutes)||0),end=start+dur*6e4;
  const override=p.override===true&&['super_admin','clinic_admin','branch_manager'].includes(actor.role);
  delete p.override;
+ if(!override&&!old&&start<Date.now()-30*6e4&&p.source!=='Walk-in')throw new HttpError(409,'That date and time has already passed. Pick a time from now on (walk-ins can be booked for now).');
+ if(!override&&p.customer){const mine=await findAll('appointments',r=>r.id!==old?.id&&ACTIVE_APPT.includes(r.status)&&same(r.payload.customer,p.customer));
+  const clash=mine.find(o=>{const s0=Date.parse(o.payload.dateTime),e0=s0+(Number(o.payload.duration)||30)*6e4;return start<e0&&s0<end;});
+  if(clash)throw new HttpError(409,`${p.customer} already has an appointment at ${String(clash.payload.dateTime).replace('T',' ')}${clash.payload.doctor?` with ${clash.payload.doctor}`:''}. One person cannot be in two places at once.`);}
+ if(!override&&p.doctor){
+  const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(String(p.dateTime).slice(0,10)+'T00:00').getDay()];
+  const rows=await findAll('schedules',r=>r.status==='active'&&r.payload.type==='available'&&same(r.payload.doctor,p.doctor));
+  const dayRows=rows.filter(r=>!r.payload.day||r.payload.day===dow);
+  if(rows.length&&!dayRows.length)throw new HttpError(409,`${p.doctor} does not work on ${dow}. See their working hours on the Doctors page.`);
+  const wins=dayRows.length?dayRows.map(r=>[String(r.payload.startTime||'10:00'),String(r.payload.endTime||'18:00')]):[['10:00','19:00']];
+  const mins=(t:string)=>+t.slice(0,2)*60+ +t.slice(3,5);const sm=+String(p.dateTime).slice(11,13)*60+ +String(p.dateTime).slice(14,16),em=sm+Number(p.duration);
+  if(!wins.some(([a,b])=>sm>=mins(a)&&em<=mins(b)))throw new HttpError(409,`${String(p.dateTime).slice(11,16)} is outside ${p.doctor}'s working hours (${wins.map(w=>w.join('–')).join(', ')}).`);}
  if(p.doctor&&!override){
   const others=await findAll('appointments',r=>r.id!==old?.id&&ACTIVE_APPT.includes(r.status)&&same(r.payload.doctor,p.doctor));
   const hit=others.find(o=>{const s=Date.parse(o.payload.dateTime),e=s+(Number(o.payload.duration)||30)*6e4;return start<e&&s<end;});
@@ -195,7 +212,12 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  if(k==='invoices'&&!old){p.lines=[];p.discount=0;p.paid=0;p.issueDate=p.issueDate||today();await recalcInvoice(p);return 'draft';}
  if(k==='encounters'&&!old){p.visitDate=p.visitDate||nowIso();return 'draft';}
  if(k==='payments'&&!old){
+  if(status==='refunded'){p.paidAt=p.paidAt||nowIso();return 'refunded';} // negative ledger row written by the refund workflow
   p.paidAt=p.paidAt||nowIso();if(Number(p.amount)<=0)throw new HttpError(400,'Amount must be greater than zero');
+  if(['bkash','nagad','card','bank_transfer'].includes(p.method)){
+   const ref=String(p.reference||'').trim();if(!ref)throw new HttpError(400,`Enter the ${String(p.method).replace('_',' ')} transaction ID or reference, so the payment can be matched with the statement`);
+   const dupe=await find('payments',r=>r.status!=='failed'&&r.payload.method===p.method&&same(r.payload.reference,ref));
+   if(dupe)throw new HttpError(409,`A ${String(p.method).replace('_',' ')} payment with reference “${ref}” is already recorded (${dupe.payload.receiptNo}). Check you are not entering the same payment twice.`);}
   if(p.invoiceNo){const inv=await find('invoices',r=>same(r.payload.invoiceNo,p.invoiceNo));
    if(!inv)throw new HttpError(404,`Invoice ${p.invoiceNo} not found`);
    if(!['finalized','partially_paid','overdue'].includes(inv.status))throw new HttpError(409,`Invoice ${p.invoiceNo} is ${inv.status} and cannot take payments`);
@@ -223,6 +245,15 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  if(k==='memberships'&&p.endDate&&p.startDate&&p.endDate<p.startDate)throw new HttpError(400,'End date cannot be before start date');
  if(k==='feedback'&&p.rating!==undefined&&(Number(p.rating)<1||Number(p.rating)>5))throw new HttpError(400,'Rating must be between 1 and 5');
 }
+// ── Cash drawer: what should be in it right now (float + cash in − cash out + cash sales − cash refunds since opening)
+export async function cashExpected(s:Row){
+ const since=String(s.payload.openedAt||'');
+ const sales=(await findAll('payments',r=>r.status==='verified'&&r.payload.method==='cash'&&Number(r.payload.amount)>0&&String(r.payload.paidAt)>=since)).reduce((a,r)=>a+Number(r.payload.amount),0);
+ const refunds=(await findAll('payments',r=>r.status==='refunded'&&r.payload.method==='cash'&&String(r.payload.paidAt)>=since)).reduce((a,r)=>a+Math.abs(Number(r.payload.amount)),0);
+ return money(Number(s.payload.openingFloat||0)+Number(s.payload.cashIn||0)-Number(s.payload.cashOut||0)+sales-refunds);
+}
+export async function refreshRegisters(actor:Actor){try{for(const s of await findAll('cashsessions',r=>r.status==='open'))await patchRow(s,{expected:await cashExpected(s)},actor);}catch(e){console.error('register refresh failed',e);}}
+
 // ── Keeps a lead's journey in step with what really happens: booking, visit, first payment.
 const LEAD_ORDER=['new','contacted','interested','consultation_requested','appointment_booked','visited'];
 const leadOpen=(r:Row)=>!['archived','lost','converted'].includes(r.status);
@@ -238,7 +269,7 @@ export async function syncJourney(key:string,row:Row,before:string|null,actor:Ac
    const inv=await find('invoices',r=>same(r.payload.invoiceNo,row.payload.invoiceNo));if(!inv)return;
    const l=await leadFor(inv.payload.customer);if(!l)return;
    let cust=l.payload.customerId?await find('customers',r=>r.id===l.payload.customerId):await find('customers',r=>r.status!=='merged'&&(same(r.payload.name,l.payload.name)||(!!l.payload.phone&&normalizePhone(r.payload.phone)===normalizePhone(l.payload.phone))));
-   if(!cust)cust=await sys('customers',{name:l.payload.name,phone:l.payload.phone,email:l.payload.email||'',source:l.payload.source||'Lead conversion',tags:[],vip:false,lifetimeValue:0,marketingConsent:!!l.payload.consent,branchVisits:0,notes:`Converted from lead ${l.id} after first payment`},'active',actor);
+   if(!cust){const spent=(await findAll('payments',r=>r.status==='verified'&&same(r.payload.customer,inv.payload.customer))).reduce((t,r)=>t+Number(r.payload.amount||0),0);cust=await sys('customers',{name:l.payload.name,phone:l.payload.phone,email:l.payload.email||'',source:l.payload.source||'Lead conversion',tags:[],vip:false,lifetimeValue:money(spent),marketingConsent:!!l.payload.consent,branchVisits:0,notes:`Converted from lead ${l.id} after first payment`},'active',actor);}
    await patchRow(l,{customerId:cust.id},actor,['Converted',`Sale — first payment ${row.payload.receiptNo||row.payload.invoiceNo} received`],'converted');await emit('lead_stage_changed',{...l,status:'converted'},actor);
   }
  }catch(e){console.error('journey sync failed',e);}
@@ -254,6 +285,7 @@ export async function afterSave(def:ResourceDef,row:Row,old:Row|null,actor:Actor
   if(hits.length)ctx.warnings.push(`${hits.length} existing booking(s) fall in this period and need rescheduling: ${hits.slice(0,5).map(h=>`${h.payload.customer} (${String(h.payload.dateTime).replace('T',' ')})`).join(', ')}`);
  }
  if(!old&&(k==='appointments'||k==='payments'))await syncJourney(k,row,null,actor);
+ if(k==='payments'&&row.payload.method==='cash')await refreshRegisters(actor);
  if(k==='notifications'&&old===null)void 0;
 }
 

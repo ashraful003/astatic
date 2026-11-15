@@ -1,5 +1,6 @@
 // Lead distribution for the call center: admin decides how many of the waiting leads each agent gets.
 import {Actor,Row} from './store';
+import {clinicToday,clinicNow,clinicDay} from './clock';
 import {HttpError} from './record.service';
 import {SYSTEM,sys,find,findAll,patchRow,notify} from './hooks.service';
 
@@ -20,7 +21,7 @@ const agentsOf=()=>findAll('staff',r=>r.status==='active'&&r.payload.role==='cal
 
 export async function overview(actor:Actor){
  const [agents,leads,calls]=await Promise.all([agentsOf(),findAll('leads',OPEN),findAll('calllogs')]);
- const day=new Date().toISOString().slice(0,10);
+ const day=clinicToday();
  return {
   autoAssign:await autoAssignOn(),
   unassigned:leads.filter(unassigned).length,
@@ -49,8 +50,8 @@ void SYSTEM;
 
 // ── Agent report: what each call-center agent did in a date range (plus what is still pending right now)
 export async function agentReport(actor:Actor,from:string,to:string,only=''){
- const day=new Date().toISOString().slice(0,10);const nowIso=new Date().toISOString().slice(0,16);
- const f=from||day,t=to||day;const inRange=(iso:any)=>{const d=String(iso||'').slice(0,10);return !!d&&d>=f&&d<=t;};
+ const day=clinicToday();const nowIso=clinicNow();
+ const f=from||day,t=to||day;const inRange=(iso:any)=>{const d=clinicDay(iso);return !!d&&d>=f&&d<=t;};
  const [agents,leads,calls,tasks]=await Promise.all([agentsOf(),findAll('leads',r=>r.status!=='archived'),findAll('calllogs'),findAll('tasks',r=>['pending','escalated'].includes(r.status))]);
  const acted=(r:Row,action:string)=>(Array.isArray(r.payload.activity)?r.payload.activity:[]).some((a:any)=>a.action===action&&inRange(a.at));
  const count=(xs:string[])=>xs.reduce((m:Record<string,number>,x)=>{m[x]=(m[x]||0)+1;return m;},{});
