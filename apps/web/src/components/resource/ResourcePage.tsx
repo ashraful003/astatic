@@ -8,10 +8,12 @@ import {Receipt as Receipt2,Sparkles,Tag,TrendingDown,Layers,Percent,ArrowRight,
 import {api} from '@/lib/api';
 import {useMeta2,Mod,Sub,Row,Action,Resource,Field} from '@/lib/meta';
 import {fmtValue,money,pretty,printRecord,downloadCsv,fmtDate,titleCase} from '@/lib/format';
+import {printInvoice,printReceipt} from '@/lib/printDoc';
 import {Modal,FormFields,missingRequired,useToast} from '../ui';
 import {useAuth} from '../AuthProvider';
 import {PlatformsView,InboxView} from './social';
 import DistributeView from './DistributeView';
+import DayBookView from './DayBookView';
 import InsightsView from './InsightsView';
 import AgentReportView from './AgentReportView';
 import ReorderView from './ReorderView';
@@ -36,7 +38,7 @@ function LeadJourney({lead}:{lead:Row}){
 export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const meta=useMeta2();const {user}=useAuth();const toast=useToast();const router=useRouter();const sp=useSearchParams();
  const res=meta.resources[sub.resource] as Resource|undefined;
- const view=sub.view||'table';const isWS=view==='workspace';const isFU=view==='followups';const isCL=view==='calllog';const isPR=view==='productlist';const isHUB=view==='hub';const isAP=view==='applist';const isDS=view==='docschedule';const isQU=view==='queue';const isPT=view==='patientlist';const isCR=view==='clinical';const isDC=view==='doctors';const isSV=view==='servicelist';const isPK=view==='packagelist';const isBT=view==='batchlist';const isSU=view==='supplierlist';const isIV=view==='invlist';const isPY=view==='paylist';const isRF=view==='reflist';const isUS=view==='userlist';const isPO=view==='polist';const isGR=view==='goodsrecv';const isMV=view==='movelist';const isTR=view==='translist';const isLG=view==='ledger';const isMB=view==='memberlist';const isSC=view==='svccats';const isPH=view==='pricehist';const isSP=view==='svcperf';const isCust=sub.resource==='customers';
+ const view=sub.view||'table';const isWS=view==='workspace';const isFU=view==='followups';const isCL=view==='calllog';const isPR=view==='productlist';const isHUB=view==='hub';const isAP=view==='applist';const isDS=view==='docschedule';const isQU=view==='queue';const isPT=view==='patientlist';const isCR=view==='clinical';const isDC=view==='doctors';const isSV=view==='servicelist';const isPK=view==='packagelist';const isBT=view==='batchlist';const isSU=view==='supplierlist';const isIV=view==='invlist';const isPY=view==='paylist';const isRF=view==='reflist';const isUS=view==='userlist';const isDB=view==='daybook';const isPO=view==='polist';const isGR=view==='goodsrecv';const isMV=view==='movelist';const isTR=view==='translist';const isLG=view==='ledger';const isMB=view==='memberlist';const isSC=view==='svccats';const isPH=view==='pricehist';const isSP=view==='svcperf';const isCust=sub.resource==='customers';
  const [rowsRaw,setRows]=useState<Row[]>([]);const [totalRaw,setTotal]=useState(0);const [loading,setLoading]=useState(true);const [error,setError]=useState('');
  const [q,setQ]=useState(sp.get('q')||'');const [status,setStatus]=useState('');const [page,setPage]=useState(1);const [sort,setSort]=useState('created_at');const [dir,setDir]=useState<'ASC'|'DESC'>('DESC');
  const [ivStat,setIvStat]=useState('');const [ivWhen,setIvWhen]=useState('');const [ivDue,setIvDue]=useState(false);const [ivShow,setIvShow]=useState(40);const [pyStat,setPyStat]=useState('');const [pyWhen,setPyWhen]=useState('');const [pyMethod,setPyMethod]=useState('');const [pyShow,setPyShow]=useState(40);const [rfStat,setRfStat]=useState('');const [rfWhen,setRfWhen]=useState('');const [rfShow,setRfShow]=useState(24);
@@ -144,6 +146,9 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const finishAction=(r:any)=>{
   toast.push('ok',r.message);
   if(r.created?.length)toast.push('info',`Created: ${r.created.map((c:any)=>meta.resources[c.resource]?.singular||c.resource).join(', ')}`);
+  // a sale just happened: offer the paper straight away (one click)
+  const pay=r.created?.find((c:any)=>c.resource==='payments'),invc=r.created?.find((c:any)=>c.resource==='invoices');
+  if(pay||invc)setTimeout(async()=>{try{if(pay){const row=await api<any>(`/modules/payments/${pay.id}`);if(row.status==='verified'&&window.confirm('Payment recorded. Print the receipt now?'))printReceipt(row);}else if(invc){const row=await api<any>(`/modules/invoices/${invc.id}`);if(window.confirm(`Invoice ${row.payload.invoiceNo} is ready. Print it now?`))printInvoice(row);}}catch{/* printing is optional */}},400);
   if(r.data?.url)window.open(r.data.url,'_blank','noopener');
   if(r.data?.view)setResult(r.data.view);
   setAct(null);setDetail(d=>d&&r.record&&r.record.id===d.id?r.record:d);bump();
@@ -181,7 +186,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   setMenu('');setFormErr('');
   if(a.client==='create'){openForm('create',undefined,a.preset||{});return;}
   if(a.client==='export'){exportAll(`revere-${res.key}${a.key==='export_stock'?'-stock':''}.csv`);return;}
-  if(a.client==='print'){row?printRecord(res,row,user?.email):window.print();return;}
+  if(a.client==='print'){if(row&&res.key==='invoices')printInvoice(row);else if(row&&(res.key==='payments'))printReceipt(row);else if(row)printRecord(res,row,user?.email);else window.print();return;}
   if(a.client==='import'){setImportOpen(true);return;}
   if(a.client==='link'){navigateLink(a,row);return;}
   if(a.client==='detail'){if(row){if(a.key==='save_draft')openForm('edit',row);else setDetail(row);}return;}
@@ -1504,7 +1509,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
     <footer className='flex items-center gap-2 mt-4 pt-4 border-t border-slate-100'><span className='text-[12px] text-muted inline-flex items-center gap-1.5'><ClockIcon size={12}/>{usAgo(p.lastLogin)}</span><span className='ml-auto flex items-center gap-1 no-print'><ActionMenu r={r} compact/></span></footer></article>;})}</div>
    {usRows.length>usShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setUsShow(n=>n+30)}>Show more ({usRows.length-usShow} left)</button></div>}</>}
  </div>;
- const main=isUS?usView:isIV?ivView:isPY?pyView:isRF?rfView:isSU?suView:isPO?poView:isGR?grView:isBT?btView:isMV?mvView:isTR?trView:isPK?pkView:isLG?lgView:isMB?mbView:isSV?svView:isSC?scView:isPH?phView:isSP?spView:isDC?dcView:isCR?crView:isPT?ptView:isQU?quView:isDS?dsView:isAP?apView:isHUB?hubView:isPR?prView:isCL?clView:isFU?fuView:isCust&&isWS?<>{custHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading customers…</div>:tableView}</>:isWS?<>{wsHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading leads…</div>:mode==='board'?<KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/>:tableView}</>:extra||(res.key==='customerpackages'&&view==='table'&&layout==='cards'?pkgView:view==='kanban'?<><div className='mb-3 flex gap-2 no-print'><div className='relative max-w-sm flex-1'><Search size={16} className='absolute left-3 top-3 text-muted'/><input className='field pl-9' placeholder='Search pipeline…' value={q} onChange={e=>setQ(e.target.value)}/></div></div><KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/></>
+ const main=isDB?<DayBookView refreshKey={tick}/>:isUS?usView:isIV?ivView:isPY?pyView:isRF?rfView:isSU?suView:isPO?poView:isGR?grView:isBT?btView:isMV?mvView:isTR?trView:isPK?pkView:isLG?lgView:isMB?mbView:isSV?svView:isSC?scView:isPH?phView:isSP?spView:isDC?dcView:isCR?crView:isPT?ptView:isQU?quView:isDS?dsView:isAP?apView:isHUB?hubView:isPR?prView:isCL?clView:isFU?fuView:isCust&&isWS?<>{custHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading customers…</div>:tableView}</>:isWS?<>{wsHeader}{loading&&!rowsRaw.length?<div className='panel text-muted'>Loading leads…</div>:mode==='board'?<KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/>:tableView}</>:extra||(res.key==='customerpackages'&&view==='table'&&layout==='cards'?pkgView:view==='kanban'?<><div className='mb-3 flex gap-2 no-print'><div className='relative max-w-sm flex-1'><Search size={16} className='absolute left-3 top-3 text-muted'/><input className='field pl-9' placeholder='Search pipeline…' value={q} onChange={e=>setQ(e.target.value)}/></div></div><KanbanView res={res} rows={rows} onOpen={setDetail} onMove={moveCard} renderMenu={r=><ActionMenu r={r} compact/>}/></>
   :view==='calendar'?<>{res.key==='appointments'&&<TodayReport doctor={calDoctor} refreshKey={tick}/>}<CalendarView res={res} rows={rows} dateField={sub.dateField||res.dateField||''} onRange={(f,t)=>setRange(r=>r[0]===f&&r[1]===t?r:[f,t])} onOpen={setDetail} filters={calendarFilters} onSlot={dt=>{if(canDo('create')&&!res.noCreate)openForm('create',undefined,{[sub.dateField||res.dateField||'']:dt,...(calDoctor?{doctor:calDoctor}:{})})}}/></>
   :view==='gallery'?<GalleryView res={res} rows={rows} onOpen={setDetail}/>:tableView);
 

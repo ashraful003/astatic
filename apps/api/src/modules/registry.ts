@@ -6,7 +6,7 @@ export type ActionDef={key:string;label:string;scope:'row'|'page'|'bulk';inputs?
  client?:'create'|'export'|'print'|'import'|'link'|'preview'|'detail';link?:string;preset?:Record<string,any>;tone?:'danger'|'primary'|'good'};
 export type ResourceDef={key:string;label:string;singular:string;fields:FieldDef[];statuses:string[];titleField:string;columns:string[];immutable?:boolean;archiveOnly?:boolean;
  formFields?:string[];lockedStatuses?:string[];lockedAllow?:string[];autoNumber?:{field:string;prefix:string};clinical?:boolean;dateField?:string;noCreate?:boolean;confirmEdit?:boolean;actions:ActionDef[]};
-export type SubDef={slug:string;label:string;resource:string;view?:'table'|'kanban'|'calendar'|'analytics'|'gallery'|'availability'|'duplicates'|'matrix'|'audit'|'overview'|'import'|'inbox'|'platforms'|'report'|'workspace'|'distribute'|'insights'|'agentreport'|'followups'|'calllog'|'reorder'|'productlist'|'hub'|'orgsetup'|'applist'|'docschedule'|'queue'|'patientlist'|'clinical'|'doctors'|'servicelist'|'svccats'|'pricehist'|'svcperf'|'packagelist'|'ledger'|'memberlist'|'batchlist'|'movelist'|'translist'|'supplierlist'|'polist'|'goodsrecv'|'invlist'|'paylist'|'reflist'|'userlist';
+export type SubDef={slug:string;label:string;resource:string;view?:'table'|'kanban'|'calendar'|'analytics'|'gallery'|'availability'|'duplicates'|'matrix'|'audit'|'overview'|'import'|'inbox'|'platforms'|'report'|'workspace'|'distribute'|'insights'|'agentreport'|'followups'|'calllog'|'reorder'|'productlist'|'hub'|'orgsetup'|'applist'|'docschedule'|'queue'|'patientlist'|'clinical'|'doctors'|'servicelist'|'svccats'|'pricehist'|'svcperf'|'packagelist'|'ledger'|'memberlist'|'batchlist'|'movelist'|'translist'|'supplierlist'|'polist'|'goodsrecv'|'invlist'|'paylist'|'reflist'|'userlist'|'daybook';
  filter?:{status?:string[];where?:Record<string,any>;whereNot?:Record<string,any>;special?:'overdue'|'lowstock'|'expiring'|'pkgexpiring'|'social'|'unassigned'};roles?:string[];columns?:string[];groupBy?:string;dateField?:string;openCreate?:boolean;help?:string};
 export type ModuleDef={key:string;label:string;group:string;icon:string;submodules:SubDef[]};
 
@@ -300,7 +300,8 @@ export const MODULES:ModuleDef[]=[
  {key:'invoices',label:'Billing',group:'Finance',icon:'Receipt',submodules:[
   S('invoice-list','Invoices','invoices',{view:'invlist',help:'Every bill: what is owed, what is paid, and the next step. Open an invoice to see its items.'}),
   S('payments','Payments','payments',{view:'paylist',help:'Money received, by day and by method.'}),
-  S('refund-requests','Refunds','refunds',{view:'reflist',help:'Money going back to customers, from request to payout.'})]},
+  S('refund-requests','Refunds','refunds',{view:'reflist',help:'Money going back to customers, from request to payout.'}),
+  S('accounts','Accounts','expenses',{view:'daybook',help:'Every taka in and out: sales received, refunds and expenses, with profit and what customers still owe. Use Add Expense to record what you spend.'})]},
  {key:'reports',label:'Reports & Analytics',group:'Insights',icon:'BarChart3',submodules:[
   S('reports','Reports','invoices',{view:'report'})]},
  {key:'users',label:'Users & Roles',group:'Administration',icon:'ShieldCheck',submodules:[S('user-list','Users','users',{view:'userlist',help:'Everyone who can log in. Create a login, change a role, or switch access off.'}),
