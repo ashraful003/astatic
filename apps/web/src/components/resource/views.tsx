@@ -5,7 +5,7 @@ import {api} from '@/lib/api';
 import {useMeta,Resource,Row,Sub} from '@/lib/meta';
 import {fmtValue,money,pretty,tone,titleCase,downloadCsv,fmtDate} from '@/lib/format';
 import {parseCsv} from '@/lib/csv';
-import {parseXlsx} from '@/lib/xlsx';
+import {parseXlsx,downloadXlsx} from '@/lib/xlsx';
 import {useToast} from '../ui';
 
 export const Status=({s}:{s:string})=><span className={`status ${tone(s)}`}>{pretty(s)}</span>;
@@ -267,21 +267,80 @@ const SAMPLES:Record<string,{keys:string[];rows:string[][]}>={
  leads:{keys:['name','phone','email','source','interestedService','priority','notes'],rows:[
   ['Ayesha Rahman','01711000001','ayesha@example.com','Facebook','Hydrafacial','high','Asked about price and packages'],
   ['Tahmina Akter','01811000002','tahmina@example.com','Instagram','Laser Hair Removal','medium','Wants a weekend slot'],
-  ['Nusrat Jahan','01911000003','nusrat@example.com','Website','Acne Treatment','medium','Filled the contact form'],
-  ['Farhana Islam','01611000004','','WhatsApp','PRP Hair Fall','low','Messaged about hair fall'],
-  ['Sadia Karim','01511000005','sadia@example.com','Referral','Microneedling','high','Referred by an existing customer']]}
+  ['Nusrat Jahan','01911000003','nusrat@example.com','Website','Chemical Peel, Microneedling','medium','Filled the contact form'],
+  ['Farhana Islam','01611000004','','WhatsApp','PRP Hair Therapy','low','Messaged about hair fall'],
+  ['Sadia Karim','01511000005','sadia@example.com','Referral','Dermal Filler','high','Referred by an existing customer']]},
+ customers:{keys:['name','phone','email','source','notes'],rows:[
+  ['Rubina Yasmin','01712000001','rubina@example.com','Facebook','Prefers evening appointments'],
+  ['Mim Akter','01812000002','mim@example.com','Instagram','Allergic to fragrance'],
+  ['Lamia Tasnim','01912000003','','Walk-in','Came with her sister'],
+  ['Shirin Sultana','01612000004','shirin@example.com','Referral','VIP, books monthly'],
+  ['Popy Das','01512000005','popy@example.com','Website','Interested in packages']]},
+ patients:{keys:['name','phone','email','dateOfBirth','gender','bloodGroup','address','allergies'],rows:[
+  ['Ayesha Rahman','01711000001','ayesha@example.com','1992-04-18','Female','B+','House 12, Road 5, Dhanmondi, Dhaka','None known'],
+  ['Kamal Uddin','01811000010','','1985-11-02','Male','O+','Uttara Sector 7, Dhaka','Penicillin'],
+  ['Tahmina Akter','01911000011','tahmina@example.com','1996-01-25','Female','A+','Gulshan 2, Dhaka',''],
+  ['Imran Hossain','01611000012','imran@example.com','1990-07-09','Male','AB+','Mirpur 10, Dhaka','Latex'],
+  ['Sadia Karim','01511000013','sadia@example.com','1999-12-30','Female','O-','Banani, Dhaka','']]},
+ services:{keys:['name','category','duration','price','discountPercent','description'],rows:[
+  ['Hydrafacial','Facial','60','4500','0','Deep cleansing and hydration facial'],
+  ['Chemical Peel','Skin treatment','45','3500','10','Light peel for tone and texture'],
+  ['Laser Hair Removal (Underarm)','Laser','30','2500','0','Single session, underarm'],
+  ['PRP Hair Therapy','Hair','60','8000','0','Platelet-rich plasma for hair fall'],
+  ['Skin Consultation','Consultation','30','1000','0','First visit consultation with a doctor']]},
+ products:{keys:['name','sku','category','unit','quantity','reorderLevel','unitCost','sellingPrice'],rows:[
+  ['Vitamin C Serum 30ml','VITC-30','Skin care','bottle','20','5','700','1200'],
+  ['Sunscreen SPF50','SUN-50','Skin care','tube','35','10','450','850'],
+  ['Hyaluronic Acid Gel','HYA-10','Treatment','vial','15','4','1800','3200'],
+  ['Numbing Cream','NUM-15','Treatment','tube','12','3','300','600'],
+  ['Disposable Gloves (box)','GLV-100','Supplies','box','40','10','250','400']]},
+ suppliers:{keys:['name','contactPerson','phone','email','address','paymentTerms'],rows:[
+  ['Dhaka Derma Supplies','Mr. Rahim','01711223344','orders@dhakaderma.example','Motijheel, Dhaka','Net 15'],
+  ['Skin Science BD','Ms. Nabila','01811223355','sales@skinscience.example','Banani, Dhaka','Net 30'],
+  ['Medi Care Traders','Mr. Habib','01911223366','info@medicare.example','Chattogram','Cash on delivery'],
+  ['Glow Imports','Ms. Farzana','01611223377','hello@glow.example','Gulshan, Dhaka','Net 7'],
+  ['Clinic Essentials','Mr. Sohel','01511223388','sales@clinicessentials.example','Mirpur, Dhaka','Net 15']]},
+ expenses:{keys:['title','category','payee','date','amount','method','notes'],rows:[
+  ['Clinic rent - November','Rent','Landlord','2026-11-01','60000','bank_transfer','Monthly rent'],
+  ['Electricity bill','Utilities','DESCO','2026-11-05','8500','cash','October bill'],
+  ['Cleaning supplies','Supplies','Mr. Karim','2026-11-07','2300','cash',''],
+  ['Staff snacks','Office','Local shop','2026-11-08','1200','cash',''],
+  ['Facebook ads','Marketing','Meta','2026-11-10','15000','card','Eid offer campaign']]}
 };
+// five tidy example rows for any other form, made from its own field types
+const autoSample=(fields:Resource['fields']):{keys:string[];rows:string[][]}=>{
+ const use=fields.filter(f=>['text','number','currency','date','select','email','phone'].includes(f.type)).slice(0,8);
+ const val=(f:any,i:number)=>f.type==='select'?(f.options?.[i%f.options.length]||''):f.type==='number'||f.type==='currency'?String((i+1)*10):f.type==='date'?`2026-11-${String(10+i).padStart(2,'0')}`:f.type==='email'?`example${i+1}@example.com`:f.type==='phone'?`0171100000${i+1}`:`${f.label} ${i+1}`;
+ return {keys:use.map(f=>f.key),rows:[0,1,2,3,4].map(i=>use.map(f=>val(f,i)))};
+};
+const hint=(f:any)=>f.type==='select'?`One of: ${(f.options||[]).join(', ')}`:f.type==='list'?'Several values separated by commas':f.type==='date'?'Date as YYYY-MM-DD, e.g. 2026-11-20':f.type==='datetime'?'Date and time, e.g. 2026-11-20 14:30':f.type==='phone'?'Bangladesh mobile, e.g. 01711000001':f.type==='email'?'A valid email address':f.type==='number'||f.type==='currency'?'A number only (no ৳ or commas)':f.type==='boolean'?'Yes or No':'Plain text';
 export function ImportPanel({res,onDone}:{res:Resource;onDone:()=>void}){
  const toast=useToast();const [headers,setHeaders]=useState<string[]>([]);const [data,setData]=useState<string[][]>([]);const [map,setMap]=useState<Record<string,string>>({});const [prev,setPrev]=useState<any>(null);const [busy,setBusy]=useState(false);
  const fields=res.fields.filter(f=>!f.readOnly&&!f.hidden&&f.type!=='file'&&f.type!=='secret');
  const onFile=async(f:File)=>{let rows:string[][];try{rows=/\.xlsx$/i.test(f.name)?await parseXlsx(await f.arrayBuffer()):parseCsv(await f.text());}catch(e:any){toast.push('err',e.message||'Could not read this file');return;}if(rows.length<2){toast.push('err','The file needs a header row and at least one data row');return;}
   const h=rows[0].map(x=>x.trim());setHeaders(h);setData(rows.slice(1));setPrev(null);
   const m:Record<string,string>={};for(const fl of fields){const hit=h.find(x=>x.toLowerCase().replace(/[^a-z]/g,'')===fl.key.toLowerCase()||x.toLowerCase().replace(/[^a-z]/g,'')===fl.label.toLowerCase().replace(/[^a-z]/g,''));if(hit)m[fl.key]=hit;}setMap(m);};
- const build=()=>data.map(r=>{const o:Record<string,any>={};for(const [k,h] of Object.entries(map)){const i=headers.indexOf(h);if(i>=0&&r[i]!=='')o[k]=r[i];}return o;});
+ // tidy what Excel does to cells: lost leading zero on phones, dates as serial numbers, any-case choices, Yes/No ticks
+ const tidy=(f:any,v:string)=>{let x=String(v).trim();if(f.type==='phone'&&/^\d{10}$/.test(x))x='0'+x;
+  if((f.type==='date'||f.type==='datetime')&&/^\d{5}(\.\d+)?$/.test(x)){const ms=Math.round((Number(x)-25569)*864e5);const d=new Date(ms);const iso=d.toISOString();x=f.type==='date'?iso.slice(0,10):iso.slice(0,16);}
+  if(f.type==='select'&&f.options){const hit=f.options.find((o:string)=>o.toLowerCase().replace(/[^a-z0-9]/g,'')===x.toLowerCase().replace(/[^a-z0-9]/g,''));if(hit)x=hit;}
+  if(f.type==='boolean')return /^(y|yes|true|1)$/i.test(x);
+  return x;};
+ const build=()=>data.map(r=>{const o:Record<string,any>={};for(const [k,h] of Object.entries(map)){const i=headers.indexOf(h);const f=fields.find(z=>z.key===k);if(i>=0&&r[i]!=='')o[k]=f?tidy(f,r[i]):r[i];}return o;});
  const run=async(preview:boolean)=>{setBusy(true);try{const r=await api<any>(`/modules/${res.key}/import`,{method:'POST',body:JSON.stringify({rows:build(),preview})});if(preview)setPrev(r);else{toast.push(r.failed?'info':'ok',`${r.created} imported, ${r.failed} failed${r.warnings?.length?`. Duplicates flagged: ${r.warnings.length}`:''}`);onDone();setData([]);setHeaders([]);setPrev(null);}}catch(e:any){toast.push('err',e.message)}finally{setBusy(false)}};
- const sample=SAMPLES[res.key];
- const template=()=>{if(sample){const cols=sample.keys.map(k=>({key:k,label:fields.find(f=>f.key===k)?.label||k}));downloadCsv(`${res.key}-sample.csv`,cols,sample.rows.map(r=>Object.fromEntries(sample.keys.map((k,i)=>[k,r[i]]))));}else downloadCsv(`${res.key}-template.csv`,fields.map(f=>({key:f.key,label:f.label})),[]);};
- return <div className='p-6'><div className='flex flex-wrap gap-2 items-center mb-4'><label className='btn-outline cursor-pointer'><Upload size={14}/> Choose Excel / CSV file<input type='file' accept='.xlsx,.csv,text/csv' className='hidden' onChange={e=>{const f=e.target.files?.[0];if(f)onFile(f);e.target.value='';}}/></label><button className='btn-outline' onClick={template}><Download size={14}/> {sample?'Download sample file':'Download template'}</button><span className='text-xs text-muted'>.xlsx or .csv · first row = column names · max 2,000 rows{sample?' · the sample has 5 example leads':''}.</span></div>
+ const sample=SAMPLES[res.key]||autoSample(fields);
+ // a real Excel file: sheet 1 = the sheet to fill (headers match the form + 5 example rows), sheet 2 = how to fill each column
+ const template=()=>{
+  const cols=sample.keys.map(k=>fields.find(f=>f.key===k)).filter(Boolean) as any[];
+  const head=cols.map(f=>f.label+(f.required?' *':''));
+  const cleanHead=cols.map(f=>f.label);
+  const data=[cleanHead,...sample.rows.map(r=>cols.map(f=>r[sample.keys.indexOf(f.key)]??''))];
+  const info=[['Column','Required?','What to type','Example'],...cols.map(f=>[f.label,f.required?'Yes':'No',hint(f),sample.rows[0][sample.keys.indexOf(f.key)]||'']),
+   ['','','',''],['How to use','','',''],['1','Keep the first row (the column names) exactly as it is.','',''],['2','Delete the 5 example rows and type your own, one person or item per row.','',''],['3','Save the file as .xlsx and upload it on the same page. Up to 2,000 rows.','',''],['4','Columns marked Yes in “Required?” must be filled, otherwise that row is skipped.','','']];
+  void head;
+  downloadXlsx(`${res.key}-upload-sample.xlsx`,[{name:'Fill this sheet',rows:data,widths:cols.map(f=>Math.max(16,Math.min(34,String(f.label).length+12)))},{name:'How to fill',rows:info,widths:[26,12,60,34],note:false}]);
+ };
+ return <div className='p-6'><div className='flex flex-wrap gap-2 items-center mb-4'><label className='btn-outline cursor-pointer'><Upload size={14}/> Upload Excel file<input type='file' accept='.xlsx,.csv,text/csv' className='hidden' onChange={e=>{const f=e.target.files?.[0];if(f)onFile(f);e.target.value='';}}/></label><button className='btn-outline' onClick={template}><Download size={14}/> Download Excel sample</button><span className='text-xs text-muted'>The sample has the right columns and 5 example rows, plus a “How to fill” sheet. Fill it, save as .xlsx, upload here (max 2,000 rows; .csv also works).</span></div>
   {headers.length>0&&<><h4 className='font-semibold text-sm mb-2'>Map columns</h4><div className='grid md:grid-cols-2 gap-3 mb-4'>{fields.map(f=><div key={f.key}><label className='label'>{f.label}{f.required&&' *'}</label><select className='field' value={map[f.key]||''} onChange={e=>setMap(m=>({...m,[f.key]:e.target.value}))}><option value=''>— not imported —</option>{headers.map(h=><option key={h}>{h}</option>)}</select></div>)}</div>
   <div className='flex gap-2 mb-3'><button className='btn-outline' disabled={busy} onClick={()=>run(true)}>Preview validation</button><button className='btn-primary' disabled={busy||!prev||prev.valid===0} onClick={()=>run(false)}>Import {prev?`${prev.valid} valid row(s)`:''}</button></div>
   {prev&&<div className='rounded-xl border border-slate-100 p-3 text-sm'><p><b>{prev.total}</b> rows · <span className='text-green-700'>{prev.valid} valid</span> · <span className='text-red-600'>{prev.invalid} invalid</span> (invalid rows are skipped on import)</p>{prev.errors.slice(0,8).map((e:any)=><p key={e.row} className='text-xs text-red-600 mt-1'>Row {e.row}: {e.message}</p>)}</div>}</>}</div>;

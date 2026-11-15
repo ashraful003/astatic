@@ -73,7 +73,7 @@ def('tasks','Follow-ups & Tasks','Task',['title*','type:s(Call|WhatsApp|Email|Vi
  row('unreachable','Unreachable',{from:['pending','escalated'],to:'unreachable',in:['note']}),row('escalate','Escalate',{from:['pending'],to:'escalated',confirm:'Notify the manager about this task?'})],{dateField:'dueDate'});
 def('customers','Customers','Customer',['name*','phone*:p','email:e','source','branchVisits:n','tags:l','vip:b','lifetimeValue:c!','marketingConsent:b','preferences:x','notes:x','mergedInto!#'],
  ['active','inactive','archived','merged'],['name','phone','email','source','tags','vip','lifetimeValue','status'],[
- page('create','Add Customer',{client:'create'}),page('import','Import Customers',{client:'import'}),exportPage,
+ page('create','Add Customer',{client:'create'}),page('import','Import Excel',{client:'import'}),exportPage,
  row('view360','View 360',{client:'detail'}),row('add_tag','Add Tag',{in:['tag*']}),row('create_segment','Create Segment',{in:['segmentName*']}),
  row('send_message','Send Message',{in:['channel*:s(WhatsApp|Email|SMS)','message*:x']}),row('book_appointment','Book Appointment',{client:'link',link:'@appointments:appointment-list',preset:{customer:'$name'}}),
  row('add_feedback','Add Feedback',{in:['rating*:n','comment:x']}),note,row('toggle_vip','Toggle VIP',{}),
@@ -136,7 +136,7 @@ def('schedules','Doctor Schedules','Schedule',['doctor*','type:s(available|block
 
 // ───────────── Patients & EMR
 def('patients','Patients','Patient',['patientCode!','name*','phone*:p','email:e','dateOfBirth:d','gender:s(Female|Male|Other)','bloodGroup','emergencyContact','address','allergies','alerts','medicalHistory:x','customerId!#'],['active','inactive','archived'],['patientCode','name','phone','gender','allergies','status'],[
- page('create','Register Patient',{client:'create'}),exportPage,
+ page('create','Register Patient',{client:'create'}),page('import','Import Excel',{client:'import'}),exportPage,
  row('view_history','View History',{client:'detail'}),row('book','Book Appointment',{client:'link',link:'@appointments:appointment-list',preset:{patient:'$name',customer:'$name'}}),
  row('add_note','Add Note',{in:['note*:x'],roles:[...CLIN,'nurse','therapist','branch_manager']}),row('print_profile','Print Profile',{client:'print'}),archive],{archiveOnly:true,autoNumber:{field:'patientCode',prefix:'PT'}});
 def('patientfiles','Patient Files','File',['patient*','fileName*','kind:s(photo|document)','category','treatment','file:f','sizeKb:n!','mimeType!','uploadedBy!'],['active','archived'],['patient','fileName','kind','category','treatment','sizeKb'],[page('create','Upload File',{client:'create'}),exportPage,archive],{clinical:true});
@@ -166,7 +166,7 @@ def('attendance','Attendance','Attendance',['staff*','date*:d','checkIn:tm','che
 
 // ───────────── Services & Packages
 def('services','Services','Service',['name*','category','description:x','duration:n','bufferMinutes:n','price:c','discountPercent:n','taxRate:n','branches:l','doctors:l','requiresConsultation:b','preparation:x'],['active','inactive','archived'],['name','category','duration','price','discountPercent','doctors','status'],[
- page('create','Add Service',{client:'create'}),page('add_category','Add Category',{client:'link',link:'categories'}),exportPage,
+ page('create','Add Service',{client:'create'}),page('import','Import Excel',{client:'import'}),page('add_category','Add Category',{client:'link',link:'categories'}),exportPage,
  row('set_price','Set Price',{in:['newPrice*:c','effectiveFrom*:d','reason']}),row('set_discount','Set Discount',{in:['discountPercent*:n','reason']}),row('assign_doctor','Assign Doctor',{in:['doctor*']}),row('set_availability','Set Availability',{in:['branch*','branchPrice:c']}),
  row('activate','Activate',{from:['inactive'],to:'active'}),row('deactivate','Deactivate',{from:['active'],to:'inactive'}),row('performance','View Performance',{client:'link',link:'performance'}),del],{archiveOnly:true});
 def('servicecategories','Categories','Category',['name*','description:x'],STATUS_COMMON,['name','description','status'],[page('create','Add Category',{client:'create'}),exportPage,del]);
@@ -189,7 +189,7 @@ def('memberships','Memberships','Membership',['customer*','tier:s(Silver|Gold|Pl
 
 // ───────────── Inventory
 def('products','Products','Product',['name*','sku*','category','unit','quantity:n','reorderLevel:n','reorderQty:n','unitCost:c','sellingPrice:c','taxRate:n','supplier','location','expiryDate:d'],['active','blocked','archived'],['name','sku','category','quantity','reorderLevel','unitCost','sellingPrice','status'],[
- page('create','Add Product',{client:'create'}),exportPage,page('export_stock','Export Stock Report',{client:'export'}),
+ page('create','Add Product',{client:'create'}),page('import','Import Excel',{client:'import'}),exportPage,page('export_stock','Export Stock Report',{client:'export'}),
  row('stock_in','Stock In',{in:['quantity*:n','batchNo*','expiryDate*:d','supplier','reason'],roles:INV,from:['active','blocked']}),
  row('stock_out','Stock Out',{in:['quantity*:n','reason*:s(sale|dispense|damage|internal use|return to supplier)'],from:['active'],roles:[...INV,'receptionist','doctor','nurse','therapist','accountant']}),
  row('adjust_stock','Adjust Stock',{in:['adjustment*:n','reason*'],roles:INV}),row('reorder','Reorder',{roles:INV,confirm:'Create a draft purchase order for this product?'}),row('view_batches','View Batches',{client:'link',link:'batch-expiry'}),row('view_movement','View Movement',{client:'link',link:'stock-movement'}),
@@ -202,7 +202,7 @@ def('transfers','Stock Transfers','Transfer',['transferNo!','product*','quantity
  page('create','Transfer Stock',{client:'create'}),exportPage,row('approve','Approve Transfer',{from:['requested'],to:'approved',roles:INV,tone:'good'}),row('dispatch','Dispatch',{from:['approved'],roles:INV}),
  row('receive','Receive',{from:['dispatched'],in:['receivedQty*:n']}),row('resolve_variance','Resolve Variance',{from:['variance'],in:['note*'],to:'received'}),row('cancel','Cancel',{from:['requested','approved'],to:'cancelled'})],{autoNumber:{field:'transferNo',prefix:'TR'}});
 def('suppliers','Suppliers','Supplier',['name*','contactPerson','phone:p','email:e','address','paymentTerms','notes:x'],STATUS_COMMON,['name','contactPerson','phone','email','paymentTerms','status'],[
- page('create','Add Supplier',{client:'create'}),exportPage,row('create_po','Create PO',{client:'link',link:'@suppliers:purchase-orders',preset:{supplier:'$name'}}),del],{archiveOnly:true});
+ page('create','Add Supplier',{client:'create'}),page('import','Import Excel',{client:'import'}),exportPage,row('create_po','Create PO',{client:'link',link:'@suppliers:purchase-orders',preset:{supplier:'$name'}}),del],{archiveOnly:true});
 def('purchaseorders','Purchase Orders','Purchase order',['poNumber!','supplier*','orderDate:d','expectedDate:d','total:c!','lines:l!#','emailedAt:dt!','supplierInvoiceNo','supplierInvoice:f','notes:x'],['draft','submitted','approved','ordered','partially_received','received','cancelled'],['poNumber','supplier','orderDate','expectedDate','total','status'],[
  page('create','Create PO',{client:'create'}),exportPage,row('add_item','Add Items',{from:['draft'],in:['product*','quantity*:n','unitCost*:c']}),row('submit','Submit',{from:['draft']}),
  row('approve','Approve',{from:['submitted'],roles:INV,tone:'good'}),row('email_supplier','Send Email',{from:['approved','ordered'],in:['toEmail*:e']}),row('upload_invoice','Upload Purchase Invoice',{in:['supplierInvoiceNo*','file*:f']}),
@@ -225,7 +225,7 @@ def('refunds','Refunds','Refund',['refundNo!','invoiceNo*','customer','amount*:c
  page('create','Request Refund',{client:'create'}),exportPage,row('approve','Approve',{from:['requested'],roles:FIN,tone:'good'}),row('reject','Reject',{from:['requested'],in:['reason*'],to:'rejected',roles:FIN,tone:'danger'}),
  row('process','Process',{from:['approved'],roles:FIN,confirm:'Process this refund?'}),row('print','Print',{client:'print'})],{autoNumber:{field:'refundNo',prefix:'RF'}});
 def('expenses','Expenses','Expense',['title*','category','payee','date*:d','amount*:c','method:s(cash|bank_transfer|bkash|nagad|card)','branch','attachment:f','notes:x'],['pending','approved','paid','rejected'],['title','category','payee','date','amount','method','status'],[
- page('create','Add Expense',{client:'create'}),exportPage,row('approve','Approve',{from:['pending'],to:'approved',roles:FIN}),row('reject','Reject',{from:['pending'],to:'rejected',in:['reason'],roles:FIN}),row('mark_paid','Mark Paid',{from:['approved'],to:'paid'})]);
+ page('create','Add Expense',{client:'create'}),page('import','Import Excel',{client:'import'}),exportPage,row('approve','Approve',{from:['pending'],to:'approved',roles:FIN}),row('reject','Reject',{from:['pending'],to:'rejected',in:['reason'],roles:FIN}),row('mark_paid','Mark Paid',{from:['approved'],to:'paid'})]);
 def('expensecategories','Expense Categories','Category',['name*','description:x'],STATUS_COMMON,['name','description','status'],[page('create','Add Category',{client:'create'}),exportPage,archive]);
 def('cashsessions','Cash Register','Register session',['register*','openedBy','openingFloat:c','cashIn:c!','cashOut:c!','expected:c!','counted:c!','variance:c!','openedAt:dt!','closedAt:dt!','branch','notes:x'],['open','closed','pending_review','approved'],['register','openedBy','openingFloat','expected','counted','variance','openedAt','status'],[
  page('open','Open Register',{in:['register*','openingFloat*:c'],tone:'primary'}),exportPage,
