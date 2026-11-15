@@ -3,6 +3,7 @@ import {useCallback,useEffect,useMemo,useState} from 'react';
 import {Minus,Plus,Shuffle,Users,CheckCircle2,Inbox,PhoneOff,PhoneCall,Briefcase,Search,RotateCcw} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useToast} from '../ui';
+import {useLive} from '@/lib/live';
 
 type Agent={name:string;open:number;untouched:number;callsToday:number};
 type Src={source:string;unassigned:number;uncontacted:number};
@@ -17,6 +18,7 @@ export default function DistributeView({refreshKey,onDone}:{refreshKey:number;on
 
  const load=useCallback(()=>{setErr('');api<Ov>('/system/distribution').then(r=>{setD(r);setOn(o=>{const n:Record<string,boolean>={};r.agents.forEach(a=>{n[a.name]=o[a.name]??true;});return n;});}).catch(e=>setErr(e.message));},[]);
  useEffect(()=>{load()},[load,refreshKey]);
+ useLive(()=>{if(!busy)load();},30000);
 
  // the pool follows the source chip and the "re-divide not-yet-called leads" tick
  const poolOf=(s:Src)=>s.unassigned+(again?s.uncontacted:0);

@@ -14,6 +14,7 @@ import {useAuth} from '../AuthProvider';
 import {PlatformsView,InboxView} from './social';
 import DistributeView from './DistributeView';
 import DayBookView from './DayBookView';
+import {useLive} from '@/lib/live';
 import InsightsView from './InsightsView';
 import AgentReportView from './AgentReportView';
 import ReorderView from './ReorderView';
@@ -98,6 +99,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const refreshLookups=()=>{lookupCache.current={};needLookups(form&&res?res.fields:(act?.action.inputs||[]));};
  const limit=isWS||isFU||isCL||isPR||isHUB||isAP||isDS||isQU||isPT||isCR||isDC||isSV||isSC||isPH||isSP||isPK||isLG||isMB||isBT||isMV||isTR||isSU||isPO||isGR||isIV||isPY||isRF||isUS?1000:view==='table'?20:view==='gallery'?60:1000;
  const bump=()=>setTick(t=>t+1);
+ useLive(()=>{if(!form&&!act&&!detail&&!importOpen)bump();},30000); // new leads, payments and changes by colleagues appear on their own
  useEffect(()=>{loadDc()},[loadDc,tick]);
  useEffect(()=>{loadPo()},[loadPo,tick]); // eslint-disable-line
  const formFields=form&&res?res.fields.filter(f=>!f.readOnly&&!f.hidden&&(!res.formFields||res.formFields.includes(f.key))):[];

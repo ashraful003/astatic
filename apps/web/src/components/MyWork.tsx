@@ -7,6 +7,7 @@ import {api} from '@/lib/api';
 import {useAuth} from '@/components/AuthProvider';
 import {Modal,useToast} from '@/components/ui';
 import LogPanel from '@/components/LogPanel';
+import {useLive} from '@/lib/live';
 import {pretty,fmtDate} from '@/lib/format';
 
 type CallRow={outcome:string;channel?:string;tags?:string[];summary:string;calledAt:string;minutes?:number};
@@ -30,6 +31,7 @@ export default function MyWork({agent}:{agent?:string}){
  const [tab,setTab]=useState('todo');const [q,setQ]=useState('');const [highOnly,setHighOnly]=useState(false);const [openKey,setOpenKey]=useState('');
  const load=useCallback(()=>{setErr('');return api(`/system/my-work${agent?`?agent=${encodeURIComponent(agent)}`:''}`).then(setD).catch(e=>setErr(e.message))},[agent]);
  useEffect(()=>{load()},[load]);
+ useLive(()=>{if(!openKey&&!view)load();},30000); // new leads and follow-ups show up without pressing Refresh
  const quick=async(action:string,body:any,okMsg:string)=>{if(!view)return;setWbusy(true);try{const r:any=await api(`/modules/leads/${view.id}/actions/${action}`,{method:'POST',body:JSON.stringify(body)});toast.push('ok',r.message||okMsg);setMode('');setView(null);load();}catch(e:any){toast.push('err',e.message)}finally{setWbusy(false)}};
  const openView=(l:Lead)=>{setView(l);setMode('');setStage('');setFuTitle(`Call back ${l.name}`);setFuDate('');setLostWhy('');};
  const dayS=(()=>{const t=new Date();return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;})();

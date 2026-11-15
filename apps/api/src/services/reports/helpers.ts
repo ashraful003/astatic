@@ -4,7 +4,7 @@ import {Ctx,Out,ColType,col,T,n,r2,pc,lc,same,cdate,DATE,today,addDays} from './
 export const IV=(r:Row)=>!['draft','cancelled'].includes(r.status);
 // money received, net of refunds (a refund is a negative 'refunded' ledger row)
 export const PAID=(r:Row)=>(r.status==='verified'&&n(r.payload.amount)>0)||(r.status==='refunded'&&n(r.payload.amount)<0);
-export const EXP=(r:Row)=>r.status!=='rejected';
+export const EXP=(r:Row)=>['approved','paid'].includes(r.status); // pending expenses are not counted until approved
 export const DONE=(r:Row)=>r.status==='completed';
 export const fmt=(v:any,t?:ColType)=>t==='money'?`৳ ${Number(v||0).toLocaleString('en-BD',{maximumFractionDigits:2})}`:t==='pct'?`${v}%`:T(v);
 /** key/value style report (executive KPIs, statements) */

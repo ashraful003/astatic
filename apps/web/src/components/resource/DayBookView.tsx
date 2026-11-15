@@ -4,6 +4,7 @@ import {Download,Search,ArrowDownLeft,ArrowUpRight,Wallet,TrendingUp,Receipt} fr
 import {api} from '@/lib/api';
 import {money,fmtDate,downloadCsv,pretty} from '@/lib/format';
 import {BarChart} from '../reports/charts';
+import {useLive} from '@/lib/live';
 
 type Entry={ts:string;id:string;date:string;type:'sale'|'refund'|'expense';ref:string;party:string;method:string;note:string;inn:number;out:number;state:string};
 const pad=(n:number)=>String(n).padStart(2,'0');
@@ -17,7 +18,8 @@ const TYPE:Record<string,[string,string,string]>={sale:['Sale payment','#2F855A'
 export default function DayBookView({refreshKey}:{refreshKey:number}){
  const [pay,setPay]=useState<any[]|null>(null);const [exp,setExp]=useState<any[]|null>(null);const [inv,setInv]=useState<any[]|null>(null);const [err,setErr]=useState('');
  const [preset,setPreset]=useState('month');const [cf,setCf]=useState('');const [ct,setCt]=useState('');const [kind,setKind]=useState<'all'|'in'|'out'>('all');const [method,setMethod]=useState('');const [q,setQ]=useState('');const [show,setShow]=useState(60);
- useEffect(()=>{setErr('');Promise.all([api<any>('/modules/payments?limit=2000&sort=created_at&dir=DESC'),api<any>('/modules/expenses?limit=1000&sort=created_at&dir=DESC'),api<any>('/modules/invoices?limit=2000')]).then(([a,b,c])=>{setPay(a.data);setExp(b.data);setInv(c.data);}).catch(e=>setErr(e.message));},[refreshKey]);
+ const [liveTick,setLiveTick]=useState(0);useLive(()=>setLiveTick(x=>x+1),60000);
+ useEffect(()=>{setErr('');Promise.all([api<any>('/modules/payments?limit=2000&sort=created_at&dir=DESC'),api<any>('/modules/expenses?limit=1000&sort=created_at&dir=DESC'),api<any>('/modules/invoices?limit=2000')]).then(([a,b,c])=>{setPay(a.data);setExp(b.data);setInv(c.data);}).catch(e=>setErr(e.message));},[refreshKey,liveTick]);
  const [from,to]=useMemo(()=>range(preset,cf,ct),[preset,cf,ct]);
 
  const all:Entry[]=useMemo(()=>{

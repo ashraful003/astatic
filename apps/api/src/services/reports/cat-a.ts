@@ -8,7 +8,7 @@ const sharePct=(res:string)=>M('share','Share %',(rs,c)=>pc(rs.length,c.rows(res
 
 // ═════════ 1. Executive Dashboard
 add(
- {key:'exec-overall',cat:'executive',title:'Overall Business Performance Report',perm:'invoices',desc:'One-page view of revenue, cost, sales funnel and operations',run:async c=>{
+ {key:'exec-overall',cat:'executive',title:'Overall Business Performance Report',perm:'expenses',desc:'One-page view of revenue, cost, sales funnel and operations',run:async c=>{
   await c.need('invoices','payments','expenses','leads','customers','appointments','patients','customerpackages','packageledger');
   const inv=c.rows('invoices',{where:IV}),pay=c.rows('payments',{where:PAID}),exp=c.rows('expenses',{where:EXP}),leads=c.rows('leads'),conv=leads.filter(statusIs('converted'));
   const ap=c.rows('appointments'),done=ap.filter(DONE),noshow=ap.filter(statusIs('no_show')),invoiced=r2(inv.reduce((s,r)=>s+n(r.payload.total),0)),collected=r2(pay.reduce((s,r)=>s+n(r.payload.amount),0)),expense=r2(exp.reduce((s,r)=>s+n(r.payload.amount),0));
@@ -26,7 +26,7 @@ add(
   const rows=[...by.entries()].map(([service,x])=>({service,revenue:r2(x.revenue),qty:x.qty,appts:x.appts})).sort((a,b)=>b.revenue-a.revenue||b.appts-a.appts).slice(0,25).map((r,i)=>({rank:i+1,...r}));
   return {summary:[{label:'Services with activity',value:rows.length,type:'num'},{label:'Top service',value:rows[0]?.service||'—'},{label:'Top revenue',value:rows[0]?.revenue||0,type:'money'}],columns:[col('rank','#','num'),col('service','Service'),col('revenue','Invoiced revenue','money'),col('qty','Units sold','num'),col('appts','Completed appointments','num')],rows,chart:{type:'bar',x:'service',y:['revenue']}};}},
  S('exec-monthly-growth','executive','Monthly Growth Report','invoices','month',[{res:'payments',where:PAID,metrics:[sumM('revenue','Revenue (collected)','amount')]},{res:'leads',metrics:[cnt('New leads','leads')]},{res:'customers',metrics:[cnt('New customers','customers')]},{res:'appointments',metrics:[cnt('Appointments','appointments')]}],{growth:'revenue',chartY:['revenue'],chartType:'bar',span:365}),
- S('exec-yoy','executive','Year-over-Year Growth Report','invoices','year',[{res:'payments',where:PAID,metrics:[sumM('revenue','Revenue (collected)','amount')]},{res:'expenses',where:EXP,metrics:[sumM('expense','Expenses','amount')]},{res:'leads',metrics:[cnt('Leads','leads')]},{res:'customers',metrics:[cnt('New customers','customers')]}],{growth:'revenue',chartY:['revenue','expense'],chartType:'bar',span:1100,desc:'Compares calendar years (default span: last 3 years)'}),
+ S('exec-yoy','executive','Year-over-Year Growth Report','expenses','year',[{res:'payments',where:PAID,metrics:[sumM('revenue','Revenue (collected)','amount')]},{res:'expenses',where:EXP,metrics:[sumM('expense','Expenses','amount')]},{res:'leads',metrics:[cnt('Leads','leads')]},{res:'customers',metrics:[cnt('New customers','customers')]}],{growth:'revenue',chartY:['revenue','expense'],chartType:'bar',span:1100,desc:'Compares calendar years (default span: last 3 years)'}),
 );
 
 // ═════════ 2. Lead & CRM

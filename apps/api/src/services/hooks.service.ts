@@ -196,6 +196,10 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  if(k==='leads'&&!old&&!p.phone&&!p.email&&!p.platformUserId)throw new HttpError(400,'Phone or email is required (social leads may carry a platform user id instead)');
  if(k==='campaigns'&&p.startDate&&p.endDate&&p.endDate<p.startDate)throw new HttpError(400,'End date cannot be before start date');
  if(k==='appointments')await checkAppointment(p,old,actor,ctx);
+ if((k==='services'||k==='suppliers')&&p.name&&(!old||!same(old.payload.name,p.name))){
+  const dupe=await find(k,r=>r.id!==old?.id&&r.status!=='archived'&&same(r.payload.name,p.name));
+  if(dupe)throw new HttpError(409,`${k==='services'?'A service':'A supplier'} called “${p.name}” already exists.`);
+ }
  if(k==='branches'||k==='products'||k==='settings'){
   const f=k==='branches'?'code':k==='products'?'sku':'key';
   if(p[f]&&(await find(k,r=>r.id!==old?.id&&same(r.payload[f],p[f]))))throw new HttpError(409,`${def.fields.find(x=>x.key===f)?.label} "${p[f]}" already exists`);

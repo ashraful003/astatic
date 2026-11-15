@@ -2,6 +2,7 @@
 import {Actor,Row,loadAll} from './store';
 import {clinicToday,clinicNow,clinicDay} from './clock';
 import {today} from './record.service';
+import {can} from './permissions';
 const num=(v:any)=>Number(v)||0;const r2=(n:number)=>Math.round(n*100)/100;
 const pct=(a:number,b:number)=>b?r2(a/b*100):0;
 const DATE_FIELDS=['issueDate','date','dateTime','startDate','paidAt','sessionDate','visitDate','orderDate'];
@@ -23,7 +24,7 @@ export async function buildReport(type:string,actor:Actor,q:{from?:string;to?:st
   for(const r of d.patients)row(bucket(dateOf(r),g)).patients++;
   for(const r of d.invoices.filter(x=>x.status!=='cancelled'&&x.status!=='draft'))row(bucket(dateOf(r),g)).invoiced+=num(r.payload.total);
   for(const r of d.payments.filter(x=>netPay(x)))row(bucket(dateOf(r),g)).collected+=num(r.payload.amount);
-  for(const r of d.expenses.filter(x=>x.status!=='rejected'))row(bucket(dateOf(r),g)).expenses+=num(r.payload.amount);
+  for(const r of d.expenses.filter(x=>['approved','paid'].includes(x.status)))row(bucket(dateOf(r),g)).expenses+=num(r.payload.amount);
   const list=[...rows.values()].sort((a,b)=>b.period.localeCompare(a.period)).map(x=>({...x,invoiced:r2(x.invoiced),collected:r2(x.collected),expenses:r2(x.expenses),net:r2(x.collected-x.expenses)}));
   const sum=(k:string)=>r2(list.reduce((s,x:any)=>s+x[k],0));
   return {type,title:`${type[0].toUpperCase()+type.slice(1)} report`,definitions:['Invoiced = finalized invoice value; Collected = verified payments; Net = Collected − Expenses (not statutory accounting).','Dates use the record\'s business date (issue/payment/appointment date).'],
@@ -62,7 +63,7 @@ export async function buildReport(type:string,actor:Actor,q:{from?:string;to?:st
  if(type==='finance'){
   const d=await get(['invoices','payments','refunds','expenses'],actor,from,to,branch);const inv=d.invoices.filter(i=>!['draft','cancelled'].includes(i.status));
   const methods=new Map<string,number>();for(const p of d.payments.filter(p=>netPay(p)))methods.set(p.payload.method,(methods.get(p.payload.method)||0)+num(p.payload.amount));
-  const invoiced=inv.reduce((s,i)=>s+num(i.payload.total),0),collected=[...methods.values()].reduce((s,v)=>s+v,0),pending=inv.reduce((s,i)=>s+num(i.payload.balance),0),refunds=d.refunds.filter(r=>r.status==='processed').reduce((s,r)=>s+num(r.payload.amount),0),exp=d.expenses.filter(e=>e.status!=='rejected').reduce((s,e)=>s+num(e.payload.amount),0);
+  const invoiced=inv.reduce((s,i)=>s+num(i.payload.total),0),collected=[...methods.values()].reduce((s,v)=>s+v,0),pending=inv.reduce((s,i)=>s+num(i.payload.balance),0),refunds=d.refunds.filter(r=>r.status==='processed').reduce((s,r)=>s+num(r.payload.amount),0),exp=d.expenses.filter(e=>['approved','paid'].includes(e.status)).reduce((s,e)=>s+num(e.payload.amount),0);
   const rows=[...methods.entries()].map(([method,amount])=>({method,amount:r2(amount),share:pct(amount,collected)}));
   return {type,title:'Finance',definitions:['Invoice value = finalized invoices (excl. draft/cancelled). Collected cash = verified payments. Pending = outstanding invoice balances. These are distinct measures.'],
    summary:[{label:'Invoice value',value:r2(invoiced)},{label:'Collected',value:r2(collected)},{label:'Pending (receivable)',value:r2(pending)},{label:'Refunds processed',value:r2(refunds)},{label:'Expenses',value:r2(exp)},{label:'Net (collected − expenses)',value:r2(collected-exp)}],
@@ -104,7 +105,7 @@ export async function myWork(actor:Actor,agentName?:string){
   byStage:['new','contacted','interested','consultation_requested','appointment_booked','visited'].map(s=>({stage:s,count:leads.filter(l=>l.status===s).length})),
   recentCalls:calls.sort((x,y)=>String(y.payload.calledAt).localeCompare(String(x.payload.calledAt))).slice(0,8).map(c=>({lead:c.payload.lead,outcome:c.payload.outcome,channel:c.payload.channel||'Phone',tags:c.payload.tags||[],summary:c.payload.summary,calledAt:c.payload.calledAt}))};
 }
-export async function dashboard(actor:Actor,scope:string){
+async function dashboardRaw(actor:Actor,scope:string){
  const keys=['conversations','leads','appointments','patients','invoices','payments','campaigns','tasks','products','customers','expenses','customerpackages'];
  const d:Record<string,Row[]>={};for(const k of keys)d[k]=await loadAll(k,actor);
  const month=today().slice(0,7);const inv=d.invoices.filter(i=>!['draft','cancelled'].includes(i.status));
@@ -120,9 +121,16 @@ export async function dashboard(actor:Actor,scope:string){
   overdueTasks:d.tasks.filter(t=>t.status==='pending'&&String(t.payload.dueDate)<clinicNow()).length,lowStock:low.length,customers:d.customers.length,newLeadsThisMonth:d.leads.filter(l=>clinicDay(l.created_at).slice(0,7)===month).length,
   unanswered:d.conversations.filter(c=>['new','open','pending'].includes(c.status)&&(c.payload.messages||[])[0]?.dir==='in').length,
   expiringPackages:d.customerpackages.filter(c=>c.status==='active'&&num(c.payload.available)>0&&String(c.payload.expiryDate||'')>=today()&&String(c.payload.expiryDate||'')<=clinicToday(Date.now()+30*864e5)).length,
-  activePackages:d.customerpackages.filter(c=>c.status==='active').length,expenses:r2(d.expenses.filter(e=>e.status!=='rejected').reduce((s,e)=>s+num(e.payload.amount),0))},
+  activePackages:d.customerpackages.filter(c=>c.status==='active').length,expenses:r2(d.expenses.filter(e=>['approved','paid'].includes(e.status)).reduce((s,e)=>s+num(e.payload.amount),0))},
   stages,sources:[...srcMap.entries()].map(([source,count])=>({source,count})).sort((a,b)=>b.count-a.count).slice(0,6),
   today:todayAppts.slice(0,8).map(a=>({id:a.id,customer:a.payload.customer,service:a.payload.service,doctor:a.payload.doctor,time:String(a.payload.dateTime).slice(11,16),status:a.status})),
   lowStock:low.slice(0,6).map(p=>({name:p.payload.name,quantity:num(p.payload.quantity),reorder:num(p.payload.reorderLevel)})),
   campaigns:d.campaigns.filter(c=>c.status==='active').slice(0,5).map(c=>({name:c.payload.name,channel:c.payload.channel,spent:num(c.payload.spent),leads:num(c.payload.leads)}))};
+}
+
+// Takings, collections and expenses are for accounts-level roles only; everyone else gets the day-to-day numbers.
+export async function dashboard(actor:Actor,scope:string){
+ const d:any=await dashboardRaw(actor,scope);
+ if(!(await can(actor.role,'expenses','view')))for(const k of ['revenue','collected','expenses'])delete d.kpis[k];
+ return d;
 }

@@ -3,6 +3,7 @@ import {useEffect,useMemo,useState} from 'react';import Link from 'next/link';
 import {Plus,UserPlus,HeartPulse,CalendarDays,BarChart3,ChevronRight,AlertCircle,Package,Wallet,CalendarX,TrendingUp,TrendingDown,Minus,Banknote,Receipt,Users,PhoneCall,CalendarCheck,Sparkles,CalendarRange} from 'lucide-react';
 import Shell from '@/components/Shell';import MyWork from '@/components/MyWork';import {api} from '@/lib/api';import {useMeta} from '@/lib/meta';import {useAuth} from '@/components/AuthProvider';import {money,pretty,tone,fmtDate} from '@/lib/format';
 import {BarChart,LineChart,PieChart} from '@/components/reports/charts';
+import {useLive} from '@/lib/live';
 
 const greet=()=>{const h=new Date().getHours();return h<12?'Good morning':h<17?'Good afternoon':'Good evening';};
 const ymd=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -37,16 +38,17 @@ function ClinicDashboard(){
  const [d,setD]=useState<any>(null);const [error,setError]=useState('');const [busy,setBusy]=useState(true);
  const [from,to]=useMemo(()=>range(period,cf,ct),[period,cf,ct]);
  const [pf,pt]=useMemo(()=>prevRange(from,to),[from,to]);
- const canReports=meta.can('invoices','view');
+ const canReports=meta.can('expenses','view'); // the money cards and profit story are for accounts-level roles
 
- useEffect(()=>{api<any>('/system/dashboard?scope=org').then(setD).catch(e=>setError(e.message));},[]);
+ const [live,setLive]=useState(0);useLive(()=>setLive(x=>x+1),60000);
+ useEffect(()=>{api<any>('/system/dashboard?scope=org').then(setD).catch(e=>setError(e.message));},[live]);
  useEffect(()=>{
-  if(!canReports||from>to)return;let live=true;setBusy(true);
+  if(!canReports||from>to)return;let live=true;setBusy(prev=>now===null?true:prev); // refreshes after the first load happen quietly
   const run=(k:string,f:string,t:string)=>api<any>(`/system/reports/run/${k}?from=${f}&to=${t}`).catch(()=>null);
   Promise.all([run('exec-overall',from,to),run('exec-overall',pf,pt),run('sal-daily',from,to),run('lead-source',from,to),run('exec-top-services',from,to),run('apt-daily',from,to)]).then(([a,b,t,s,v,p])=>{
    if(!live)return;setNow(a?toOverall(a):null);setBefore(b?toOverall(b):null);setTrend(t);setSrc(s);setSvc(v);setApt(p);setBusy(false);});
   return()=>{live=false;};
- },[from,to,pf,pt,canReports]);
+ },[from,to,pf,pt,canReports,live]);
 
  const k=d?.kpis;const loaded=!busy||!canReports;
  const rev=pick(now,'Revenue'),col=pick(now,'Collected'),exp=pick(now,'Expenses'),net=pick(now,'Net profit');

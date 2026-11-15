@@ -327,7 +327,14 @@ export function ImportPanel({res,onDone}:{res:Resource;onDone:()=>void}){
   if(f.type==='boolean')return /^(y|yes|true|1)$/i.test(x);
   return x;};
  const build=()=>data.map(r=>{const o:Record<string,any>={};for(const [k,h] of Object.entries(map)){const i=headers.indexOf(h);const f=fields.find(z=>z.key===k);if(i>=0&&r[i]!=='')o[k]=f?tidy(f,r[i]):r[i];}return o;});
- const run=async(preview:boolean)=>{setBusy(true);try{const r=await api<any>(`/modules/${res.key}/import`,{method:'POST',body:JSON.stringify({rows:build(),preview})});if(preview)setPrev(r);else{toast.push(r.failed?'info':'ok',`${r.created} imported, ${r.failed} failed${r.warnings?.length?`. Duplicates flagged: ${r.warnings.length}`:''}`);onDone();setData([]);setHeaders([]);setPrev(null);}}catch(e:any){toast.push('err',e.message)}finally{setBusy(false)}};
+ const [prog,setProg]=useState('');
+ // Checking is one quick call. Saving goes in small batches, so a big file never freezes the clinic or times out, and the page shows progress.
+ const run=async(preview:boolean)=>{setBusy(true);try{const all=build();
+  if(preview){setPrev(await api<any>(`/modules/${res.key}/import`,{method:'POST',body:JSON.stringify({rows:all,preview:true})}));return;}
+  const CH=25;let created=0,failed=0;const errors:any[]=[],warnings:string[]=[];
+  for(let i=0;i<all.length;i+=CH){setProg(`Importing ${Math.min(i+CH,all.length)} of ${all.length}…`);const r=await api<any>(`/modules/${res.key}/import`,{method:'POST',body:JSON.stringify({rows:all.slice(i,i+CH),preview:false})});created+=r.created;failed+=r.failed;(r.errors||[]).forEach((e:any)=>errors.push({...e,row:e.row+i}));warnings.push(...(r.warnings||[]));}
+  toast.push(failed?'info':'ok',`${created} imported, ${failed} failed${warnings.length?`. Duplicates flagged: ${warnings.length}`:''}${errors[0]?`. First problem: row ${errors[0].row} — ${errors[0].message}`:''}`);onDone();setData([]);setHeaders([]);setPrev(null);
+ }catch(e:any){toast.push('err',e.message)}finally{setBusy(false);setProg('');}};
  const sample=SAMPLES[res.key]||autoSample(fields);
  // a real Excel file: sheet 1 = the sheet to fill (headers match the form + 5 example rows), sheet 2 = how to fill each column
  const template=()=>{
@@ -342,7 +349,7 @@ export function ImportPanel({res,onDone}:{res:Resource;onDone:()=>void}){
  };
  return <div className='p-6'><div className='flex flex-wrap gap-2 items-center mb-4'><label className='btn-outline cursor-pointer'><Upload size={14}/> Upload Excel file<input type='file' accept='.xlsx,.csv,text/csv' className='hidden' onChange={e=>{const f=e.target.files?.[0];if(f)onFile(f);e.target.value='';}}/></label><button className='btn-outline' onClick={template}><Download size={14}/> Download Excel sample</button><span className='text-xs text-muted'>The sample has the right columns and 5 example rows, plus a “How to fill” sheet. Fill it, save as .xlsx, upload here (max 2,000 rows; .csv also works).</span></div>
   {headers.length>0&&<><h4 className='font-semibold text-sm mb-2'>Map columns</h4><div className='grid md:grid-cols-2 gap-3 mb-4'>{fields.map(f=><div key={f.key}><label className='label'>{f.label}{f.required&&' *'}</label><select className='field' value={map[f.key]||''} onChange={e=>setMap(m=>({...m,[f.key]:e.target.value}))}><option value=''>— not imported —</option>{headers.map(h=><option key={h}>{h}</option>)}</select></div>)}</div>
-  <div className='flex gap-2 mb-3'><button className='btn-outline' disabled={busy} onClick={()=>run(true)}>Preview validation</button><button className='btn-primary' disabled={busy||!prev||prev.valid===0} onClick={()=>run(false)}>Import {prev?`${prev.valid} valid row(s)`:''}</button></div>
+  <div className='flex gap-2 mb-3'><button className='btn-outline' disabled={busy} onClick={()=>run(true)}>Preview validation</button><button className='btn-primary' disabled={busy||!prev||prev.valid===0} onClick={()=>run(false)}>{prog||`Import ${prev?`${prev.valid} valid row(s)`:''}`}</button></div>
   {prev&&<div className='rounded-xl border border-slate-100 p-3 text-sm'><p><b>{prev.total}</b> rows · <span className='text-green-700'>{prev.valid} valid</span> · <span className='text-red-600'>{prev.invalid} invalid</span> (invalid rows are skipped on import)</p>{prev.errors.slice(0,8).map((e:any)=><p key={e.row} className='text-xs text-red-600 mt-1'>Row {e.row}: {e.message}</p>)}</div>}</>}</div>;
 }
 export function ImportPage({res,onDone}:{res:Resource;onDone:()=>void}){return <div className='panel !p-0'><ImportPanel res={res} onDone={onDone}/></div>;}

@@ -125,7 +125,11 @@ router.post('/:key/import',wrap(async(req,res)=>{
  for(let i=0;i<rows.length;i++){try{validate(def,rows[i]);valid.push(rows[i]);}catch(e:any){errors.push({row:i+2,message:e.message});}}
  if(preview)return res.json({total:rows.length,valid:valid.length,invalid:errors.length,errors:errors.slice(0,50)});
  let created=0;const warnings:string[]=[];
- for(const r of valid){try{const c=await createRecord(key,{...r,status:r.status},req.user!);created++;if(c.warnings?.length&&warnings.length<20)warnings.push(`${r[def.titleField]||''}: ${c.warnings[0]}`);}catch(e:any){errors.push({row:valid.indexOf(r)+2,message:e.message});}}
+ // a file imported twice must not double the customers: skip anyone whose phone or email is already on file
+ const known=(key==='customers'||key==='patients')?(await allRecords(key,req.user!)).filter(x=>x.status!=='merged'&&x.status!=='archived'):[];
+ const seen=new Set<string>();for(const x of known){const ph=normalizePhone(x.payload.phone),em=normalizeEmail(x.payload.email);if(ph)seen.add('p:'+ph);if(em)seen.add('e:'+em);}
+ for(const r of valid){try{if(known.length||key==='customers'||key==='patients'){const ph=normalizePhone(r.phone),em=normalizeEmail(r.email);if((ph&&seen.has('p:'+ph))||(em&&seen.has('e:'+em)))throw new HttpError(409,`${r.name||'This person'} is already on file (same ${ph&&seen.has('p:'+ph)?'phone':'email'}), so the row was skipped.`);if(ph)seen.add('p:'+ph);if(em)seen.add('e:'+em);}
+  const c=await createRecord(key,{...r,status:r.status},req.user!);created++;if(c.warnings?.length&&warnings.length<20)warnings.push(`${r[def.titleField]||''}: ${c.warnings[0]}`);}catch(e:any){errors.push({row:valid.indexOf(r)+2,message:e.message});}}
  await audit(req.user!.id,req.user!.branchId,'IMPORT',key,null,{created,failed:errors.length});
  res.json({created,failed:errors.length,errors:errors.slice(0,50),warnings});
 }));

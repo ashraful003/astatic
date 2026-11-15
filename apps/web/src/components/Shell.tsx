@@ -31,6 +31,15 @@ function GlobalSearch(){
 }
 const NLINK:Record<string,string>={lead:'/module/leads/lead-list',assignment:'/module/leads/lead-list','follow-up':'/module/tasks/overdue-tasks',appointment:'/module/appointments/appointment-list',payment:'/module/invoices/payments',inventory:'/module/products/low-stock'};
 const ago=(v:any)=>{const m=Math.floor((Date.now()-new Date(v).getTime())/6e4);return m<1?'just now':m<60?`${m} min ago`:m<1440?`${Math.floor(m/60)} h ago`:`${Math.floor(m/1440)} d ago`;};
+// shows when the server cannot be reached (API or database down) and hides itself when it is back
+function ConnectionBanner(){
+ const [off,setOff]=useState(false);
+ useEffect(()=>{const on=()=>setOff(true);window.addEventListener('revere:offline',on);return()=>window.removeEventListener('revere:offline',on);},[]);
+ useEffect(()=>{if(!off)return;const base=process.env.NEXT_PUBLIC_API_URL||'http://localhost:4000/api';
+  const t=setInterval(async()=>{try{const r=await fetch(`${base}/system/health`,{cache:'no-store'});if(r.ok){setOff(false);window.dispatchEvent(new Event('revere:online'));}}catch{/* still down */}},4000);return()=>clearInterval(t);},[off]);
+ if(!off)return null;
+ return <div role='status' className='fixed top-3 left-1/2 -translate-x-1/2 z-[2000] bg-amber-500 text-white text-[13px] font-medium rounded-full px-5 py-2 shadow-lg flex items-center gap-2'><span className='w-2 h-2 rounded-full bg-white animate-pulse'/> Cannot reach the server — retrying. Your data is safe.</div>;
+}
 function Bell2(){
  const meta=useMeta();const router=useRouter();const toast=useToast();const [n,setN]=useState(0);const [items,setItems]=useState<any[]>([]);const [open,setOpen]=useState(false);const seen=React.useRef<Set<string>|null>(null);const [sound,setSound]=useState(()=>{try{return localStorage.getItem('revere_bell_sound')!=='off';}catch{return true;}});const soundRef=React.useRef(sound);soundRef.current=sound;
  const beep=()=>{try{const A=(window as any).AudioContext||(window as any).webkitAudioContext;const c=new A();const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(.0001,c.currentTime);g.gain.exponentialRampToValueAtTime(.15,c.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+.4);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.45);}catch{/* blocked until the user clicks once */}};
@@ -76,6 +85,6 @@ export default function Shell({children,title}:{children:React.ReactNode;title:s
   {drawer&&<div className='fixed inset-0 z-50 xl:hidden flex'><aside className='w-[264px] bg-teal text-white flex flex-col h-full'>{brand}{nav}</aside><div className='flex-1 bg-black/40' onClick={()=>setDrawer(false)}/></div>}
   <main className='min-w-0 flex-1'><header className='h-[82px] bg-white border-b border-slate-200/70 px-4 md:px-9 flex items-center justify-between sticky top-0 z-20 no-print'>
    <div className='flex items-center gap-3'><button className='xl:hidden p-2 rounded-xl hover:bg-slate-50' aria-label='Open menu' onClick={()=>setDrawer(true)}>{drawer?<X size={20}/>:<Menu size={20}/>}</button><div><p className='text-[11px] text-muted'>Revere / Workspace</p><h1 className='font-semibold text-lg'>{title}</h1></div></div>
-   <div className='flex items-center gap-3'><GlobalSearch/><Bell2/><div className='flex items-center gap-2 pl-3 border-l border-slate-200'><div className='w-9 h-9 rounded-full bg-cream text-teal grid place-items-center font-semibold text-sm'>{user?.name?.[0]||'A'}</div><div className='hidden md:block'><p className='text-xs font-semibold'>{user?.name||'Admin'}</p><p className='text-[10px] text-muted'>{user?.role?.replace(/_/g,' ')||'Staff'}</p></div></div></div></header>
+   <div className='flex items-center gap-3'><ConnectionBanner/><GlobalSearch/><Bell2/><div className='flex items-center gap-2 pl-3 border-l border-slate-200'><div className='w-9 h-9 rounded-full bg-cream text-teal grid place-items-center font-semibold text-sm'>{user?.name?.[0]||'A'}</div><div className='hidden md:block'><p className='text-xs font-semibold'>{user?.name||'Admin'}</p><p className='text-[10px] text-muted'>{user?.role?.replace(/_/g,' ')||'Staff'}</p></div></div></div></header>
    <div className='p-4 md:p-9 max-w-[1600px] mx-auto'>{children}</div></main></div>;
 }

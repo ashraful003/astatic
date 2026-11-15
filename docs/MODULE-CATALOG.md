@@ -99,6 +99,7 @@ Generated from `apps/api/src/modules/registry.ts` — the menu exactly as the ap
 - Invoices — Every bill: what is owed, what is paid, and the next step. Open an invoice to see its items.
 - Payments — Money received, by day and by method.
 - Refunds — Money going back to customers, from request to payout.
+- Accounts — Every taka in and out: sales received, refunds and expenses, with profit and what customers still owe. Use Add Expense to record what you spend.
 
 ## Reports & Analytics
 **Group:** Insights
