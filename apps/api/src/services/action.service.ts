@@ -84,7 +84,7 @@ H['channels.connect']=async({input})=>({patch:{accountId:input.accountId,lastSyn
 // ───────────── leads
 H['leads.change_stage']=async({rec,input,actor})=>{await emit('lead_stage_changed',{...rec,status:input.stage},actor);return {status:input.stage,activity:['Stage changed',`${rec.status} → ${input.stage}`]};};
 const ORDER=['new','contacted','interested','consultation_requested','appointment_booked','visited'];
-const NOT_CONNECTED=['No answer','Busy','Switched off','Wrong number','Call back later'];
+const NOT_CONNECTED=['No answer','Busy','Switched off','Wrong number','Call back later','WhatsApp - No reply'];
 H['leads.log_call']=async({rec,input,actor})=>{
  const connected=!NOT_CONNECTED.includes(input.outcome);
  const target=input.nextStage||(input.outcome==='Appointment booked'?'appointment_booked':input.outcome==='Connected - Interested'?'interested':'contacted');
@@ -93,10 +93,12 @@ H['leads.log_call']=async({rec,input,actor})=>{
  // never let the lead disappear: book a retry for tomorrow morning unless the number is wrong
  let followUp=input.nextFollowUp||'';
  if(!followUp&&NOT_CONNECTED.includes(input.outcome)&&input.outcome!=='Wrong number'){const d=new Date(Date.now()+864e5);d.setHours(10,0,0,0);followUp=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T10:00`;}
- const log=await sys('calllogs',{lead:rec.payload.name,phone:rec.payload.phone||'',agent,outcome:input.outcome,summary:input.summary,durationMin:Number(input.durationMin)||0,stageAfter:next,nextFollowUp:followUp||'',calledAt:nowIso(),leadId:rec.id},connected?'connected':'not_connected',actor);created.push(link(log));
+ const channel=input.channel==='WhatsApp'||String(input.outcome).startsWith('WhatsApp')?'WhatsApp':'Phone';const tags:string[]=Array.isArray(input.tags)?input.tags.map(String):String(input.tags||'').split(',').map((x:string)=>x.trim()).filter(Boolean);
+ const summary=String(input.summary||'').trim()||`${channel==='WhatsApp'?'WhatsApp chat':'Phone call'} — ${input.outcome}${tags.length?'. '+tags.join(', '):''}${followUp?'. Call back '+String(followUp).replace('T',' '):''}.`;
+ const log=await sys('calllogs',{lead:rec.payload.name,phone:rec.payload.phone||'',agent,channel,outcome:input.outcome,tags,summary,durationMin:Number(input.durationMin)||0,stageAfter:next,nextFollowUp:followUp||'',calledAt:nowIso(),leadId:rec.id},connected?'connected':'not_connected',actor);created.push(link(log));
  if(followUp){const t=await sys('tasks',{title:`Call back ${rec.payload.name}`,type:'Call',relatedType:'Lead',relatedTo:rec.payload.name,assignee:agent,dueDate:followUp,priority:'medium'},'pending',actor);created.push(link(t));}
  return {patch:{lastContactedAt:nowIso(),callCount:(Number(rec.payload.callCount)||0)+1,nextFollowUp:followUp||rec.payload.nextFollowUp},status:next!==rec.status?next:undefined,created,
-  activity:[`Call — ${input.outcome}`,`${agent}${input.durationMin?` · ${input.durationMin} min`:''}: ${input.summary}${followUp?` · next call ${String(followUp).replace('T',' ')}`:''}`],message:`Call logged${next!==rec.status?` · stage → ${next.replace(/_/g,' ')}`:''}`};
+  activity:[`Call — ${input.outcome}`,`${agent} · ${channel}${input.durationMin?` · ${input.durationMin} min`:''}: ${summary}${tags.length&&String(input.summary||'').trim()?` [${tags.join(', ')}]`:''}${followUp?` · next call ${String(followUp).replace('T',' ')}`:''}`],message:`Call logged${next!==rec.status?` · stage → ${next.replace(/_/g,' ')}`:''}`};
 };
 H['leads.distribute']=async({actor})=>{
  const agents=(await findAll('staff',r=>r.status==='active'&&r.payload.role==='call_center_agent')).map(r=>String(r.payload.name));

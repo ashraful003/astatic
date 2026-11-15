@@ -351,7 +351,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   if(b==='overdue'){const n=Math.max(1,Math.round((Date.parse(todayS)-Date.parse(day))/864e5));return `${n} day${n===1?'':'s'} overdue`;}
   if(b==='today')return t?`Today ${t}`:'Today';if(b==='done')return `Done ${fmtDate(String(r.payload.completedAt||r.updated_at))}`;
   const tm=new Date(nowD);tm.setDate(nowD.getDate()+1);const tmS=`${tm.getFullYear()}-${pad2(tm.getMonth()+1)}-${pad2(tm.getDate())}`;return day===tmS?`Tomorrow ${t}`:fmtDate(d);};
- const SEC:[string,string,string,'overdue'|'today'|'upcoming'|'done'][]=[['Overdue','Past their date — call these first','#C25B5B','overdue'],['Today','Due today','#D08A3C','today'],['Upcoming','Coming up','#6B8E9B','upcoming'],['Done today','Finished earlier today','#3F8F6B','done']];
+ const SEC:[string,string,string,'overdue'|'today'|'upcoming'|'done'][]=[['Today','Due today — start here','#D08A3C','today'],['Overdue','Missed earlier — catch up after today’s','#C25B5B','overdue'],['Upcoming','Coming up','#6B8E9B','upcoming'],['Done today','Finished earlier today','#3F8F6B','done']];
  const fuRows=(b:string)=>fuScope.filter(r=>b==='done'?doneToday(r):fuBucket(r)===b).sort((x,y)=>String(x.payload.dueDate||'').localeCompare(String(y.payload.dueDate||'')));
  const completeAct=res?.actions.find(a=>a.key==='complete');
  const fuView=!isFU?null:<div className='space-y-6'>
@@ -448,6 +448,8 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
       <div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
        <button className='font-semibold text-sm hover:underline' onClick={()=>router.push(`/module/leads/lead-list?q=${encodeURIComponent(String(r.payload.lead||''))}`)}>{r.payload.lead}</button>
        <span className='text-[12px] font-medium rounded-full px-2.5 py-0.5' style={{background:bg,color:c}}>{r.payload.outcome}</span>
+       <span className='text-[11.5px] text-muted bg-slate-100 rounded-full px-2 py-0.5'>{r.payload.channel==='WhatsApp'?'WhatsApp':'Phone'}</span>
+       {Array.isArray(r.payload.tags)&&r.payload.tags.map((t:string)=><span key={t} className='text-[11px] bg-cream text-teal rounded-full px-2 py-0.5'>{t}</span>)}
        {r.payload.stageAfter&&<span className='text-[11.5px] text-muted bg-slate-100 rounded-full px-2 py-0.5 capitalize'>→ {pretty(String(r.payload.stageAfter))}</span>}
        <span className='ml-auto text-[12px] text-muted tabular-nums'>{t}{mins?` · ${mins} min`:''}</span></div>
       {r.payload.summary&&<p className='text-[13.5px] text-slate-700 mt-1.5 leading-relaxed'>“{r.payload.summary}”</p>}

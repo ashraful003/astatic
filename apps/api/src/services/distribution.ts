@@ -53,6 +53,7 @@ export async function agentReport(actor:Actor,from:string,to:string,only=''){
  const f=from||day,t=to||day;const inRange=(iso:any)=>{const d=String(iso||'').slice(0,10);return !!d&&d>=f&&d<=t;};
  const [agents,leads,calls,tasks]=await Promise.all([agentsOf(),findAll('leads',r=>r.status!=='archived'),findAll('calllogs'),findAll('tasks',r=>['pending','escalated'].includes(r.status))]);
  const acted=(r:Row,action:string)=>(Array.isArray(r.payload.activity)?r.payload.activity:[]).some((a:any)=>a.action===action&&inRange(a.at));
+ const count=(xs:string[])=>xs.reduce((m:Record<string,number>,x)=>{m[x]=(m[x]||0)+1;return m;},{});
  const rows=agents.map(a=>String(a.payload.name)).filter(n=>!only||same(n,only)).map(n=>{
   const mine=leads.filter(l=>same(l.payload.owner,n));
   const myCalls=calls.filter(c=>same(c.payload.agent,n)&&inRange(c.payload.calledAt));
@@ -60,7 +61,8 @@ export async function agentReport(actor:Actor,from:string,to:string,only=''){
   const minutes=connected.reduce((s,c)=>s+(Number(c.payload.durationMin)||0),0);
   return {agent:n,
    received:mine.filter(l=>inRange(l.created_at)||acted(l,'Assigned')).length,
-   calls:myCalls.length,connected:connected.length,
+   calls:myCalls.length,phone:myCalls.filter(c=>c.payload.channel!=='WhatsApp').length,whatsapp:myCalls.filter(c=>c.payload.channel==='WhatsApp').length,connected:connected.length,
+   outcomes:count(myCalls.map(c=>String(c.payload.outcome||'Other'))),tags:count(myCalls.flatMap(c=>Array.isArray(c.payload.tags)?c.payload.tags.map(String):[])),
    connectRate:myCalls.length?Math.round(connected.length/myCalls.length*100):0,
    avgMinutes:connected.length?Math.round(minutes/connected.length*10)/10:0,
    interested:myCalls.filter(c=>/Interested|Appointment/.test(String(c.payload.outcome))).length,
@@ -71,6 +73,7 @@ export async function agentReport(actor:Actor,from:string,to:string,only=''){
    followUpsDue:tasks.filter(x=>same(x.payload.assignee,n)&&String(x.payload.dueDate||'')<=nowIso.slice(0,10)+'T23:59').length};
  });
  const sum=(k:string)=>rows.reduce((s,r:any)=>s+(Number(r[k])||0),0);
- const totals={received:sum('received'),calls:sum('calls'),connected:sum('connected'),appointments:sum('appointments'),converted:sum('converted'),open:sum('open'),notCalled:sum('notCalled'),followUpsDue:sum('followUpsDue'),interested:sum('interested')};
+ const merge=(k:'outcomes'|'tags')=>rows.reduce((m:Record<string,number>,r:any)=>{for(const [x,n] of Object.entries(r[k] as Record<string,number>))m[x]=(m[x]||0)+n;return m;},{});
+ const totals={phone:sum('phone'),whatsapp:sum('whatsapp'),outcomes:merge('outcomes'),tags:merge('tags'),received:sum('received'),calls:sum('calls'),connected:sum('connected'),appointments:sum('appointments'),converted:sum('converted'),open:sum('open'),notCalled:sum('notCalled'),followUpsDue:sum('followUpsDue'),interested:sum('interested')};
  return {from:f,to:t,rows,totals};
 }

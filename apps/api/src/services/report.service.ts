@@ -94,13 +94,13 @@ export async function myWork(actor:Actor,agentName?:string){
  const fresh=leads.filter(l=>l.status==='new'&&!(Number(l.payload.callCount)>0)).sort((x,y)=>x.created_at.localeCompare(y.created_at));
  const allCalls=(await loadAll('calllogs',a));
  const lead=(r:Row)=>({id:r.id,name:r.payload.name,phone:r.payload.phone,email:r.payload.email||'',source:r.payload.source,campaign:r.payload.campaign||'',interestedService:r.payload.interestedService,status:r.status,priority:r.payload.priority,notes:r.payload.notes||'',nextFollowUp:r.payload.nextFollowUp||'',createdAt:r.created_at,lastContactedAt:r.payload.lastContactedAt,callCount:Number(r.payload.callCount)||0,
-  calls:allCalls.filter(c=>c.payload.leadId===r.id||(!c.payload.leadId&&c.payload.lead===r.payload.name)).sort((x,y)=>String(y.payload.calledAt).localeCompare(String(x.payload.calledAt))).slice(0,4).map(c=>({outcome:c.payload.outcome,summary:c.payload.summary,calledAt:c.payload.calledAt,minutes:c.payload.durationMin}))});
+  calls:allCalls.filter(c=>c.payload.leadId===r.id||(!c.payload.leadId&&c.payload.lead===r.payload.name)).sort((x,y)=>String(y.payload.calledAt).localeCompare(String(x.payload.calledAt))).slice(0,4).map(c=>({outcome:c.payload.outcome,channel:c.payload.channel||'Phone',tags:c.payload.tags||[],summary:c.payload.summary,calledAt:c.payload.calledAt,minutes:c.payload.durationMin}))});
  const follow=tasks.map(t=>{const l=leads.find(x=>x.payload.name===t.payload.relatedTo);return {id:t.id,title:t.payload.title,type:t.payload.type,dueDate:t.payload.dueDate,overdue:String(t.payload.dueDate||'')<now,lead:l?lead(l):null,relatedTo:t.payload.relatedTo};}).sort((x,y)=>String(x.dueDate).localeCompare(String(y.dueDate)));
  const done=calls.length;const toDo=fresh.length+follow.length;
  const inProgress=leads.filter(l=>!fresh.includes(l)).sort((x,y)=>String(x.payload.lastContactedAt||'').localeCompare(String(y.payload.lastContactedAt||'')));
  return {agent:a.name||'',toDo,newLeads:fresh.map(lead),inProgress:inProgress.map(lead),followUps:follow,callsToday:done,connectedToday:calls.filter(c=>c.status==='connected').length,openLeads:leads.length,
   byStage:['new','contacted','interested','consultation_requested','appointment_booked','visited'].map(s=>({stage:s,count:leads.filter(l=>l.status===s).length})),
-  recentCalls:calls.sort((x,y)=>String(y.payload.calledAt).localeCompare(String(x.payload.calledAt))).slice(0,8).map(c=>({lead:c.payload.lead,outcome:c.payload.outcome,summary:c.payload.summary,calledAt:c.payload.calledAt}))};
+  recentCalls:calls.sort((x,y)=>String(y.payload.calledAt).localeCompare(String(x.payload.calledAt))).slice(0,8).map(c=>({lead:c.payload.lead,outcome:c.payload.outcome,channel:c.payload.channel||'Phone',tags:c.payload.tags||[],summary:c.payload.summary,calledAt:c.payload.calledAt}))};
 }
 export async function dashboard(actor:Actor,scope:string){
  const keys=['conversations','leads','appointments','patients','invoices','payments','campaigns','tasks','products','customers','expenses','customerpackages'];

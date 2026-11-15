@@ -5,8 +5,8 @@ import {Download,Printer,PhoneCall,PhoneIncoming,CalendarCheck,BadgeCheck,Inbox,
 import {api} from '@/lib/api';
 import {downloadCsv} from '@/lib/format';
 
-type Row={agent:string;received:number;calls:number;connected:number;connectRate:number;avgMinutes:number;interested:number;appointments:number;converted:number;open:number;notCalled:number;followUpsDue:number};
-type Rep={from:string;to:string;rows:Row[];totals:Record<string,number>};
+type Row={agent:string;received:number;phone?:number;whatsapp?:number;outcomes?:Record<string,number>;tags?:Record<string,number>;calls:number;connected:number;connectRate:number;avgMinutes:number;interested:number;appointments:number;converted:number;open:number;notCalled:number;followUpsDue:number};
+type Rep={from:string;to:string;rows:Row[];totals:Record<string,any>};
 
 const iso=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const PRESETS:[string,string,()=>[string,string]][]=[
@@ -71,6 +71,16 @@ export default function AgentReportView({refreshKey}:{refreshKey:number}){
    <p className='text-[11.5px] text-muted mt-3'>The percentage is the share of the step above that moved on.</p>
   </section>
 
+  {/* how the calls ended + what was done */}
+  {d&&T('calls')>0&&(()=>{const oc=Object.entries((d.totals.outcomes||{}) as Record<string,number>).sort((a,b)=>b[1]-a[1]);const tg=Object.entries((d.totals.tags||{}) as Record<string,number>).sort((a,b)=>b[1]-a[1]);const mx=Math.max(1,...oc.map(x=>x[1]));const good=(o:string)=>/Interested|Appointment|Replied/.test(o);const bad=(o:string)=>/Not interested|Wrong/.test(o);
+   return <section className='grid lg:grid-cols-3 gap-4'>
+    <div className='lg:col-span-2 bg-white rounded-3xl border border-slate-100 p-6'><h3 className='font-semibold mb-4'>How the calls ended</h3>
+     <ul className='space-y-2.5'>{oc.map(([o,n])=><li key={o} className='flex items-center gap-3 text-[13px]'><span className='w-44 shrink-0 text-muted truncate'>{o}</span><div className='flex-1 h-5 rounded-full bg-slate-100 overflow-hidden'><div className='h-full rounded-full' style={{width:`${n/mx*100}%`,background:good(o)?'#3F8F6B':bad(o)?'#C25B5B':'#B89A63'}}/></div><b className='w-8 text-right tabular-nums'>{n}</b></li>)}</ul></div>
+    <div className='space-y-4'>
+     <div className='bg-white rounded-3xl border border-slate-100 p-5'><h3 className='font-semibold mb-3'>Phone vs WhatsApp</h3><div className='grid grid-cols-2 gap-2'><Stat icon={PhoneCall} value={T('phone')} label='Phone calls' tone='text-teal'/><Stat icon={PhoneIncoming} value={T('whatsapp')} label='WhatsApp' tone='text-green-600'/></div></div>
+     <div className='bg-white rounded-3xl border border-slate-100 p-5'><h3 className='font-semibold mb-3'>What agents did on calls</h3>{tg.length===0?<p className='text-sm text-muted'>No boxes ticked yet.</p>:<ul className='space-y-1.5'>{tg.map(([t,n])=><li key={t} className='flex justify-between text-[13px]'><span className='text-muted'>{t}</span><b className='tabular-nums'>{n}</b></li>)}</ul>}</div></div>
+   </section>;})()}
+
   {/* agent cards */}
   <section>
    <div className='flex items-end justify-between mb-3'><h3 className='font-semibold'>Agents</h3><p className='text-[12px] text-muted'>Most calls first</p></div>
@@ -80,7 +90,7 @@ export default function AgentReportView({refreshKey}:{refreshKey:number}){
     return <article key={r.agent} className='bg-white rounded-3xl border border-slate-100 p-5 hover:shadow-md transition'>
      <header className='flex items-center gap-3'>
       <span className='w-11 h-11 rounded-full grid place-items-center text-white font-semibold shrink-0' style={{background:col}}>{r.agent[0]}</span>
-      <div className='min-w-0 flex-1'><h4 className='font-semibold truncate leading-tight'>{r.agent}</h4><p className='text-[12px] text-muted'>{r.open} open lead{r.open===1?'':'s'} · {r.received} received</p></div>
+      <div className='min-w-0 flex-1'><h4 className='font-semibold truncate leading-tight'>{r.agent}</h4><p className='text-[12px] text-muted'>{r.open} open lead{r.open===1?'':'s'} · {r.received} received{r.calls?` · ${r.phone||0} phone · ${r.whatsapp||0} WhatsApp`:''}</p></div>
       {best===r.agent&&<span className='inline-flex items-center gap-1 text-[11.5px] font-medium bg-amber-50 text-amber-700 border border-amber-200 rounded-full px-2.5 py-1'><Trophy size={12}/> Top caller</span>}
      </header>
      <div className='grid grid-cols-4 gap-2 mt-4'>
