@@ -1,6 +1,7 @@
 import {resourceByKey,ResourceDef,FieldDef} from '../modules/registry';
 import {clinicToday,clinicNow,clinicDay} from './clock';
 import {audit} from './audit.service';
+import {checkUploads} from './uploads';
 import {Actor,Row,loadAll,loadOne,insertRow,saveRow,removeRow,resetMemory as resetStore} from './store';
 import {beforeSave,afterSave,beforeList} from './hooks.service';
 import {knownOptions,loadOptionOverrides} from './options.service';
@@ -33,6 +34,7 @@ function coerce(f:FieldDef,v:any,errors:string[],resKey?:string){
  }
 }
 export function validate(def:{fields?:FieldDef[];key?:string},data:any,opts:{partial?:boolean;system?:boolean;skipRequired?:boolean}={}):Record<string,any>{
+ checkUploads(data);
  const out:Record<string,any>={};const errors:string[]=[];const fields=def.fields||[];
  for(const f of fields){
   if(!opts.system&&(f.readOnly||f.hidden)&&f.type!=='secret'){continue;}
@@ -88,7 +90,7 @@ export async function createRecord(key:string,input:any,actor:Actor,opts:{system
  await loadOptionOverrides();
  const payload=validate(def,data,{system:opts.system});
  if(opts.system)for(const [k,v] of Object.entries(data))if(k!=='status'&&!(k in payload)&&!def.fields.some(f=>f.key===k)&&v!==undefined)payload[k]=v;
- let status=String(opts.status||data.status||def.statuses[0]);
+ let status=String(opts.status||(opts.system?data.status:undefined)||def.statuses[0]); // a client cannot choose the starting status (e.g. a lead that is already "converted")
  if(!def.statuses.includes(status)&&!opts.system)status=def.statuses[0];
  const ctx:{warnings:string[]}={warnings:[]};
  const finalStatus=await beforeSave(def,payload,null,actor,ctx,status);

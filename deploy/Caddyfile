@@ -1,0 +1,12 @@
+# HTTPS reverse proxy (Caddy gets and renews the certificate by itself).
+# Replace the two names with your real domains and point their DNS at this server.
+crm.example.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:3000
+}
+api.example.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:4000
+}
+# Then set: WEB_ORIGIN=https://crm.example.com  NEXT_PUBLIC_API_URL=https://api.example.com/api  TRUST_PROXY=1  NODE_ENV=production
+# NOTE: use sub-domains of the SAME site (crm.example.com + api.example.com) so the sign-in cookie is sent with SameSite=Lax.

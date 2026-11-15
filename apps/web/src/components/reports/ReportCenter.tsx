@@ -2,7 +2,7 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Download,Printer,FileSpreadsheet,FileText,RefreshCw,ChevronDown,ChevronLeft,ChevronRight,Search,SlidersHorizontal,X,BarChart3,CalendarRange} from 'lucide-react';
 import {api} from '@/lib/api';
-import {money,fmtDate,downloadCsv,pretty} from '@/lib/format';
+import {money,fmtDate,downloadCsv,pretty,safeCell} from '@/lib/format';
 import {Status} from '../resource/views';
 import {BarChart,LineChart,PieChart,Series} from './charts';
 
@@ -29,7 +29,7 @@ const cell=(c:Col,v:any)=>{
 const xlsEsc=(s:any)=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 function downloadXls(name:string,title:string,cols:Col[],rows:Record<string,any>[]){
  const head=`<Row>${cols.map(c=>`<Cell ss:StyleID="h"><Data ss:Type="String">${xlsEsc(c.label)}</Data></Cell>`).join('')}</Row>`;
- const body=rows.map(r=>`<Row>${cols.map(c=>{const v=r[c.key];const num=NUM.includes(c.type||'')&&v!==''&&v!==null&&v!==undefined&&Number.isFinite(Number(v));return num?`<Cell><Data ss:Type="Number">${Number(v)}</Data></Cell>`:`<Cell><Data ss:Type="String">${xlsEsc(Array.isArray(v)?v.join(', '):v)}</Data></Cell>`;}).join('')}</Row>`).join('');
+ const body=rows.map(r=>`<Row>${cols.map(c=>{const v=r[c.key];const num=NUM.includes(c.type||'')&&v!==''&&v!==null&&v!==undefined&&Number.isFinite(Number(v));return num?`<Cell><Data ss:Type="Number">${Number(v)}</Data></Cell>`:`<Cell><Data ss:Type="String">${xlsEsc(safeCell(String(Array.isArray(v)?v.join(', '):v??'')))}</Data></Cell>`;}).join('')}</Row>`).join('');
  const xml=`<?xml version="1.0" encoding="UTF-8"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="h"><Font ss:Bold="1"/><Interior ss:Color="#F4EFE6" ss:Pattern="Solid"/></Style></Styles><Worksheet ss:Name="${xlsEsc(title.slice(0,28)).replace(/[\\/?*[\]:]/g,' ')}"><Table>${head}${body}</Table></Worksheet></Workbook>`;
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([xml],{type:'application/vnd.ms-excel'}));a.download=name;a.click();URL.revokeObjectURL(a.href);
 }

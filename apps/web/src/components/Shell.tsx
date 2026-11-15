@@ -1,7 +1,7 @@
 'use client';
-import Link from 'next/link';import {usePathname,useRouter} from 'next/navigation';import React,{useEffect,useMemo,useState} from 'react';import {useAuth} from './AuthProvider';import {useOrg} from '@/lib/org';import {useMeta} from '@/lib/meta';import {api} from '@/lib/api';import {useToast} from './ui';
+import Link from 'next/link';import {usePathname,useRouter} from 'next/navigation';import React,{useEffect,useMemo,useState} from 'react';import {useAuth} from './AuthProvider';import {useOrg} from '@/lib/org';import {useMeta} from '@/lib/meta';import {api} from '@/lib/api';import {useToast,Modal} from './ui';
 import * as Icons from 'lucide-react';
-import {LogOut,Search,Bell,Menu,X,ChevronDown} from 'lucide-react';
+import {LogOut,Search,Bell,Menu,X,ChevronDown,KeyRound,ShieldCheck} from 'lucide-react';
 const SHORT:Record<string,string>={campaigns:'Marketing',leads:'Leads',customers:'Customers',tasks:'Tasks',conversations:'Messages',social:'Social Channels',encounters:'Clinical Records',staff:'Doctors',packages:'Packages',products:'Inventory',suppliers:'Suppliers',invoices:'Billing',expenses:'Expenses',reports:'Reports',branches:'Branches',integrations:'Settings'};
 const GROUPS:{name:string;items:string[]}[]=[
  {name:'Overview',items:['dashboard']},
@@ -40,6 +40,33 @@ function ConnectionBanner(){
  if(!off)return null;
  return <div role='status' className='fixed top-3 left-1/2 -translate-x-1/2 z-[2000] bg-amber-500 text-white text-[13px] font-medium rounded-full px-5 py-2 shadow-lg flex items-center gap-2'><span className='w-2 h-2 rounded-full bg-white animate-pulse'/> Cannot reach the server — retrying. Your data is safe.</div>;
 }
+function TwoStep({onClose,forced}:{onClose:()=>void;forced?:boolean}){
+ const {user,refresh}=useAuth();const toast=useToast();const [step,setStep]=useState<'idle'|'scan'>('idle');const [sec,setSec]=useState<{secret:string;otpauth:string}|null>(null);const [code,setCode]=useState('');const [pw,setPw]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
+ const on=!!user?.mfaEnabled;
+ const run=async(fn:()=>Promise<void>)=>{setErr('');setBusy(true);try{await fn();}catch(x:any){setErr(x.message)}finally{setBusy(false)}};
+ const start=()=>run(async()=>{setSec(await api('/auth/mfa/setup',{method:'POST'}));setStep('scan');});
+ const enable=()=>run(async()=>{await api('/auth/mfa/enable',{method:'POST',body:JSON.stringify({code})});toast.push('ok','Two-step sign-in is on.');await refresh();onClose();});
+ const disable=()=>run(async()=>{await api('/auth/mfa/disable',{method:'POST',body:JSON.stringify({code,password:pw})});toast.push('ok','Two-step sign-in is off.');await refresh();onClose();});
+ return <Modal title='Two-step sign-in' eyebrow='Account security' onClose={forced?()=>{}:onClose}><div className='p-6 space-y-4'>
+  {forced&&!on&&<p className='text-sm bg-cream/70 rounded-lg p-3'>Your role must use two-step sign-in. Set it up once, and you can continue.</p>}
+  {!on&&step==='idle'&&<><p className='text-sm text-muted'>After your password, the app asks for a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, Authy…). Even if someone learns your password, they cannot sign in.</p><button className='btn-primary' disabled={busy} onClick={start}>Set up two-step sign-in</button></>}
+  {!on&&step==='scan'&&sec&&<><p className='text-sm'>1. In your authenticator app choose <b>Add account → Enter a setup key</b> and type this key:</p><p className='font-mono text-lg tracking-wider bg-slate-50 rounded-lg p-3 select-all break-all'>{sec.secret}</p><p className='text-sm'>2. Type the 6-digit code the app shows now:</p><input className='field text-center tracking-[.4em]' inputMode='numeric' maxLength={7} placeholder='123456' value={code} onChange={e=>setCode(e.target.value)}/><button className='btn-primary' disabled={busy||code.replace(/\s/g,'').length<6} onClick={enable}>Turn on</button></>}
+  {on&&<><p className='text-sm text-green-700'>✓ Two-step sign-in is on for your account.</p><p className='text-sm text-muted'>To turn it off, enter your password and a current code.</p><input className='field' type='password' placeholder='Password' autoComplete='current-password' value={pw} onChange={e=>setPw(e.target.value)}/><input className='field text-center tracking-[.4em]' inputMode='numeric' maxLength={7} placeholder='123456' value={code} onChange={e=>setCode(e.target.value)}/><button className='btn-outline' disabled={busy||!pw||code.replace(/\s/g,'').length<6} onClick={disable}>Turn off</button></>}
+  {err&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-2'>{err}</p>}
+ </div></Modal>;
+}
+function ChangePassword({onClose,forced}:{onClose:()=>void;forced?:boolean}){
+ const {refresh}=useAuth();const toast=useToast();const [cur,setCur]=useState('');const [nx,setNx]=useState('');const [again,setAgain]=useState('');const [busy,setBusy]=useState(false);const [err,setErr]=useState('');
+ const rules=[['At least 10 characters',nx.length>=10],['Has letters and numbers',/[A-Za-z]/.test(nx)&&/\d/.test(nx)],['Both new passwords match',!!nx&&nx===again]] as const;
+ const save=async(e:React.FormEvent)=>{e.preventDefault();setErr('');setBusy(true);try{await api('/auth/change-password',{method:'POST',body:JSON.stringify({current:cur,next:nx})});toast.push('ok','Password changed. Other devices were signed out.');await refresh();onClose();}catch(x:any){setErr(x.message)}finally{setBusy(false)}};
+ return <Modal title={forced?'Choose your own password':'Change your password'} eyebrow='Account' onClose={forced?()=>{}:onClose}><form onSubmit={save} className='p-6 space-y-4'>{forced&&<p className='text-sm bg-cream/70 rounded-lg p-3'>You are using a temporary password. Please choose your own before you continue.</p>}
+  <div><label className='label'>Current password</label><input className='field' type='password' autoComplete='current-password' value={cur} onChange={e=>setCur(e.target.value)} required/></div>
+  <div><label className='label'>New password</label><input className='field' type='password' autoComplete='new-password' value={nx} onChange={e=>setNx(e.target.value)} required/></div>
+  <div><label className='label'>New password again</label><input className='field' type='password' autoComplete='new-password' value={again} onChange={e=>setAgain(e.target.value)} required/></div>
+  <ul className='text-[12.5px] space-y-1'>{rules.map(([t,ok])=><li key={t} className={ok?'text-green-700':'text-muted'}>{ok?'✓':'○'} {t}</li>)}</ul>
+  {err&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-2'>{err}</p>}
+  <div className='flex justify-end gap-2'>{!forced&&<button type='button' className='btn-outline' onClick={onClose}>Cancel</button>}<button className='btn-primary' disabled={busy||!rules.every(r=>r[1])||!cur}>{busy?'Saving…':'Change password'}</button></div></form></Modal>;
+}
 function Bell2(){
  const meta=useMeta();const router=useRouter();const toast=useToast();const [n,setN]=useState(0);const [items,setItems]=useState<any[]>([]);const [open,setOpen]=useState(false);const seen=React.useRef<Set<string>|null>(null);const [sound,setSound]=useState(()=>{try{return localStorage.getItem('revere_bell_sound')!=='off';}catch{return true;}});const soundRef=React.useRef(sound);soundRef.current=sound;
  const beep=()=>{try{const A=(window as any).AudioContext||(window as any).webkitAudioContext;const c=new A();const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(.0001,c.currentTime);g.gain.exponentialRampToValueAtTime(.15,c.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+.4);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.45);}catch{/* blocked until the user clicks once */}};
@@ -58,7 +85,7 @@ function Bell2(){
    <div className='max-h-[380px] overflow-y-auto'>{items.length===0?<p className='text-sm text-muted p-6 text-center'>You're all caught up.</p>:items.map(i=><button key={i.id} onClick={()=>openOne(i)} className='w-full text-left flex gap-3 px-4 py-3 border-b border-slate-50 hover:bg-cream/50'><span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${i.payload.priority==='high'||i.payload.priority==='critical'?'bg-red-500':'bg-gold'}`}/><span className='min-w-0 flex-1'><span className='block text-sm font-medium truncate'>{i.payload.title}</span><span className='block text-xs text-muted line-clamp-2'>{i.payload.message}</span><span className='block text-[11px] text-muted/80 mt-0.5'>{ago(i.created_at)}</span></span><span role='button' tabIndex={0} aria-label='Mark as read' title='Mark as read' onClick={e=>readOne(e,i)} onKeyDown={e=>{if(e.key==='Enter')readOne(e as any,i);}} className='self-start text-[11px] text-muted hover:text-teal shrink-0'>✓ Read</span></button>)}</div></div></>}</div>;
 }
 export default function Shell({children,title}:{children:React.ReactNode;title:string}){
- const path=usePathname();const {user,loading,logout}=useAuth();const meta=useMeta();const router=useRouter();const [drawer,setDrawer]=useState(false);
+ const path=usePathname();const {user,loading,logout}=useAuth();const meta=useMeta();const router=useRouter();const [drawer,setDrawer]=useState(false);const [pw,setPw]=useState(false);const [tfa,setTfa]=useState(false);
  useEffect(()=>{if(!loading&&!user)router.replace('/login')},[loading,user,router]);useEffect(()=>setDrawer(false),[path]);
  const org=useOrg(!!user);const [closed,setClosed]=useState<Record<string,boolean>>({});
  useEffect(()=>{try{setClosed(JSON.parse(localStorage.getItem('revere_nav_closed')||'{}'))}catch{}},[]);
@@ -78,7 +105,7 @@ export default function Shell({children,title}:{children:React.ReactNode;title:s
   <div className='p-3 border-t border-white/10'><div className='flex items-center gap-3 rounded-xl bg-white/[.06] px-3 py-2.5'>
    <div className='w-8 h-8 rounded-full bg-gold/90 text-teal grid place-items-center font-semibold text-sm shrink-0'>{user?.name?.[0]||'A'}</div>
    <div className='min-w-0 flex-1'><p className='text-[13px] font-medium truncate leading-tight'>{user?.name||'Admin'}</p><p className='text-[11px] text-white/50 capitalize truncate'>{user?.role?.replace(/_/g,' ')||'Staff'}</p></div>
-   <button onClick={logout} title='Sign out' aria-label='Sign out' className='p-1.5 rounded-lg text-white/55 hover:text-white hover:bg-white/10'><LogOut size={16}/></button></div></div></>;
+   <button onClick={()=>setTfa(true)} title='Two-step sign-in' aria-label='Two-step sign-in' className='p-1.5 rounded-lg text-white/55 hover:text-white hover:bg-white/10'><ShieldCheck size={16}/></button><button onClick={()=>setPw(true)} title='Change password' aria-label='Change password' className='p-1.5 rounded-lg text-white/55 hover:text-white hover:bg-white/10'><KeyRound size={16}/></button><button onClick={logout} title='Sign out' aria-label='Sign out' className='p-1.5 rounded-lg text-white/55 hover:text-white hover:bg-white/10'><LogOut size={16}/></button></div></div>{user?.mustChangePassword?<ChangePassword forced onClose={()=>{}}/>:user?.mfaSetupRequired?<TwoStep forced onClose={()=>{}}/>:<>{pw&&<ChangePassword onClose={()=>setPw(false)}/>}{tfa&&<TwoStep onClose={()=>setTfa(false)}/>}</>}</>;
  const orgWords=String(org.org_name||'Clinic').trim().split(/\s+/);const brand=<div className='h-[76px] px-5 flex items-center gap-3 border-b border-white/10 shrink-0'>{org.org_logo?<img src={org.org_logo} alt='' className='w-9 h-9 rounded-xl object-cover'/>:<div className='w-9 h-9 rounded-xl bg-gold grid place-items-center font-bold text-teal'>{orgWords[0][0]}</div>}<div className='min-w-0'><div className='tracking-[.22em] font-semibold text-[15px] leading-tight uppercase truncate'>{orgWords[0]}</div><div className='text-[9.5px] text-white/45 tracking-[.18em] mt-0.5 uppercase truncate'>{orgWords.slice(1).join(' ')||org.org_tagline}</div></div></div>;
  return <div className='min-h-screen flex'>
   <aside className='w-[252px] bg-teal text-white flex-shrink-0 hidden xl:flex flex-col no-print sticky top-0 h-screen'>{brand}{nav}</aside>

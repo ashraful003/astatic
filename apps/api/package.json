@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "cross-env NODE_ENV=test tsx --test src/**/*.test.ts",
     "db:setup": "tsx src/db/setup.ts",
+    "db:app-user": "tsx src/db/create-app-user.ts",
     "db:seed": "tsx src/db/seed.ts"
   },
   "dependencies": {
@@ -22,8 +23,7 @@
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "mysql2": "^3.12.0",
-    "nodemailer": "^10.5.0",
-    "zod": "^3.24.1"
+    "nodemailer": "^10.5.0"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

@@ -18,8 +18,10 @@ export function printRecord(res:Resource,row:Row,user?:string){
  w.document.write(`<html><head><title>${res.singular} ${no}</title><style>body{font-family:Inter,Arial,sans-serif;color:#263238;padding:32px}h1{margin:0;letter-spacing:.2em;color:#17343B}small{color:#66757a}table{width:100%;border-collapse:collapse;margin-top:20px}th{width:32%;text-align:left;font-size:12px;color:#66757a;padding:8px;border-bottom:1px solid #eee}td{padding:8px;font-size:13px;border-bottom:1px solid #eee}.hd{border-bottom:2px solid #B89A63;padding-bottom:10px;display:flex;justify-content:space-between;align-items:end}</style></head><body><div class="hd"><div style="display:flex;gap:12px;align-items:center"><img src="${location.origin}/brand/revere-mark.png" width="52" height="52" style="border-radius:10px"><div><h1>REVERE</h1><small>Aesthetic &amp; Wellness Clinic · The Art of Luxurious Aesthetics</small></div></div><div style="text-align:right"><b>${res.singular}</b><br/><small>No. ${no}</small></div></div><table>${rows}<tr><th>Status</th><td>${pretty(row.status)}</td></tr></table><p><small>Printed ${new Date().toLocaleString()} ${user?'by '+user:''} · Document ${no}</small></p></body></html>`);
  w.document.close();w.focus();setTimeout(()=>w.print(),300);
 }
+// Excel runs text that starts with = + - @ as a formula. A customer named "=HYPERLINK(...)" must not run when someone opens an export.
+export const safeCell=(s:string)=>/^[=+\-@\t\r]/.test(s)&&!/^-?\d+(\.\d+)?$/.test(s)?`'${s}`:s;
 export function downloadCsv(name:string,cols:{key:string;label:string}[],rows:Record<string,any>[]){
- const esc=(v:any)=>`"${String(Array.isArray(v)?v.join('; '):v??'').replace(/"/g,'""')}"`;
+ const esc=(v:any)=>`"${safeCell(String(Array.isArray(v)?v.join('; '):v??'')).replace(/"/g,'""')}"`;
  const csv=[cols.map(c=>esc(c.label)).join(','),...rows.map(r=>cols.map(c=>esc(r[c.key])).join(','))].join('\r\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8'}));a.download=name;a.click();URL.revokeObjectURL(a.href);
 }

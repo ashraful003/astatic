@@ -1,5 +1,6 @@
 // Executes page/row/bulk buttons defined in the registry. Each handler implements the SRS "expected behaviour".
 import {randomBytes} from 'crypto';
+import {checkFile,checkUploads} from './uploads';
 import {clinicToday,clinicNow} from './clock';
 import jwt from 'jsonwebtoken';
 import {loadOptionOverrides} from './options.service';
@@ -22,12 +23,13 @@ const view=(title:string,rows:[string,any][])=>({view:{title,rows:rows.map(([lab
 const tempPassword=()=>randomBytes(6).toString('base64url')+'#7';
 const link=(r:Row)=>({resource:r.module_key,id:r.id});
 const inTest=()=>process.env.NODE_ENV==='test';
-async function syncUser(email:string,patch:{status?:string;role?:string;branchName?:string;password?:string}){
+async function syncUser(email:string,patch:{status?:string;role?:string;branchName?:string;password?:string;resetMfa?:boolean}){
  if(inTest()||!email)return false;
  const sets:string[]=[];const vals:any[]=[];
  if(patch.status){sets.push('status=?');vals.push(patch.status);}
  if(patch.role){sets.push('role=?');vals.push(patch.role);}
- if(patch.password){sets.push('password_hash=?');vals.push(await bcrypt.hash(patch.password,12));}
+ if(patch.password){sets.push('password_hash=?','must_change_password=1','token_epoch=token_epoch+1');vals.push(await bcrypt.hash(patch.password,12));}
+ if(patch.resetMfa){sets.push('mfa_enabled=0','mfa_secret=NULL','token_epoch=token_epoch+1');}
  if(patch.branchName){const [b]:any=await pool.query('SELECT id FROM branches WHERE name=? OR code=? LIMIT 1',[patch.branchName,patch.branchName]);if(b[0]){sets.push('branch_id=?');vals.push(b[0].id);}}
  if(!sets.length)return false;
  const [r]:any=await pool.query(`UPDATE users SET ${sets.join(',')} WHERE email=?`,[...vals,email]);return r.affectedRows>0;
@@ -36,7 +38,7 @@ const contactOf=async(name:string,channel:string)=>{
  const c=(await find('customers',r=>same(r.payload.name,name)))||(await find('leads',r=>same(r.payload.name,name)))||(await find('patients',r=>same(r.payload.name,name)));
  return {rec:c,to:c?(channel==='Email'?c.payload.email:c.payload.phone):''};
 };
-const fileMeta=(f:any)=>{const o=typeof f==='object'&&f?f:{};return {sizeKb:Math.round((Number(o.size)||0)/1024),mimeType:o.type||'',file:o.dataUrl?{name:o.name,type:o.type,size:o.size,dataUrl:o.dataUrl}:o.name?{name:o.name,type:o.type,size:o.size}:undefined};};
+const fileMeta=(f:any)=>{const o=typeof f==='object'&&f?f:{};checkFile(o);return {sizeKb:Math.round((Number(o.size)||0)/1024),mimeType:o.type||'',file:o.dataUrl?{name:o.name,type:o.type,size:o.size,dataUrl:o.dataUrl}:o.name?{name:o.name,type:o.type,size:o.size}:undefined};};
 function segmentMatch(rule:string,c:Row){
  const p=c.payload;const parts=String(rule||'').split('&').map(s=>s.trim()).filter(Boolean);
  return parts.every(part=>{const [k,...v]=part.split('=');const val=v.join('=').trim();switch(k.trim()){
@@ -658,21 +660,24 @@ H['reconciliations.reconcile']=async({input,actor})=>{
 H['branches.assign_manager']=async({input})=>({patch:{manager:input.manager},activity:['Manager assigned',input.manager]});
 H['branches.configure_hours']=async({input})=>({patch:{openingHours:input.openingHours,holidays:input.holidays||''},activity:['Hours configured',input.openingHours]});
 H['branches.configure_services']=async({input})=>({patch:{services:input.services.split?input.services.split(','):input.services},activity:['Services configured','']});
+const OWNER_ONLY='Only the Owner can create, promote or change an Owner login.';
 H['users.invite']=async({input,actor})=>{
+ if(input.role==='super_admin'&&actor.role!=='super_admin')throw new HttpError(403,OWNER_ONLY);
  const email=normalizeEmail(input.email);if(await find('users',r=>same(r.payload.email,email)))throw new HttpError(409,'A user with this email already exists');
  const given=String(input.password||'').trim();if(given&&given.length<8)throw new HttpError(400,'Password must be at least 8 characters');const pw=given||tempPassword();
  if(!inTest()){const [b]:any=await pool.query('SELECT id FROM branches WHERE name=? OR code=? LIMIT 1',[input.branch||'',input.branch||'']);const [e]:any=await pool.query('SELECT id FROM users WHERE email=?',[email]);
   if(e.length)throw new HttpError(409,'A login account with this email already exists');
-  await pool.query('INSERT INTO users(id,name,email,password_hash,role,branch_id) VALUES(UUID(),?,?,?,?,?)',[input.name,email,await bcrypt.hash(pw,12),input.role,b[0]?.id||actor.branchId||null]);}
+  await pool.query('INSERT INTO users(id,name,email,password_hash,role,branch_id,must_change_password) VALUES(UUID(),?,?,?,?,?,1)',[input.name,email,await bcrypt.hash(pw,12),input.role,b[0]?.id||actor.branchId||null]);}
  const u=await sys('users',{name:input.name,email,role:input.role,branch:input.branch||'',mfaEnabled:false},'invited',actor);
  const created=[link(u)];
  if(input.role==='call_center_agent'&&!(await find('staff',r=>same(r.payload.name,input.name)))){const st=await sys('staff',{name:input.name,email,designation:'Call Center Agent',role:'call_center_agent',accessRole:'call_center_agent',branch:input.branch||'',consultationMinutes:0,services:[]},'active',actor);created.push(link(st));}
  return {created,message:`Login created for ${email}.`,data:view('Login created — share these details',[['Portal','/login'],['Email',email],['Role',input.role],[given?'Password (as set)':'Temporary password',pw],['Note','Share securely. The user can sign in right away.']])};
 };
-H['users.assign_role']=async({rec,input})=>{const ok=await syncUser(rec.payload.email,{role:input.role});return {patch:{role:input.role},activity:['Role changed',input.role],message:ok?'Role updated on the login account':'Role updated (demo record, no login account)'};};
+H['users.assign_role']=async({rec,input,actor})=>{if((input.role==='super_admin'||rec.payload.role==='super_admin')&&actor.role!=='super_admin')throw new HttpError(403,OWNER_ONLY);const ok=await syncUser(rec.payload.email,{role:input.role});return {patch:{role:input.role},activity:['Role changed',input.role],message:ok?'Role updated on the login account':'Role updated (demo record, no login account)'};};
 H['users.assign_branch']=async({rec,input})=>{const ok=await syncUser(rec.payload.email,{branchName:input.branch});return {patch:{branch:input.branch},activity:['Branch assigned',input.branch],message:ok?'Branch access updated on the login account':'Branch recorded'};};
-H['users.reset_access']=async({rec})=>{const pw=tempPassword();const ok=await syncUser(rec.payload.email,{password:pw});if(!ok)throw new HttpError(409,'This record has no linked login account, so there is nothing to reset.');return {activity:['Access reset','Temporary password issued'],data:view('New temporary password',[['User',rec.payload.email],['Temporary password',pw],['Note','Shown once.']])};};
-H['users.disable']=async({rec})=>{await syncUser(rec.payload.email,{status:'disabled'});return {status:'disabled',activity:['Disabled','Access revoked'],message:'User disabled — login blocked'};};
+H['users.reset_access']=async({rec,actor})=>{if(rec.payload.role==='super_admin'&&actor.role!=='super_admin')throw new HttpError(403,OWNER_ONLY);const pw=tempPassword();const ok=await syncUser(rec.payload.email,{password:pw});if(!ok)throw new HttpError(409,'This record has no linked login account, so there is nothing to reset.');return {activity:['Access reset','Temporary password issued'],data:view('New temporary password',[['User',rec.payload.email],['Temporary password',pw],['Note','Shown once. The person must choose their own password at first sign-in.']])};};
+H['users.reset_mfa']=async({rec,actor})=>{if(rec.payload.role==='super_admin'&&actor.role!=='super_admin')throw new HttpError(403,OWNER_ONLY);const ok=await syncUser(rec.payload.email,{resetMfa:true});if(!ok)throw new HttpError(409,'This record has no linked login account.');return {activity:['Two-step sign-in reset','Person must set it up again'],message:'Two-step sign-in cleared. They can set it up again after signing in.'};};
+H['users.disable']=async({rec,actor})=>{if(rec.payload.role==='super_admin'&&actor.role!=='super_admin')throw new HttpError(403,OWNER_ONLY);await syncUser(rec.payload.email,{status:'disabled'});return {status:'disabled',activity:['Disabled','Access revoked'],message:'User disabled — login blocked'};};
 H['users.enable']=async({rec})=>{await syncUser(rec.payload.email,{status:'active'});return {status:'active',activity:['Reactivated','']};};
 H['notifications.mark_all_read']=async({actor})=>{let n=0;for(const r of await loadAll('notifications',actor))if(r.status==='unread'){r.status='read';r.payload.status='read';await saveRow(r,actor);n++;}return {message:`${n} notification(s) marked read`};};
 H['integrations.connect']=async({rec,input})=>{
@@ -753,6 +758,7 @@ const approvalKeys=['approve','reject','approve_closing','finalize','verify','pr
 export const permissionFor=(def:ActionDef)=>def.client==='export'?'export':def.client==='print'?'print':approvalKeys.includes(def.key)?'approve':['invite','assign_role','assign_branch','reset_access','disable','enable'].includes(def.key)?'manage':def.key==='archive'?'archive':def.scope==='page'&&['open','reconcile','create'].includes(def.key)?'create':'edit';
 function interpolate(t:string,input:any,rec:Row|null){return t.replace(/\$(\w+)/g,(_,k)=>String(input[k]??rec?.payload[k]??''));}
 export async function runAction(key:string,id:string|null,actionKey:string,raw:any,actor:Actor){
+ checkUploads(raw);
  const r=res(key);const def=r.actions.find(a=>a.key===actionKey);if(!def)throw new HttpError(404,`Unknown action "${actionKey}"`);
  if(def.roles&&!def.roles.includes(actor.role)&&actor.role!=='super_admin')throw new HttpError(403,`"${def.label}" is restricted to: ${def.roles.join(', ')}`);
  let rec:Row|null=null;

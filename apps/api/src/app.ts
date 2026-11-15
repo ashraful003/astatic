@@ -4,7 +4,8 @@ import {webhookRouter,metaPublicRouter,socialRouter,inboxRouter,crmRouter} from 
 export const app=express();
 // lists and reports arrive ~5x smaller
 app.use(helmet());app.use(compression());
-app.use(cors({origin:process.env.WEB_ORIGIN||'http://localhost:3000'}));
+if(process.env.TRUST_PROXY)app.set('trust proxy',Number(process.env.TRUST_PROXY)||1); // behind Nginx/Caddy: real client address, secure cookies
+app.use(cors({origin:process.env.WEB_ORIGIN||'http://localhost:3000',credentials:true,allowedHeaders:['Content-Type','Authorization','X-Requested-With']}));
 // keep the raw body: Meta signs it (X-Hub-Signature-256) and the signature must be checked against the exact bytes
 app.use(express.json({limit:'2mb',verify:(req:any,_res,buf)=>{req.rawBody=buf;}}));
 app.use('/api',rateLimit({windowMs:15*60*1000,limit:Number(process.env.RATE_LIMIT_MAX)||5000,standardHeaders:true,legacyHeaders:false}));
