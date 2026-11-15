@@ -61,17 +61,16 @@ export default function MyWork({agent}:{agent?:string}){
      <span className='block text-[12.5px] text-muted truncate'>{l.phone||'No phone'} · {svcText(l.interestedService)||'Service not set'} · {l.source}</span></span>
     <span className='hidden sm:flex flex-col items-end gap-1 shrink-0'><span className='text-[11.5px] font-medium rounded-full px-2.5 py-0.5' style={{background:kb,color:kc}}>{kl}</span><span className={`text-[12px] ${it.kind==='missed'?'text-red-600':'text-muted'}`}>{due||pretty(l.status)}</span></span>
     <ChevronDown size={16} className={`text-muted shrink-0 transition ${open?'rotate-180':''}`}/></button>
-   {open&&<div className='px-4 pb-4 pt-1 border-t border-slate-100 space-y-4'>
-    <div className='grid sm:grid-cols-3 gap-3 pt-3 text-sm'>
-     <div><p className='text-[11.5px] text-muted'>Phone</p><p className='font-medium select-all'>{l.phone||'—'}</p></div>
-     <div><p className='text-[11.5px] text-muted'>Stage</p><p className='font-medium'>{pretty(l.status)} · {l.callCount} call{l.callCount===1?'':'s'}</p></div>
-     <div><p className='text-[11.5px] text-muted'>Came from</p><p className='font-medium'>{l.source}{l.campaign?` · ${l.campaign}`:''}</p></div></div>
-    {l.notes&&<p className='text-[13px] bg-slate-50 rounded-xl px-3 py-2'><span className='text-muted'>Notes: </span>{l.notes}</p>}
-    {last&&<p className='text-[13px] bg-amber-50/60 rounded-xl px-3 py-2'><span className='text-muted'>Last call ({fmtDate(last.calledAt)}, {last.channel||'Phone'}): </span><b className='font-medium'>{last.outcome}</b> — {last.summary}</p>}
+   {open&&<div className='px-4 pb-4 pt-3 border-t border-slate-100 space-y-3.5'>
+    <div className='flex flex-wrap items-start justify-between gap-x-4 gap-y-2'>
+     <div className='min-w-0 text-[13px] space-y-1'>
+      <p><span className='text-muted'>Phone </span><b className='font-semibold select-all text-[14px]'>{l.phone||'—'}</b><span className='text-muted'> · {pretty(l.status)} · {l.callCount} call{l.callCount===1?'':'s'} · from {l.source}{l.campaign?` (${l.campaign})`:''}</span></p>
+      {l.notes&&<p className='text-ink/80'><span className='text-muted'>Notes: </span>{l.notes}</p>}
+      {last&&<p className='text-ink/80'><span className='text-muted'>Last call, {fmtDate(last.calledAt)}: </span><b className='font-medium'>{last.outcome}</b> — {last.summary}</p>}</div>
+     <div className='flex items-center gap-3 text-[12.5px] shrink-0'>
+      <Link className='text-teal hover:underline inline-flex items-center gap-1' href={`/module/appointments/appointment-list?new=1&prefill=${encodeURIComponent(JSON.stringify({customer:l.name,source:'Phone'}))}`}><CalendarPlus size={13}/> Book</Link>
+      <button type='button' className='text-teal hover:underline' onClick={()=>openView(l)}>More…</button></div></div>
     <LogPanel lead={l} taskId={it.task?.id} taskTitle={it.task?.title} onSaved={()=>saved(it)} onCancel={()=>setOpenKey('')}/>
-    <div className='flex flex-wrap items-center gap-4 pt-3 border-t border-slate-100 text-[13px]'>
-     <Link className='text-teal hover:underline inline-flex items-center gap-1' href={`/module/appointments/appointment-list?new=1&prefill=${encodeURIComponent(JSON.stringify({customer:l.name,source:'Phone'}))}`}><CalendarPlus size={14}/> Book appointment</Link>
-     <button type='button' className='text-teal hover:underline' onClick={()=>openView(l)}>Move stage, follow-up, sale or lost…</button></div>
    </div>}
   </li>;};
 
