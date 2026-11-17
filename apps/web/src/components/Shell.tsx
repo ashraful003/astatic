@@ -90,7 +90,7 @@ export default function Shell({children,title}:{children:React.ReactNode;title:s
  const org=useOrg(!!user);const [closed,setClosed]=useState<Record<string,boolean>>({});
  useEffect(()=>{try{setClosed(JSON.parse(localStorage.getItem('revere_nav_closed')||'{}'))}catch{}},[]);
  const toggle=(g:string)=>setClosed(c=>{const n={...c,[g]:!c[g]};try{localStorage.setItem('revere_nav_closed',JSON.stringify(n))}catch{}return n;});
- const groups=GROUPS.map(g=>({name:g.name,items:g.items.map(k=>{if(k==='dashboard')return {key:k,label:user?.role==='call_center_agent'?'My Work':'Dashboard',full:'Dashboard',icon:user?.role==='call_center_agent'?'ListChecks':'LayoutDashboard',href:'/dashboard'};const m=meta.modules.find(x=>x.key===k);if(!m)return null;
+ const groups=GROUPS.map(g=>({name:g.name,items:g.items.map(k=>{if(k==='dashboard')return {key:k,label:user?.role==='call_center_agent'?'My Work':user?.role==='doctor'?'My Patients':'Dashboard',full:'Dashboard',icon:user?.role==='call_center_agent'?'ListChecks':user?.role==='doctor'?'Stethoscope':'LayoutDashboard',href:'/dashboard'};const m=meta.modules.find(x=>x.key===k);if(!m)return null;
    const first=m.submodules[0];if(k!=='reports'&&first&&!meta.can(first.resource,'view'))return null;if(k==='reports'&&!meta.can('invoices','view')&&!meta.can('leads','view')&&!meta.can('campaigns','view'))return null;
    return {key:k,label:SHORT[k]||m.label,full:m.label,icon:m.icon,href:k==='reports'?'/module/reports':`/module/${k}`};}).filter(Boolean) as any[]})).filter(g=>g.items.length);
  const isActive=(href:string)=>href==='/dashboard'?path==='/dashboard':path===href||path.startsWith(href+'/');

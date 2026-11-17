@@ -329,6 +329,13 @@ H['appointments.complete']=async({rec,actor})=>{
 H['schedules.copy']=async({rec,input,actor})=>{const p:any={...rec.payload};delete p.activity;delete p.status;p.doctor=input.toDoctor;const c=await createRecord('schedules',p,actor,{system:true,status:'active'});return {created:[link(c)],message:`Schedule copied to ${input.toDoctor}`,activity:['Copied',input.toDoctor]};};
 // ───────────── patients & EMR
 const filePayload=(patient:string,input:any,kind:string,category:string,extra:any={})=>({patient,fileName:input.fileName,kind,category,...fileMeta(input.file),...extra});
+H['patients.assign_doctor']=async({rec,input})=>({patch:{assignedDoctor:input.doctor},activity:['Doctor assigned',input.doctor],message:`${rec.payload.name} is now under ${input.doctor}. They appear in the doctor's portal.`});
+H['staff.create_login']=async({rec,input,actor})=>{
+ if(rec.payload.role!=='doctor'&&!rec.payload.accessRole)throw new HttpError(400,'Set this person\'s role first');
+ const role=rec.payload.accessRole||rec.payload.role;
+ const r:any=await H['users.invite']({rec,input:{name:rec.payload.name,email:input.email,password:input.password,role,branch:rec.payload.branch||''},actor} as any);
+ return {...r,patch:{email:normalizeEmail(input.email),accessRole:role},activity:['Login created',normalizeEmail(input.email)],message:'Login created. Share the email and password with the doctor; they choose their own password at first sign-in.'};
+};
 H['patients.upload_photo']=async({rec,input,actor})=>{
  const ok=await find('consents',r=>r.status==='granted'&&same(r.payload.patient,rec.payload.name)&&r.payload.type==='photo');
  if(!ok)throw new HttpError(409,'Photo capture/use requires a recorded photo consent. Capture a signature with type "photo" first.');

@@ -1,5 +1,6 @@
 import express from 'express';import compression from 'compression';import cors from 'cors';import helmet from 'helmet';import rateLimit from 'express-rate-limit';
-import authRoutes from './routes/auth.routes';import moduleRoutes from './routes/modules.routes';import systemRoutes from './routes/system.routes';
+import authRoutes from './routes/auth.routes';
+import doctorRoutes from './routes/doctor.routes';import moduleRoutes from './routes/modules.routes';import systemRoutes from './routes/system.routes';
 import {webhookRouter,metaPublicRouter,socialRouter,inboxRouter,crmRouter} from './routes/social.routes';
 export const app=express();
 // lists and reports arrive ~5x smaller
@@ -25,6 +26,7 @@ app.use('/api/auth/login',rateLimit({windowMs:15*60*1000,limit:Number(process.en
 app.use('/api/auth',authRoutes);
 app.use('/api/modules',moduleRoutes);
 app.use('/api/system',systemRoutes);
+app.use('/api/doctor',doctorRoutes);              // auth: doctor portal (my patients, visit + prescription)
 app.use('/api/webhooks',webhookRouter);                 // public: Meta → Revere
 app.use('/api/integrations/meta',metaPublicRouter);     // public: OAuth callback (state-signed)
 app.use('/api/integrations',socialRouter);              // auth: /meta/connect, /social/overview

@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useMemo,useState} from 'react';import Link from 'next/link';
 import {Plus,UserPlus,HeartPulse,CalendarDays,BarChart3,ChevronRight,AlertCircle,Package,Wallet,CalendarX,TrendingUp,TrendingDown,Minus,Banknote,Receipt,Users,PhoneCall,CalendarCheck,Sparkles,CalendarRange} from 'lucide-react';
-import Shell from '@/components/Shell';import MyWork from '@/components/MyWork';import {api} from '@/lib/api';import {useMeta} from '@/lib/meta';import {useAuth} from '@/components/AuthProvider';import {money,pretty,tone,fmtDate} from '@/lib/format';
+import Shell from '@/components/Shell';import MyWork from '@/components/MyWork';import DoctorPortal from '@/components/DoctorPortal';import {api} from '@/lib/api';import {useMeta} from '@/lib/meta';import {useAuth} from '@/components/AuthProvider';import {money,pretty,tone,fmtDate} from '@/lib/format';
 import {BarChart,LineChart,PieChart} from '@/components/reports/charts';
 import {useLive} from '@/lib/live';
 
@@ -147,4 +147,4 @@ function ClinicDashboard(){
  </Shell>;
 }
 
-export default function Dashboard(){const {user,loading}=useAuth();if(!loading&&user?.role==='call_center_agent')return <MyWork/>;return <ClinicDashboard/>;}
+export default function Dashboard(){const {user,loading}=useAuth();if(!loading&&user?.role==='call_center_agent')return <MyWork/>;if(!loading&&user?.role==='doctor')return <DoctorPortal/>;return <ClinicDashboard/>;}

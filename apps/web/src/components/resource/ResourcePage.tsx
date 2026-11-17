@@ -88,7 +88,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const [layout,setLayout]=useState<'cards'|'table'>('cards');
  const [lookups,setLookups]=useState<Record<string,string[]>>({});
  const lookupCache=useRef<Record<string,string[]>>({});
- const LOOKUP:Record<string,[string,Record<string,string>|null]>={customer:['customers',null],interestedService:['services',null],services:['services',null],patient:['patients',null],doctor:['staff',{role:'doctor'}],service:['services',null],supplier:['suppliers',null],product:['products',null],package:['packages',null],branch:['branches',null]};
+ const LOOKUP:Record<string,[string,Record<string,string>|null]>={customer:['customers',null],interestedService:['services',null],services:['services',null],patient:['patients',null],doctor:['staff',{role:'doctor'}],assignedDoctor:['staff',{role:'doctor'}],service:['services',null],supplier:['suppliers',null],product:['products',null],package:['packages',null],branch:['branches',null]};
  const lookupRes=useMemo(()=>Object.fromEntries(Object.entries(LOOKUP).map(([k,v])=>[k,v[0]])) as Record<string,string>,[]); // eslint-disable-line
  const needLookups=useCallback(async(fields:Field[])=>{
   const out:Record<string,string[]>={};
