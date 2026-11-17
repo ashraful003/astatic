@@ -7,6 +7,7 @@ import {fmtValue,money,pretty,tone,titleCase,downloadCsv,fmtDate} from '@/lib/fo
 import {parseCsv} from '@/lib/csv';
 import {parseXlsx,downloadXlsx} from '@/lib/xlsx';
 import {useToast} from '../ui';
+import {DayGrid} from './DayGrid';
 
 export const Status=({s}:{s:string})=><span className={`status ${tone(s)}`}>{pretty(s)}</span>;
 const titleOf=(res:Resource,r:Row)=>String(r.payload[res.titleField]??r.id.slice(0,8));
@@ -27,8 +28,8 @@ export function KanbanView({res,rows,onOpen,onMove,renderMenu}:{res:Resource;row
 // ───────────────── Calendar (day / week / month)
 const iso=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const addDays=(d:Date,n:number)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x;};
-export function CalendarView({res,rows,dateField,onRange,onOpen,onSlot,filters}:{res:Resource;rows:Row[];dateField:string;onRange:(from:string,to:string)=>void;onOpen:(r:Row)=>void;onSlot:(dt:string)=>void;filters?:React.ReactNode}){
- const [mode,setMode]=useState<'day'|'week'|'month'>('month');const [cursor,setCursor]=useState(()=>new Date());
+export function CalendarView({res,rows,dateField,onRange,onOpen,onSlot,filters,columns}:{res:Resource;rows:Row[];dateField:string;onRange:(from:string,to:string)=>void;onOpen:(r:Row)=>void;onSlot:(dt:string,doctor?:string)=>void;filters?:React.ReactNode;columns?:string[]}){
+ const [mode,setMode]=useState<'day'|'week'|'month'>(res.key==='appointments'?'day':'month');const [cursor,setCursor]=useState(()=>new Date());
  const range=useMemo(()=>{
   if(mode==='day')return [iso(cursor),iso(cursor)];
   if(mode==='week'){const s=addDays(cursor,-cursor.getDay());return [iso(s),iso(addDays(s,6))];}
@@ -47,13 +48,13 @@ export function CalendarView({res,rows,dateField,onRange,onOpen,onSlot,filters}:
    <div className='flex flex-wrap items-center gap-2'>{filters}<div className='inline-flex rounded-xl border border-slate-200 overflow-hidden'>{(['day','week','month'] as const).map(m=><button key={m} onClick={()=>setMode(m)} className={`px-3 py-1.5 text-xs capitalize ${mode===m?'bg-teal text-white':'bg-white text-muted'}`}>{m}</button>)}</div><button className='btn-outline' onClick={()=>window.print()}><Printer size={14}/> Print</button></div>
   </div>
   {mode==='month'?<div className='grid grid-cols-7 text-[10px] uppercase tracking-wider text-muted mb-1'>{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=><div key={d} className='px-2 py-1'>{d}</div>)}</div>:null}
-  <div className={mode==='month'?'grid grid-cols-7 gap-px bg-slate-100 border border-slate-100 rounded-xl overflow-hidden':mode==='week'?'grid grid-cols-1 md:grid-cols-7 gap-2':'grid gap-2'}>
+  {mode==='day'&&res.key==='appointments'?<DayGrid res={res} rows={rows} dateField={dateField} day={range[0]} columns={columns||[]} onOpen={onOpen} onSlot={onSlot}/>:<div className={mode==='month'?'grid grid-cols-7 gap-px bg-slate-100 border border-slate-100 rounded-xl overflow-hidden':mode==='week'?'grid grid-cols-1 md:grid-cols-7 gap-2':'grid gap-2'}>
    {days.map(d=>{const key=iso(d);const list=by(key);const out=mode==='month'&&d.getMonth()!==cursor.getMonth();
     return <div key={key} onClick={()=>onSlot(`${key}T10:00`)} className={`${mode==='month'?'bg-white min-h-[96px] p-1.5':'rounded-xl border border-slate-100 p-3 min-h-[120px]'} ${out?'opacity-45':''} cursor-pointer hover:bg-cream/30`}>
      <div className={`text-[11px] mb-1 ${key===iso(new Date())?'font-bold text-gold':'text-muted'}`}>{mode==='month'?d.getDate():d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</div>
      {list.slice(0,mode==='month'?3:50).map(chip)}{mode==='month'&&list.length>3&&<div className='text-[10px] text-muted'>+{list.length-3} more</div>}
      {mode!=='month'&&list.length===0&&<p className='text-[11px] text-muted'>No items. Click to add.</p>}</div>;})}
-  </div></div>;
+  </div>}</div>;
 }
 
 // ───────────────── Treatment package session tracker (ring + session dots + working one-tap buttons)
