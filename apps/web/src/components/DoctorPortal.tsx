@@ -29,7 +29,7 @@ export default function DoctorPortal(){
  useEffect(()=>{load();},[load]);useLive(()=>{load();},30000);
  useEffect(()=>{if(isDoc||docName)api<any>(`/doctor/lookups${who}`).then(setLk).catch(()=>{});},[isDoc,docName,who]);
  // an admin previewing the portal picks a doctor first
- useEffect(()=>{if(user&&!isDoc)api<any>('/modules/staff?limit=200&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>{const n=r.data.map((x:any)=>x.payload.name);setDoctors(n);setDocName(d=>d||n[0]||'');}).catch(()=>{});},[user,isDoc]);
+ useEffect(()=>{if(user&&!isDoc)api<{doctors:string[]}>('/doctor/doctors').then(r=>{setDoctors(r.doctors);setDocName(d=>d||r.doctors[0]||'');}).catch(()=>{});},[user,isDoc]);
  const todayN=(list||[]).filter(p=>p.today).length;
  const [auto,setAuto]=useState(false);useEffect(()=>{if(list&&!auto){setAuto(true);if(!list.some(p=>p.today))setTab('all');}},[list,auto]); // nobody booked today: show everyone straight away
  const shown=useMemo(()=>(list||[]).filter(p=>(tab==='all'||p.today||q)&&(!q||`${p.name} ${p.code} ${p.phone}`.toLowerCase().includes(q.toLowerCase()))),[list,tab,q]);
@@ -65,6 +65,7 @@ function Visit({p,doctor,who,lk,org,onBack,onSaved,toast}:{p:P;doctor:string;who
  const reload=useCallback(()=>api<any>(`/doctor/patients/${p.id}${who}`).then(setD).catch(e=>setErr(e.message)),[p.id,who]);
  useEffect(()=>{reload();},[reload]);
  const rxByEnc=useMemo(()=>{const m:Record<string,any[]>={};for(const r of d?.prescriptions||[])if(r.encounter)(m[r.encounter]=m[r.encounter]||[]).push(r);return m;},[d]);
+ const planOf=(eid:string)=>{const pl=(d?.plans||[]).find((x:any)=>x.encounter===eid);return pl?{treatment:{procedure:pl.procedure,sessions:pl.sessions},followUpDate:pl.followUpDate||''}:{treatment:null,followUpDate:''};};
  const last=(d?.encounters||[]).find((e:any)=>(rxByEnc[e.id]||[]).length);
  const setMed=(i:number,k:keyof Med,v:string)=>setMeds(m=>m.map((x,j)=>j===i?{...x,[k]:v}:x));
  const repeat=()=>{if(!last)return;setMeds((rxByEnc[last.id]||[]).map((r:any)=>({medicine:r.medicine||'',dose:r.dose||'',frequency:r.frequency||'',duration:r.duration||'',instructions:r.instructions||''})));if(!diagnosis)setDiagnosis(last.diagnosis&&last.diagnosis!=='Not recorded'?last.diagnosis:'');};
@@ -73,7 +74,7 @@ function Visit({p,doctor,who,lk,org,onBack,onSaved,toast}:{p:P;doctor:string;who
  const save=async(print:boolean)=>{
   setBusy(true);setErr('');
   try{const r:any=await api(`/doctor/visit${who}`,{method:'POST',body:JSON.stringify({patientId:p.id,doctor,symptoms,diagnosis,advice,procedure,sessions:Number(sessions)||1,followUpDate:follow,medicines:filled})});
-   const rx:RxData={doctor:r.doctor,visitDate:r.visitDate,patient:r.patient,symptoms:r.symptoms,diagnosis:r.diagnosis,advice:r.advice,followUpDate:r.followUpDate,treatment:r.treatment,medicines:r.medicines};
+   const rx:RxData={doctor:r.doctor,doctorInfo:r.doctorInfo,visitDate:r.visitDate,patient:r.patient,symptoms:r.symptoms,diagnosis:r.diagnosis,advice:r.advice,followUpDate:r.followUpDate,treatment:r.treatment,medicines:r.medicines};
    setDone(rx);toast.push('ok','Visit saved');onSaved();reload();
    if(print&&!printRx(rx,org))toast.push('err','Pop-up blocked. Allow pop-ups, then press Print Rx.');
   }catch(e:any){setErr(e.message)}finally{setBusy(false)}
@@ -127,7 +128,7 @@ function Visit({p,doctor,who,lk,org,onBack,onSaved,toast}:{p:P;doctor:string;who
   {tab==='history'&&<div className='space-y-3'>
    {!d?<div className='panel text-sm text-muted'>Loading…</div>:d.encounters.length===0?<div className='panel text-sm text-muted'>No earlier visits recorded.</div>:d.encounters.map((e:any)=>{const rx=rxByEnc[e.id]||[];return <div key={e.id} className='panel'>
     <div className='flex flex-wrap items-center justify-between gap-2'><div><p className='font-semibold'>{fmtDate(e.visitDate)}</p><p className='text-[12px] text-muted'>{e.doctor} · {pretty(e.status)}</p></div>
-     {rx.length>0&&<button className='btn-outline' onClick={()=>printRx({doctor:e.doctor,visitDate:e.visitDate,patient:{name:p.name,code:p.code,age:p.age,gender:p.gender,phone:p.phone},symptoms:e.symptoms,diagnosis:e.diagnosis,advice:e.notes,treatment:null,medicines:rx},org)}><Printer size={14}/> Reprint Rx</button>}</div>
+     {rx.length>0&&<button className='btn-outline' onClick={()=>printRx({doctor:e.doctor,doctorInfo:e.doctor===doctor?d.doctorInfo:'',visitDate:e.visitDate,patient:{name:p.name,code:p.code,age:p.age,gender:p.gender,phone:p.phone},symptoms:e.symptoms,diagnosis:e.diagnosis,advice:e.notes,...planOf(e.id),medicines:rx},org)}><Printer size={14}/> Reprint Rx</button>}</div>
     <dl className='grid sm:grid-cols-2 gap-x-6 gap-y-2 mt-3 text-sm'>{e.symptoms&&e.symptoms!=='Not recorded'&&<div><dt className='text-[11px] text-muted'>Complaint</dt><dd>{e.symptoms}</dd></div>}{e.diagnosis&&e.diagnosis!=='Not recorded'&&<div><dt className='text-[11px] text-muted'>Diagnosis</dt><dd>{e.diagnosis}</dd></div>}{e.treatmentPlan&&<div><dt className='text-[11px] text-muted'>Treatment</dt><dd>{e.treatmentPlan}</dd></div>}{e.notes&&<div><dt className='text-[11px] text-muted'>Advice</dt><dd className='whitespace-pre-wrap'>{e.notes}</dd></div>}</dl>
     {rx.length>0&&<ul className='mt-3 border-t border-slate-100 pt-3 text-sm space-y-1'>{rx.map((r:any)=><li key={r.id}><b>{r.medicine}</b> <span className='text-muted'>{[r.dose,r.frequency,r.duration].filter(Boolean).join(' · ')}</span></li>)}</ul>}</div>;})}
   </div>}

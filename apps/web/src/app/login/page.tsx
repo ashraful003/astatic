@@ -13,24 +13,17 @@ const COPY:Record<Mode,{title:string;text:string;ph:string}>={
  staff:{title:'Sign in to Revere',text:'Use your authorized clinic account.',ph:'name@revere.local'},
  doctor:{title:'Doctor sign in',text:'Use the email and password your clinic admin gave you. You will see your own patients.',ph:'dr.name@revere.local'},
  cc:{title:'Call center sign in',text:'Use the email and password your admin gave you.',ph:'your.name@revere.local'}};
-const DEMO=['admin@revere.local','Revere@12345'];
-// Demo shortcuts: click a card to sign in. Switch off for a real launch with NEXT_PUBLIC_DEMO_LOGINS=off.
-const QUICK:{label:string;role:string;email:string;pw:string;mode:Mode}[]=[
- {label:'Admin',role:'Owner · full access',email:'admin@revere.local',pw:'Revere@12345',mode:'staff'},
- {label:'Nusrat Jahan',role:'Call center agent',email:'nusrat@revere.local',pw:'Nusrat@2026',mode:'cc'}];
-const showQuick=process.env.NEXT_PUBLIC_DEMO_LOGINS==='on'||(process.env.NEXT_PUBLIC_DEMO_LOGINS!=='off'&&process.env.NODE_ENV!=='production');
-const prefill=process.env.NODE_ENV==='production'&&process.env.NEXT_PUBLIC_DEMO_LOGINS!=='on'?['','']:DEMO;
+// Demo logins: picking a role fills its email and password; sign-in happens only when Sign in is pressed. Off in production builds unless NEXT_PUBLIC_DEMO_LOGINS=on.
+const demoOn=process.env.NEXT_PUBLIC_DEMO_LOGINS==='on'||(process.env.NEXT_PUBLIC_DEMO_LOGINS!=='off'&&process.env.NODE_ENV!=='production');
+const DEMO:Record<Mode,[string,string]>={staff:['admin@revere.local','Revere@12345'],doctor:['',''],cc:['nusrat@revere.local','Nusrat@2026']};
+const fillFor=(m:Mode):[string,string]=>demoOn?DEMO[m]:['',''];
 
 export default function Login(){
  const {login}=useAuth();const router=useRouter();
  const [mode,setMode]=useState<Mode>('staff');
- const [email,setEmail]=useState(prefill[0]),[password,setPassword]=useState(prefill[1]),[show,setShow]=useState(false);
+ const [email,setEmail]=useState(fillFor('staff')[0]),[password,setPassword]=useState(fillFor('staff')[1]),[show,setShow]=useState(false);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[code,setCode]=useState(''),[needCode,setNeedCode]=useState(false);
- const pick=(m:Mode)=>{setMode(m);setError('');
-  const isDemo=email===DEMO[0]&&password===DEMO[1];
-  if(m!=='staff'&&isDemo){setEmail('');setPassword('');}
-  if(m==='staff'&&!email&&!password){setEmail(prefill[0]);setPassword(prefill[1]);}};
- async function quick(q:typeof QUICK[number]){setBusy(true);setError('');setMode(q.mode);setEmail(q.email);setPassword(q.pw);try{await login(q.email,q.pw,q.mode==='cc');router.replace('/dashboard')}catch(x:any){setError(x.message)}finally{setBusy(false)}}
+ const pick=(m:Mode)=>{setMode(m);setError('');setNeedCode(false);setCode('');const [e,pw]=fillFor(m);setEmail(e);setPassword(pw);};
  async function submit(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');try{await login(email,password,mode==='cc',code||undefined);router.replace('/dashboard')}catch(x:any){if(x?.data?.mfaRequired){setNeedCode(true);setError(code?x.message:'')}else setError(x.message)}finally{setBusy(false)}}
  const c=COPY[mode];
  return <main className='min-h-screen grid lg:grid-cols-2 bg-white'>
@@ -57,9 +50,6 @@ export default function Login(){
      <p className='text-[12px] text-muted flex items-center justify-center gap-1.5 mt-4'><LockKeyhole size={13}/> Secure staff access · your session is protected</p>
     </form>
 
-    {showQuick&&<div className='mt-6'><p className='text-[11px] tracking-[.14em] font-semibold text-gold mb-2 text-center'>QUICK SIGN IN (DEMO)</p>
-     <div className='grid sm:grid-cols-2 gap-2'>{QUICK.map(q=><button type='button' key={q.email} disabled={busy} onClick={()=>quick(q)} className='text-left rounded-xl border border-slate-200 bg-white px-4 py-3 hover:border-gold hover:bg-cream/50 transition disabled:opacity-60'><span className='flex items-center gap-3'><span className='w-9 h-9 rounded-full bg-teal text-white grid place-items-center text-sm font-semibold'>{q.label[0]}</span><span className='min-w-0'><span className='block text-sm font-semibold truncate'>{q.label}</span><span className='block text-[12px] text-muted truncate'>{q.role}</span></span></span></button>)}</div>
-     <p className='text-[11px] text-muted mt-2 text-center'>Remove these cards before going live.</p></div>}
    </div>
   </section></main>;
 }

@@ -4,7 +4,7 @@ import {pretty,tone,fmtDate} from '@/lib/format';
 import {Resource,Row} from '@/lib/meta';
 const titleOf=(res:Resource,r:Row)=>String(r.payload[res.titleField]??r.id.slice(0,8));
 const iso=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-const H0=8,H1=21,HPX=60; // day grid: 08:00–21:00, 60px per hour
+const HPX=60; // day grid: normally 08:00–21:00, 60px per hour; grows when an appointment falls outside
 const hh=(n:number)=>String(n).padStart(2,'0');
 // Day view with one column per doctor (time grid, blocks sized by duration)
 export function DayGrid({res,rows,dateField,day,columns,onOpen,onSlot}:{res:Resource;rows:Row[];dateField:string;day:string;columns:string[];onOpen:(r:Row)=>void;onSlot:(dt:string,doctor?:string)=>void}){
@@ -12,6 +12,8 @@ export function DayGrid({res,rows,dateField,day,columns,onOpen,onSlot}:{res:Reso
  const names=Array.from(new Set([...columns,...mine.map(r=>String(r.payload.doctor||'')).filter(Boolean)]));if(mine.some(r=>!r.payload.doctor))names.push('');
  const cols=names.length?names:[''];
  const mins=(r:Row)=>{const t=String(r.payload[dateField]||'').slice(11,16);return Number(t.slice(0,2))*60+Number(t.slice(3,5));};
+ const spans=mine.map(r=>[mins(r),mins(r)+(Number(r.payload.duration)||30)]);
+ const H0=Math.min(8,...spans.map(x=>Math.floor(x[0]/60))),H1=Math.min(24,Math.max(21,...spans.map(x=>Math.ceil(x[1]/60))));
  const [now,setNow]=useState(()=>new Date());useEffect(()=>{const i=setInterval(()=>setNow(new Date()),60000);return()=>clearInterval(i);},[]);
  const isToday=day===iso(new Date());const nowTop=((now.getHours()*60+now.getMinutes())-H0*60)/60*HPX;
  const hours=Array.from({length:H1-H0},(_,i)=>H0+i);

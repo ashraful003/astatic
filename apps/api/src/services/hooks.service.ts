@@ -196,6 +196,9 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  if(k==='leads'&&!old&&!p.phone&&!p.email&&!p.platformUserId)throw new HttpError(400,'Phone or email is required (social leads may carry a platform user id instead)');
  if(k==='campaigns'&&p.startDate&&p.endDate&&p.endDate<p.startDate)throw new HttpError(400,'End date cannot be before start date');
  if(k==='appointments')await checkAppointment(p,old,actor,ctx);
+ // clinical records are linked to a patient by name, so two active patients may not share one name (otherwise histories and prescriptions would mix)
+ if(k==='patients'&&p.name&&(!old||!same(old.payload.name,p.name))){const twin=await find('patients',r=>r.id!==old?.id&&r.status!=='archived'&&same(r.payload.name,p.name));if(twin)throw new HttpError(409,`A patient named "${twin.payload.name}" already exists (${twin.payload.patientCode||'no code'}). Add a middle name or initial so their records do not get mixed up.`);}
+ if(k==='patients'&&old&&actor.role==='doctor')throw new HttpError(403,'Patient details are filled in by the clinic admin. You can add a note or write a visit instead.');
  if(k==='users'&&(p.role==='super_admin'||old?.payload.role==='super_admin')&&actor.role!=='super_admin'&&actor.id!=='system')throw new HttpError(403,'Only the Owner can create, promote or change an Owner login.');
  if((k==='services'||k==='suppliers')&&p.name&&(!old||!same(old.payload.name,p.name))){
   const dupe=await find(k,r=>r.id!==old?.id&&r.status!=='archived'&&same(r.payload.name,p.name));

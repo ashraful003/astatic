@@ -169,7 +169,18 @@ router.get('/:key/:id/related',wrap(async(req,res)=>{
  for(const [label,rk,fn] of RELATED[key]||[]){if(!(await can(req.user!.role,rk,'view')))continue;const d=resDef(rk);
   const rows=(await allRecords(rk,req.user!)).filter(r=>fn(r,rec)).slice(0,25);
   groups.push({label,resource:rk,rows:rows.map(r=>({id:r.id,title:String(r.payload[d.titleField]??r.id),status:r.status,summary:d.columns.slice(1,4).map(c=>r.payload[c]).filter(v=>v!==undefined&&v!=='').map(v=>Array.isArray(v)?v.join(', '):String(v)).join(' · ')}))});}
- res.json({groups});
+ // the same person as the other kind of record: a Customer (sales, marketing) and a Patient (clinical) are linked by customerId, or by phone
+ let link:any=null;
+ if(key==='customers'||key==='patients'){
+  const other=key==='customers'?'patients':'customers';
+  if(await can(req.user!.role,other,'view')){
+   const ph=normalizePhone(rec.payload.phone);
+   const hit=(await allRecords(other,req.user!)).find(r=>r.status!=='merged'&&(key==='customers'?r.payload.customerId===rec.id:r.id===rec.payload.customerId)||(!!ph&&normalizePhone(r.payload.phone)===ph&&r.status!=='merged'));
+   if(hit){const p=hit.payload;link={resource:other,id:hit.id,title:String(p.name||''),status:hit.status,
+    details:(other==='customers'?[['Source',p.source],['Tags',(p.tags||[]).join(', ')],['VIP',p.vip?'Yes':''],['Lifetime value',p.lifetimeValue?`৳ ${Number(p.lifetimeValue).toLocaleString('en-US')}`:''],['Marketing messages',p.marketingConsent?'Allowed':'Not allowed'],['Visits',p.branchVisits]]:[['Patient code',p.patientCode],['Gender',p.gender],['Blood group',p.bloodGroup],['Doctor',p.assignedDoctor],['Allergies',p.allergies],['Alerts',p.alerts]]).filter(([,v])=>v!==undefined&&v!==''&&v!==null).map(([label,value])=>({label,value:String(value)}))};}
+  }
+ }
+ res.json({groups,link,linkable:key==='customers'&&!link&&(await can(req.user!.role,'patients','create'))});
 }));
 
 // ── CRUD

@@ -147,6 +147,11 @@ H['tasks.complete']=async({rec,input,actor})=>{
 };
 H['tasks.escalate']=async({rec,actor})=>{await notify(actor,'branch_manager','Task escalated',`${rec.payload.title} (${rec.payload.assignee||'unassigned'}) needs attention`,'follow-up','high');return {activity:['Escalated','Manager notified'],message:'Manager notified'};};
 // ───────────── customers & CRM
+H['customers.make_patient']=async({rec,actor})=>{
+ if(await find('patients',r=>r.payload.customerId===rec.id||(normalizePhone(r.payload.phone)===normalizePhone(rec.payload.phone)&&r.status!=='archived')))throw new HttpError(409,'This customer already has a patient record.');
+ const p=await createRecord('patients',{name:rec.payload.name,phone:rec.payload.phone,email:rec.payload.email||''},actor);
+ return {created:[link(p)],activity:['Registered as patient',String(p.payload.patientCode||'')],message:`Patient record ${p.payload.patientCode||''} created and linked. Fill in the medical details under Patients.`};
+};
 H['customers.add_tag']=async({rec,input})=>{
  const tags=[...new Set([...(rec.payload.tags||[]),input.tag])];
  const t=await find('tags',r=>same(r.payload.name,input.tag));if(!t)await sys('tags',{name:input.tag,color:'#B89A63',usage:1},'active');else await patchRow(t,{usage:(await findAll('customers',r=>(r.payload.tags||[]).map(lc).includes(lc(input.tag)))).length+1},SYSTEM);
@@ -329,7 +334,10 @@ H['appointments.complete']=async({rec,actor})=>{
 H['schedules.copy']=async({rec,input,actor})=>{const p:any={...rec.payload};delete p.activity;delete p.status;p.doctor=input.toDoctor;const c=await createRecord('schedules',p,actor,{system:true,status:'active'});return {created:[link(c)],message:`Schedule copied to ${input.toDoctor}`,activity:['Copied',input.toDoctor]};};
 // ───────────── patients & EMR
 const filePayload=(patient:string,input:any,kind:string,category:string,extra:any={})=>({patient,fileName:input.fileName,kind,category,...fileMeta(input.file),...extra});
-H['patients.assign_doctor']=async({rec,input})=>({patch:{assignedDoctor:input.doctor},activity:['Doctor assigned',input.doctor],message:`${rec.payload.name} is now under ${input.doctor}. They appear in the doctor's portal.`});
+H['patients.assign_doctor']=async({rec,input})=>{
+ if(!(await find('staff',r=>r.payload.role==='doctor'&&r.status==='active'&&same(r.payload.name,input.doctor))))throw new HttpError(400,'Choose an active doctor from the list.');
+ return {patch:{assignedDoctor:input.doctor},activity:['Doctor assigned',input.doctor],message:`${rec.payload.name} is now under ${input.doctor}. They appear in the doctor's portal.`};
+};
 H['staff.create_login']=async({rec,input,actor})=>{
  if(rec.payload.role!=='doctor'&&!rec.payload.accessRole)throw new HttpError(400,'Set this person\'s role first');
  const role=rec.payload.accessRole||rec.payload.role;

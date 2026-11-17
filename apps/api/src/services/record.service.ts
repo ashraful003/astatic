@@ -41,6 +41,7 @@ export function validate(def:{fields?:FieldDef[];key?:string},data:any,opts:{par
   const has=Object.prototype.hasOwnProperty.call(data,f.key);
   if(!has){if(!opts.partial&&!opts.skipRequired&&f.required)errors.push(`${f.label} is required`);continue;}
   if(f.type==='secret'&&String(data[f.key])===MASK)continue;
+  if(typeof data[f.key]==='string'&&data[f.key].length>20000)errors.push(`${f.label} is too long (20,000 characters maximum)`);
   const v=coerce(f,data[f.key],errors,def.key);
   if(!opts.system&&(f.type==='currency'||f.type==='number')&&typeof v==='number'&&v<0)errors.push(`${f.label} cannot be negative`);
   if(f.required&&(v===''||v===null||v===undefined)&&!opts.skipRequired)errors.push(`${f.label} is required`);

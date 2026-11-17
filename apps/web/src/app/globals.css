@@ -44,3 +44,6 @@ select:not([multiple]):not([size]):not([data-native]){
  -webkit-appearance:none;appearance:none;background-repeat:no-repeat;background-size:14px 14px,13px 13px;background-position:right 30px center,right 11px center;padding-right:3.3rem!important;
  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%238a9a9e' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E"),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%238a9a9e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
+
+/* grid items may shrink below their content, so long names/phones never push a phone screen sideways */
+main article,main .grid>*{min-width:0}

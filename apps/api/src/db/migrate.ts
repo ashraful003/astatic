@@ -1,4 +1,9 @@
 import {pool} from './pool';
+// A list query filters by module and branch and sorts by date. Without this index MySQL sorts whole rows (with their JSON), which fails ("Out of sort memory") as soon as one record is large.
+export async function ensureIndexes(){
+ const [r]:any=await pool.query("SELECT COUNT(*) n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='resource_records' AND INDEX_NAME='idx_module_branch_created'");
+ if(!r[0].n)await pool.query('CREATE INDEX idx_module_branch_created ON resource_records(module_key,branch_id,created_at)');
+}
 // Adds the sign-in columns to an existing database (safe to run on every start).
 export async function ensureAuthColumns(){
  const want:[string,string][]=[['token_epoch','INT NOT NULL DEFAULT 0'],['mfa_secret','VARCHAR(80) NULL'],['mfa_enabled','TINYINT(1) NOT NULL DEFAULT 0'],['must_change_password','TINYINT(1) NOT NULL DEFAULT 0']];

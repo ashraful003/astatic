@@ -74,7 +74,7 @@ def('tasks','Follow-ups & Tasks','Task',['title*','type:s(Call|WhatsApp|Email|Vi
 def('customers','Customers','Customer',['name*','phone*:p','email:e','source','branchVisits:n','tags:l','vip:b','lifetimeValue:c!','marketingConsent:b','preferences:x','notes:x','mergedInto!#'],
  ['active','inactive','archived','merged'],['name','phone','email','source','tags','vip','lifetimeValue','status'],[
  page('create','Add Customer',{client:'create'}),page('import','Import Excel',{client:'import'}),exportPage,
- row('view360','View 360',{client:'detail'}),row('add_tag','Add Tag',{in:['tag*']}),row('create_segment','Create Segment',{in:['segmentName*']}),
+ row('view360','View 360',{client:'detail'}),row('make_patient','Register as Patient',{roles:[...ADMIN,'receptionist'],confirm:'Create a patient record for this customer? Medical details are filled in under Patients.'}),row('add_tag','Add Tag',{in:['tag*']}),row('create_segment','Create Segment',{in:['segmentName*']}),
  row('send_message','Send Message',{in:['channel*:s(WhatsApp|Email|SMS)','message*:x']}),row('book_appointment','Book Appointment',{client:'link',link:'@appointments:appointment-list',preset:{customer:'$name'}}),
  row('add_feedback','Add Feedback',{in:['rating*:n','comment:x']}),note,row('toggle_vip','Toggle VIP',{}),
  row('merge','Merge Duplicate',{from:['active','inactive'],in:['targetCustomer*'],confirm:'Merge this customer into the target? This is audited.',tone:'danger'}),
