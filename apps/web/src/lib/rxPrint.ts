@@ -3,7 +3,7 @@ const esc=(v:any)=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').repl
 const dmy=(v:any)=>{const s=String(v||'');if(!s)return '';const d=new Date(s);return isNaN(d.getTime())?s:d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});};
 const hm=(v:any)=>{const s=String(v||'');const d=new Date(s);return isNaN(d.getTime())||s.length<=10?'':d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});};
 export type RxData={doctor:string;doctorInfo?:string;visitDate:string;patient:{name:string;code?:string;age?:number|null;gender?:string;phone?:string};symptoms?:string;diagnosis?:string;advice?:string;followUpDate?:string;treatment?:{procedure:string;sessions?:number}|null;medicines:{medicine:string;dose?:string;frequency?:string;duration?:string;instructions?:string}[]};
-const CSS=`@page{size:80mm auto;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}
+const CSS=`@page{margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}
 body{width:72mm;margin:0 auto;padding:4mm 2mm 8mm;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.35;color:#000}
 .c{text-align:center}.org{font-size:15px;font-weight:800;letter-spacing:.08em}.sm{font-size:10.5px}.hr{border-top:1px dashed #000;margin:6px 0}
 .row{display:flex;justify-content:space-between;gap:6px}.lbl{font-weight:700}.rx{font-size:22px;font-weight:800;font-family:Georgia,serif;margin:2px 0}
@@ -25,9 +25,11 @@ ${d.followUpDate?`<div class="sm" style="margin-top:4px"><span class="lbl">Follo
 <div class="sign">${esc(d.doctor)}${d.doctorInfo?`<br/><span class="sm">${esc(d.doctorInfo)}</span>`:''}</div>
 <div class="c sm" style="margin-top:6px">Get well soon</div>`;
 }
+// "80mm auto" is not valid CSS, so browsers ignored it and printed on the printer's default paper. The slip measures itself and asks for exactly 80 mm x its own height.
+const FIT=`function fitPage(){var n=document.querySelector('.nop');var px=document.body.scrollHeight-(n?n.offsetHeight+14:0);var h=Math.max(60,Math.ceil(px/3.7795)+6);var s=document.createElement('style');s.textContent='@page{size:80mm '+h+'mm;margin:0}';document.head.appendChild(s);}`;
+export const rxDocument=(d:RxData,org:Record<string,string>,autoPrint=true)=>`<html><head><meta charset="utf-8"><title>Prescription - ${esc(d.patient.name)}</title><style>${CSS}</style></head><body>${rxHtml(d,org)}<div class="nop"><button onclick="window.print()">Print</button></div><script>${FIT}window.onload=function(){fitPage();${autoPrint?'setTimeout(function(){window.print()},300);':''}}</script></body></html>`;
 /** Opens the slip and prints it straight away (choose the POS printer in the print dialog once; the browser remembers it). */
 export function printRx(d:RxData,org:Record<string,string>){
  const w=window.open('','_blank','width=420,height=720');if(!w)return false;
- w.document.open();w.document.write(`<html><head><meta charset="utf-8"><title>Prescription - ${esc(d.patient.name)}</title><style>${CSS}</style></head><body>${rxHtml(d,org)}<div class="nop"><button onclick="window.print()">Print</button></div><script>window.onload=function(){setTimeout(function(){window.print()},300)}</script></body></html>`);
- w.document.close();return true;
+ w.document.open();w.document.write(rxDocument(d,org));w.document.close();return true;
 }

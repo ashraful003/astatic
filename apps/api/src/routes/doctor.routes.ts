@@ -65,7 +65,7 @@ router.get('/patients/:id',wrap(async(req,res)=>{
  const n=p.payload.name;const mineOf=(r:any)=>same(r.payload.patient,n);
  const [enc,rx,plans,files,consents]=await Promise.all([allRecords('encounters',actor),allRecords('prescriptions',actor),allRecords('treatmentplans',actor),allRecords('patientfiles',actor),allRecords('consents',actor)]);
  const encounters=enc.filter(mineOf).sort((a,b)=>String(b.payload.visitDate||b.created_at).localeCompare(String(a.payload.visitDate||a.created_at))).map(e=>({id:e.id,status:e.status,...e.payload,activity:undefined}));
- const pres=rx.filter(mineOf).map(r=>({id:r.id,status:r.status,...r.payload,activity:undefined}));
+ const pres=rx.filter(mineOf).map(r=>({id:r.id,status:r.status,...r.payload,activity:undefined})).sort((x:any,y:any)=>(x.lineNo||0)-(y.lineNo||0));
  res.json({doctorInfo:await docInfo(actor,who(req).name),patient:{id:p.id,...p.payload,activity:undefined,age:age(p.payload.dateOfBirth)},encounters,prescriptions:pres,
   plans:plans.filter(mineOf).map(r=>({id:r.id,status:r.status,...r.payload,activity:undefined})),files:files.filter(mineOf).length,consents:consents.filter(mineOf).map(r=>({id:r.id,status:r.status,...r.payload,activity:undefined}))});
 }));
@@ -83,7 +83,7 @@ router.post('/visit',wrap(async(req,res)=>{
  const patient=p.payload.name;const visitDate=clinicNow();
  const enc=await createRecord('encounters',{patient,doctor:name,visitDate,symptoms:String(b.symptoms||'').trim()||'Not recorded',diagnosis:String(b.diagnosis||'').trim()||'Not recorded',observations:String(b.observations||''),treatmentPlan:proc?`${proc}${b.sessions?` · ${b.sessions} session(s)`:''}`:'',notes:String(b.advice||b.notes||'')},actor,{system:true}); // system: lets the read-only advice/notes field be stored (every other field is built here, not taken from the request)
  const rxRows:any[]=[];
- for(const m of meds)rxRows.push(await createRecord('prescriptions',{patient,doctor:name,medicine:String(m.medicine).slice(0,120),dose:String(m.dose||'').slice(0,60),frequency:String(m.frequency||'').slice(0,60),duration:String(m.duration||'').slice(0,60),instructions:String(m.instructions||'').slice(0,300),encounter:enc.id},actor));
+ for(const [i,m] of meds.entries())rxRows.push(await createRecord('prescriptions',{patient,doctor:name,medicine:String(m.medicine).slice(0,120),dose:String(m.dose||'').slice(0,60),frequency:String(m.frequency||'').slice(0,60),duration:String(m.duration||'').slice(0,60),instructions:String(m.instructions||'').slice(0,300),encounter:enc.id,lineNo:i+1},actor,{system:true})); // lineNo keeps the order the doctor wrote them in
  let plan:any=null;
  if(proc)plan=await createRecord('treatmentplans',{patient,doctor:name,procedure:proc.slice(0,160),sessions:Number(b.sessions)||1,instructions:String(b.planNotes||'').slice(0,500),followUpDate:/^\d{4}-\d{2}-\d{2}$/.test(String(b.followUpDate||''))?b.followUpDate:undefined,encounter:enc.id},actor);
  // sign the visit so it is part of the medical record
