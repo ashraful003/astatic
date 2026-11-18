@@ -2,6 +2,7 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Download,Printer,FileSpreadsheet,FileText,RefreshCw,ChevronDown,ChevronLeft,ChevronRight,Search,SlidersHorizontal,X,BarChart3,CalendarRange} from 'lucide-react';
 import {api} from '@/lib/api';
+import {useOrg} from '@/lib/org';
 import {money,fmtDate,downloadCsv,pretty,safeCell} from '@/lib/format';
 import {Status} from '../resource/views';
 import {BarChart,LineChart,PieChart,Series} from './charts';
@@ -49,6 +50,7 @@ function Statement({rows}:{rows:Record<string,any>[]}){
 }
 
 export default function ReportCenter(_:{category?:string}){
+ const org=useOrg();const orgWords=String(org.org_name||'').trim().split(/\s+/);
  const [cats,setCats]=useState<Cat[]|null>(catalogCache);const [opts,setOpts]=useState<any>(optionsCache);const [sel,setSel]=useState('');const [catKey,setCatKey]=useState('');const [find,setFind]=useState('');
  const [preset,setPreset]=useState('30d');const [from,setFrom]=useState('');const [to,setTo]=useState('');
  const [branch,setBranch]=useState('');const [employee,setEmployee]=useState('');const [doctor,setDoctor]=useState('');const [service,setService]=useState('');const [pkg,setPkg]=useState('');const [q,setQ]=useState('');const [days,setDays]=useState('');
@@ -149,7 +151,7 @@ export default function ReportCenter(_:{category?:string}){
    {!data&&loading&&<div className='grid gap-4'><div className='grid grid-cols-2 xl:grid-cols-4 gap-4'>{[0,1,2,3].map(i=><Skeleton key={i} h={92}/>)}</div><Skeleton h={300}/><Skeleton h={260}/></div>}
 
    {data&&<div id='report-print' className={`space-y-5 transition-opacity ${loading?'opacity-50':''}`}>
-    <div className='hidden print-only border-b-2 border-[#B89A63] pb-3'><img src='/brand/revere-mark.png' alt='' width={40} height={40} style={{display:'inline-block',borderRadius:8,marginRight:10,verticalAlign:'middle'}}/><b className='text-xl tracking-[.2em] text-[#17343B]'>REVERE</b> <span className='text-xs'>Aesthetic &amp; Wellness Clinic · Bangladesh</span><div className='text-sm mt-1'>{data.categoryLabel} — <b>{data.title}</b></div><div className='text-xs'>{filterText} · Generated {new Date(data.generatedAt).toLocaleString()}</div></div>
+    <div className='hidden print-only border-b-2 border-gold pb-3'>{org.org_logo&&<img src={org.org_logo} alt='' width={40} height={40} style={{display:'inline-block',borderRadius:8,marginRight:10,verticalAlign:'middle'}}/>}<b className='text-xl tracking-[.2em] text-teal uppercase'>{orgWords[0]}</b> <span className='text-xs'>{orgWords.slice(1).join(' ')}{org.org_address?` · ${org.org_address}`:''}</span><div className='text-sm mt-1'>{data.categoryLabel} — <b>{data.title}</b></div><div className='text-xs'>{filterText} · Generated {new Date(data.generatedAt).toLocaleString()}</div></div>
     <p className='text-[12px] text-muted no-print'>{filterText} · {data.rowCount.toLocaleString()} row{data.rowCount===1?'':'s'} · updated {new Date(data.generatedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</p>
 
     {data.summary.length>0&&<div className='grid grid-cols-2 xl:grid-cols-4 gap-4'>{data.summary.slice(0,8).map((s,i)=><div key={i} className={`rounded-2xl border p-4 ${i===0?'bg-teal text-white border-teal':'bg-white border-slate-100'}`}>

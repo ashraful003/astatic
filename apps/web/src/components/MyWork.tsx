@@ -1,4 +1,5 @@
 'use client';
+import {useMeta} from '@/lib/meta';
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {PhoneCall,Clock,AlertCircle,PartyPopper,RefreshCw,CalendarPlus,CalendarClock,XCircle,UserCheck,ChevronDown,Search,Inbox,Layers} from 'lucide-react';
@@ -13,8 +14,6 @@ import {pretty,fmtDate} from '@/lib/format';
 type CallRow={outcome:string;channel?:string;tags?:string[];summary:string;calledAt:string;minutes?:number};
 type Lead={id:string;name:string;phone:string;email?:string;source:string;campaign?:string;interestedService?:string|string[];status:string;priority?:string;notes?:string;nextFollowUp?:string;createdAt?:string;lastContactedAt?:string;callCount:number;calls?:CallRow[]};
 const svcText=(v:any)=>Array.isArray(v)?v.join(', '):String(v||'');
-const STAGES:[string,string][]=[['contacted','Contacted'],['interested','Interested'],['consultation_requested','Consultation requested'],['appointment_booked','Appointment booked'],['visited','Visited']];
-const LOST=['Price','Not interested','No response','Chose competitor','Location','Timing','Other'];
 type Follow={id:string;title:string;dueDate:string;overdue:boolean;relatedTo:string;lead:Lead|null};
 
 const greet=()=>{const h=new Date().getHours();return h<12?'Good morning':h<17?'Good afternoon':'Good evening';};
@@ -25,6 +24,7 @@ const KIND:Record<Kind,[string,string,string]>={today:['Follow-up today','#B7791
 const TABS:[string,string][]=[['todo','To do now'],['new','New calls'],['today','Follow-ups today'],['missed','Missed'],['open','Other open']];
 
 export default function MyWork({agent}:{agent?:string}){
+ const L_=useMeta().lists;const STAGES:[string,string][]=L_.leadStages||[];const LOST:string[]=L_.lostReasons||[];
  const {user}=useAuth();const toast=useToast();
  const [d,setD]=useState<any>(null);const [err,setErr]=useState('');
  const [view,setView]=useState<Lead|null>(null);const [stage,setStage]=useState('');const [fuTitle,setFuTitle]=useState('');const [fuDate,setFuDate]=useState('');const [lostWhy,setLostWhy]=useState('');const [mode,setMode]=useState<''|'stage'|'follow'|'lost'>('');const [wbusy,setWbusy]=useState(false);

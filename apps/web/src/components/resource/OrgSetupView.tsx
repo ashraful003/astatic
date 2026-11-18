@@ -1,14 +1,12 @@
 'use client';
+import {useMeta} from '@/lib/meta';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Building2,Palette,Phone,Receipt,Upload,Trash2,Save,RotateCcw} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useToast} from '../ui';
 import {useAuth} from '../AuthProvider';
-import {Org,ORG_DEFAULTS,setOrg,applyTheme} from '@/lib/org';
+import {Org,setOrg,applyTheme} from '@/lib/org';
 
-const SWATCHES:[string,string,string][]=[['Deep teal','#17343B','#B89A63'],['Ocean','#1F4E79','#E0A100'],['Forest','#1E5B3A','#C9A24B'],['Plum','#5B2A5E','#D4A15A'],['Rose','#8E3B52','#E2B07A'],['Charcoal','#2B2F36','#C8A15B']];
-const CURRENCIES=[['BDT','Bangladeshi Taka (৳)'],['USD','US Dollar ($)'],['EUR','Euro (€)'],['GBP','British Pound (£)'],['INR','Indian Rupee (₹)'],['AED','UAE Dirham']];
-const ZONES=['Asia/Dhaka','Asia/Kolkata','Asia/Dubai','Asia/Singapore','Europe/London','America/New_York'];
 
 const Card=({icon:I,title,hint,children}:{icon:any;title:string;hint:string;children:React.ReactNode})=>
  <section className='bg-white rounded-3xl border border-slate-100 p-6'>
@@ -18,10 +16,11 @@ const Field=({label,hint,children,wide}:{label:string;hint?:string;children:Reac
  <div className={wide?'md:col-span-2':''}><label className='label'>{label}</label>{children}{hint&&<p className='text-[11.5px] text-muted mt-1'>{hint}</p>}</div>;
 
 export default function OrgSetupView({refreshKey}:{refreshKey:number}){
+ const L_=useMeta().lists;const SWATCHES:[string,string,string][]=L_.brandSwatches||[];const CURRENCIES:[string,string][]=L_.currencies||[];const ZONES:string[]=L_.timezones||[];
  const toast=useToast();const {user}=useAuth();const canEdit=!!user&&['super_admin','clinic_admin'].includes(user.role);
- const [saved,setSaved]=useState<Org|null>(null);const [v,setV]=useState<Org>(ORG_DEFAULTS);const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
+ const [saved,setSaved]=useState<Org|null>(null);const [v,setV]=useState<Org>({});const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
  const file=useRef<HTMLInputElement>(null);
- useEffect(()=>{api<Org>('/system/org').then(r=>{const o={...ORG_DEFAULTS,...r};setSaved(o);setV(o);}).catch(e=>setErr(e.message));},[refreshKey]);
+ useEffect(()=>{api<Org>('/system/org').then(r=>{const o={...r};setSaved(o);setV(o);}).catch(e=>setErr(e.message));},[refreshKey]);
  const dirty=useMemo(()=>!!saved&&Object.keys(v).some(k=>v[k]!==saved[k]),[v,saved]);
  const set=(k:string,val:string)=>setV(o=>({...o,[k]:val}));
  // preview colours straight away; go back to the saved ones if the person leaves without saving
@@ -31,7 +30,7 @@ export default function OrgSetupView({refreshKey}:{refreshKey:number}){
  const pickLogo=(f?:File)=>{if(!f)return;if(f.size>250*1024){toast.push('err','Please choose an image under 250 KB');return;}
   const r=new FileReader();r.onload=()=>set('org_logo',String(r.result));r.readAsDataURL(f);};
  const save=async()=>{setBusy(true);
-  try{const r:any=await api('/system/org',{method:'PUT',body:JSON.stringify(v)});const o={...ORG_DEFAULTS,...r.settings};setSaved(o);setV(o);setOrg(o);toast.push('ok',r.changed.length?'Saved. Your changes are live.':'Nothing changed');}
+  try{const r:any=await api('/system/org',{method:'PUT',body:JSON.stringify(v)});const o={...r.settings};setSaved(o);setV(o);setOrg(o);toast.push('ok',r.changed.length?'Saved. Your changes are live.':'Nothing changed');}
   catch(e:any){toast.push('err',e.message)}finally{setBusy(false)}};
  const reset=()=>{if(saved){setV(saved);applyTheme(saved);}};
 

@@ -11,7 +11,8 @@
     "test": "cross-env NODE_ENV=test tsx --test src/**/*.test.ts",
     "db:setup": "tsx src/db/setup.ts",
     "db:app-user": "tsx src/db/create-app-user.ts",
-    "db:seed": "tsx src/db/seed.ts"
+    "db:seed": "tsx src/db/seed.ts",
+    "db:staff-logins": "tsx src/db/create-staff-logins.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

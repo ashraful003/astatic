@@ -1,4 +1,5 @@
 'use client';
+import {useMeta} from '@/lib/meta';
 import {useEffect,useMemo,useState} from 'react';
 import {Download,Search,ArrowDownLeft,ArrowUpRight,Wallet,TrendingUp,Receipt} from 'lucide-react';
 import {api} from '@/lib/api';
@@ -11,11 +12,11 @@ const pad=(n:number)=>String(n).padStart(2,'0');
 const ymd=(d:Date)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const PRESETS:[string,string][]=[['today','Today'],['week','This week'],['month','This month'],['last','Last month'],['year','This year'],['all','All time'],['custom','Custom']];
 const range=(p:string,f:string,t:string):[string,string]=>{const n=new Date();switch(p){case 'today':return [ymd(n),ymd(n)];case 'week':{const s=new Date(n);s.setDate(n.getDate()-((n.getDay()+6)%7));return [ymd(s),ymd(n)];}case 'month':return [ymd(new Date(n.getFullYear(),n.getMonth(),1)),ymd(n)];case 'last':return [ymd(new Date(n.getFullYear(),n.getMonth()-1,1)),ymd(new Date(n.getFullYear(),n.getMonth(),0))];case 'year':return [ymd(new Date(n.getFullYear(),0,1)),ymd(n)];case 'all':return ['2000-01-01',ymd(n)];default:return [f||ymd(n),t||ymd(n)];}};
-const METHOD:Record<string,string>={cash:'Cash',bkash:'bKash',nagad:'Nagad',card:'Card',bank_transfer:'Bank',online_gateway:'Online'};
 const TYPE:Record<string,[string,string,string]>={sale:['Sale payment','#2F855A','#E4F4EA'],refund:['Refund','#B7791F','#FDF3DC'],expense:['Expense','#C53030','#FCE8E8']};
 
 // The clinic's day book: every taka that came in or went out, in one list, with profit and what is still owed.
 export default function DayBookView({refreshKey}:{refreshKey:number}){
+ const METHOD:Record<string,string>=Object.fromEntries(((useMeta().lists.paymentMethods||[]) as string[][]).map(x=>[x[0],x[1]]));
  const [pay,setPay]=useState<any[]|null>(null);const [exp,setExp]=useState<any[]|null>(null);const [inv,setInv]=useState<any[]|null>(null);const [err,setErr]=useState('');
  const [preset,setPreset]=useState('month');const [cf,setCf]=useState('');const [ct,setCt]=useState('');const [kind,setKind]=useState<'all'|'in'|'out'>('all');const [method,setMethod]=useState('');const [q,setQ]=useState('');const [show,setShow]=useState(60);
  const [liveTick,setLiveTick]=useState(0);useLive(()=>setLiveTick(x=>x+1),60000);

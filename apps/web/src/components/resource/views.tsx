@@ -264,50 +264,6 @@ export function OverviewView(){
 
 // ───────────────── CSV import (dialog body and full page)
 // Sample rows offered as a download so people see exactly how the file should look.
-const SAMPLES:Record<string,{keys:string[];rows:string[][]}>={
- leads:{keys:['name','phone','email','source','interestedService','priority','notes'],rows:[
-  ['Ayesha Rahman','01711000001','ayesha@example.com','Facebook','Hydrafacial','high','Asked about price and packages'],
-  ['Tahmina Akter','01811000002','tahmina@example.com','Instagram','Laser Hair Removal','medium','Wants a weekend slot'],
-  ['Nusrat Jahan','01911000003','nusrat@example.com','Website','Chemical Peel, Microneedling','medium','Filled the contact form'],
-  ['Farhana Islam','01611000004','','WhatsApp','PRP Hair Therapy','low','Messaged about hair fall'],
-  ['Sadia Karim','01511000005','sadia@example.com','Referral','Dermal Filler','high','Referred by an existing customer']]},
- customers:{keys:['name','phone','email','source','notes'],rows:[
-  ['Rubina Yasmin','01712000001','rubina@example.com','Facebook','Prefers evening appointments'],
-  ['Mim Akter','01812000002','mim@example.com','Instagram','Allergic to fragrance'],
-  ['Lamia Tasnim','01912000003','','Walk-in','Came with her sister'],
-  ['Shirin Sultana','01612000004','shirin@example.com','Referral','VIP, books monthly'],
-  ['Popy Das','01512000005','popy@example.com','Website','Interested in packages']]},
- patients:{keys:['name','phone','email','dateOfBirth','gender','bloodGroup','address','allergies'],rows:[
-  ['Ayesha Rahman','01711000001','ayesha@example.com','1992-04-18','Female','B+','House 12, Road 5, Dhanmondi, Dhaka','None known'],
-  ['Kamal Uddin','01811000010','','1985-11-02','Male','O+','Uttara Sector 7, Dhaka','Penicillin'],
-  ['Tahmina Akter','01911000011','tahmina@example.com','1996-01-25','Female','A+','Gulshan 2, Dhaka',''],
-  ['Imran Hossain','01611000012','imran@example.com','1990-07-09','Male','AB+','Mirpur 10, Dhaka','Latex'],
-  ['Sadia Karim','01511000013','sadia@example.com','1999-12-30','Female','O-','Banani, Dhaka','']]},
- services:{keys:['name','category','duration','price','discountPercent','description'],rows:[
-  ['Hydrafacial','Facial','60','4500','0','Deep cleansing and hydration facial'],
-  ['Chemical Peel','Skin treatment','45','3500','10','Light peel for tone and texture'],
-  ['Laser Hair Removal (Underarm)','Laser','30','2500','0','Single session, underarm'],
-  ['PRP Hair Therapy','Hair','60','8000','0','Platelet-rich plasma for hair fall'],
-  ['Skin Consultation','Consultation','30','1000','0','First visit consultation with a doctor']]},
- products:{keys:['name','sku','category','unit','quantity','reorderLevel','unitCost','sellingPrice'],rows:[
-  ['Vitamin C Serum 30ml','VITC-30','Skin care','bottle','20','5','700','1200'],
-  ['Sunscreen SPF50','SUN-50','Skin care','tube','35','10','450','850'],
-  ['Hyaluronic Acid Gel','HYA-10','Treatment','vial','15','4','1800','3200'],
-  ['Numbing Cream','NUM-15','Treatment','tube','12','3','300','600'],
-  ['Disposable Gloves (box)','GLV-100','Supplies','box','40','10','250','400']]},
- suppliers:{keys:['name','contactPerson','phone','email','address','paymentTerms'],rows:[
-  ['Dhaka Derma Supplies','Mr. Rahim','01711223344','orders@dhakaderma.example','Motijheel, Dhaka','Net 15'],
-  ['Skin Science BD','Ms. Nabila','01811223355','sales@skinscience.example','Banani, Dhaka','Net 30'],
-  ['Medi Care Traders','Mr. Habib','01911223366','info@medicare.example','Chattogram','Cash on delivery'],
-  ['Glow Imports','Ms. Farzana','01611223377','hello@glow.example','Gulshan, Dhaka','Net 7'],
-  ['Clinic Essentials','Mr. Sohel','01511223388','sales@clinicessentials.example','Mirpur, Dhaka','Net 15']]},
- expenses:{keys:['title','category','payee','date','amount','method','notes'],rows:[
-  ['Clinic rent - November','Rent','Landlord','2026-11-01','60000','bank_transfer','Monthly rent'],
-  ['Electricity bill','Utilities','DESCO','2026-11-05','8500','cash','October bill'],
-  ['Cleaning supplies','Supplies','Mr. Karim','2026-11-07','2300','cash',''],
-  ['Staff snacks','Office','Local shop','2026-11-08','1200','cash',''],
-  ['Facebook ads','Marketing','Meta','2026-11-10','15000','card','Eid offer campaign']]}
-};
 // five tidy example rows for any other form, made from its own field types
 const autoSample=(fields:Resource['fields']):{keys:string[];rows:string[][]}=>{
  const use=fields.filter(f=>['text','number','currency','date','select','email','phone'].includes(f.type)).slice(0,8);
@@ -316,6 +272,7 @@ const autoSample=(fields:Resource['fields']):{keys:string[];rows:string[][]}=>{
 };
 const hint=(f:any)=>f.type==='select'?`One of: ${(f.options||[]).join(', ')}`:f.type==='list'?'Several values separated by commas':f.type==='date'?'Date as YYYY-MM-DD, e.g. 2026-11-20':f.type==='datetime'?'Date and time, e.g. 2026-11-20 14:30':f.type==='phone'?'Bangladesh mobile, e.g. 01711000001':f.type==='email'?'A valid email address':f.type==='number'||f.type==='currency'?'A number only (no ৳ or commas)':f.type==='boolean'?'Yes or No':'Plain text';
 export function ImportPanel({res,onDone}:{res:Resource;onDone:()=>void}){
+ const SAMPLES:Record<string,{keys:string[];rows:string[][]}>=useMeta().lists.importSamples||{};
  const toast=useToast();const [headers,setHeaders]=useState<string[]>([]);const [data,setData]=useState<string[][]>([]);const [map,setMap]=useState<Record<string,string>>({});const [prev,setPrev]=useState<any>(null);const [busy,setBusy]=useState(false);
  const fields=res.fields.filter(f=>!f.readOnly&&!f.hidden&&f.type!=='file'&&f.type!=='secret');
  const onFile=async(f:File)=>{let rows:string[][];try{rows=/\.xlsx$/i.test(f.name)?await parseXlsx(await f.arrayBuffer()):parseCsv(await f.text());}catch(e:any){toast.push('err',e.message||'Could not read this file');return;}if(rows.length<2){toast.push('err','The file needs a header row and at least one data row');return;}

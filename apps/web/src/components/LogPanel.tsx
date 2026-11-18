@@ -1,4 +1,5 @@
 'use client';
+import {useMeta} from '@/lib/meta';
 import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {Check,CalendarPlus,ArrowRight} from 'lucide-react';
@@ -9,26 +10,17 @@ import {useToast} from './ui';
 //  • no luck (No answer / Busy / Switched off): ONE tap saves it and books the retry
 //  • they answered: tap the result → tap a ready phrase (or type) → Save   (3 taps)
 export type PLead={id:string;name:string;status:string};
-const SPOKE:[string,string,string][]=[['Connected - Interested','Interested','good'],['Connected - Needs time','Needs time','teal'],['Appointment booked','Booked appointment','good'],['Connected - Not interested','Not interested','bad']];
-const MISSED:[string,string][]=[['No answer','No answer'],['Busy','Busy'],['Switched off','Switched off']];
-const PHRASES:Record<string,string[]>={
- 'Connected - Interested':['Asked about price','Wants weekend slot','Wants doctor consultation','Will decide with family','Price list sent'],
- 'Connected - Needs time':['Will decide with family','Waiting for salary','Comparing other clinics','Call after a few days','Busy right now'],
- 'Appointment booked':['Booked consultation','Booked patch test','Date and time confirmed','Asked to arrive 10 min early'],
- 'Connected - Not interested':['Price too high','Not needed right now','Chose another clinic','Too far from home','Just enquiring'],
- 'WhatsApp - Replied':['Sent price list','Sent photos','Asked me to call','Wants more details']};
-const TAGS=['Price shared','Services explained','Brochure / photos sent','Invited to visit the clinic','Consultation requested','Spoke to decision maker'];
 const pad=(n:number)=>String(n).padStart(2,'0');
 const at=(plusMin:number)=>{const d=new Date(Date.now()+plusMin*60000);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;};
 const day=(plusDays:number,h:number)=>{const d=new Date();d.setDate(d.getDate()+plusDays);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(h)}:00`;};
 const NEXT:[string,string,()=>string][]=[['none','None',()=>''],['1h','1 hour',()=>at(60)],['eve','Today 6 PM',()=>day(0,18)],['tom','Tomorrow 10 AM',()=>day(1,10)],['3d','In 3 days',()=>day(3,10)],['pick','Pick…',()=>'']];
-const MIN:[string,number][]=[['<1',1],['2',2],['5',5],['10+',10]];
 const tone=(on:boolean,t='teal')=>on?(t==='bad'?'bg-red-600 text-white border-red-600':t==='good'?'bg-green-700 text-white border-green-700':'bg-teal text-white border-teal'):'bg-white border-slate-200 text-ink/80 hover:border-gold';
 const big=(on:boolean,t:string)=>`flex-1 min-w-[120px] px-3 py-2.5 rounded-xl border text-[13.5px] font-medium transition ${tone(on,t)}`;
 const small=(on:boolean,t='teal')=>`px-3 py-1.5 rounded-lg border text-[12.5px] transition ${tone(on,t)}`;
 const lbl='text-[11px] font-semibold tracking-[.12em] text-gold';
 
 export default function LogPanel({lead,taskId,taskTitle,onSaved,onCancel}:{lead:PLead;taskId?:string;taskTitle?:string;onSaved:()=>void;onCancel:()=>void}){
+ const L_=useMeta().lists;const SPOKE:[string,string,string][]=L_.callSpoke||[];const MISSED:[string,string][]=(L_.callMissed||[]).filter((x:[string,string])=>x[0]!=='Wrong number');const PHRASES:Record<string,string[]>=L_.callPhrases||{};const TAGS:string[]=L_.callTags||[];const MIN:[string,number][]=L_.callMinutes||[];
  const toast=useToast();const router=useRouter();
  const [channel,setChannel]=useState<'Phone'|'WhatsApp'>('Phone');const [outcome,setOutcome]=useState('');const [note,setNote]=useState('');const [tags,setTags]=useState<string[]>([]);
  const [dur,setDur]=useState(0);const [next,setNext]=useState('tom');const [pick,setPick]=useState('');const [busy,setBusy]=useState(false);

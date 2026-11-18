@@ -9,11 +9,11 @@ export type Action={key:string;label:string;scope:'row'|'page'|'bulk';inputs?:Fi
 export type Resource={key:string;label:string;singular:string;fields:Field[];statuses:string[];titleField:string;columns:string[];immutable?:boolean;archiveOnly?:boolean;formFields?:string[];lockedStatuses?:string[];lockedAllow?:string[];noCreate?:boolean;confirmEdit?:boolean;clinical?:boolean;dateField?:string;actions:Action[]};
 export type Sub={roles?:string[];slug:string;label:string;resource:string;view?:string;filter?:{status?:string[];where?:Record<string,any>;whereNot?:Record<string,any>;special?:string};columns?:string[];groupBy?:string;dateField?:string;openCreate?:boolean;help?:string};
 export type Mod={key:string;label:string;group:string;icon:string;submodules:Sub[]};
-export type Row={id:string;module_key:string;branch_id?:string|null;payload:Record<string,any>;status:string;created_at:string;updated_at:string};
-type Meta={loaded:boolean;error:string;modules:Mod[];resources:Record<string,Resource>;permissions:Record<string,string[]>;roles:string[];areas:{key:string;label:string;resources:string[]}[];actions:string[];
+export type Row={id:string;module_key:string;branch_id?:string|null;payload:Record<string,any>;status:string;created_at:string;updated_at:string;hints?:Record<string,any>};
+type Meta={lists:Record<string,any>;loaded:boolean;error:string;modules:Mod[];resources:Record<string,Resource>;permissions:Record<string,string[]>;roles:string[];areas:{key:string;label:string;resources:string[]}[];actions:string[];
  optionOverrides:Record<string,string[]>;editableOptions:string[];optionsFor:(resource:string,field:string,base?:string[])=>string[];
  can:(resource:string,action:string)=>boolean;moduleOf:(resource:string)=>{mod:Mod;sub:Sub}|null;reload:()=>void};
-const C=createContext<Meta>({loaded:false,error:'',modules:[],resources:{},permissions:{},roles:[],areas:[],actions:[],optionOverrides:{},editableOptions:[],optionsFor:(_r,_f,b)=>b||[],can:()=>false,moduleOf:()=>null,reload:()=>{}});
+const C=createContext<Meta>({lists:{},loaded:false,error:'',modules:[],resources:{},permissions:{},roles:[],areas:[],actions:[],optionOverrides:{},editableOptions:[],optionsFor:(_r,_f,b)=>b||[],can:()=>false,moduleOf:()=>null,reload:()=>{}});
 export const useMeta=()=>useContext(C);
 export function MetaProvider({children}:{children:React.ReactNode}){
  const {user}=useAuth();const [d,setD]=useState<any>(null);const [error,setError]=useState('');const [n,setN]=useState(0);
@@ -23,7 +23,7 @@ export function MetaProvider({children}:{children:React.ReactNode}){
   const permissions=d?.permissions||{};
   const modules:Mod[]=d?.modules||[];
   const optionOverrides:Record<string,string[]>=d?.optionOverrides||{};
-  return {loaded:!!d,error,modules,resources,permissions,roles:d?.roles||[],areas:d?.areas||[],actions:d?.actions||[],optionOverrides,editableOptions:d?.editableOptions||[],optionsFor:(r,f,b)=>optionOverrides[`${r}.${f}`]??b??[],
+  return {lists:d?.lists||{},loaded:!!d,error,modules,resources,permissions,roles:d?.roles||[],areas:d?.areas||[],actions:d?.actions||[],optionOverrides,editableOptions:d?.editableOptions||[],optionsFor:(r,f,b)=>optionOverrides[`${r}.${f}`]??b??[],
    can:(res,act)=>(permissions[res]||[]).includes(act),
    moduleOf:(res)=>{for(const m of modules){const s=m.submodules.find(x=>x.resource===res&&!x.filter&&!x.view)||m.submodules.find(x=>x.resource===res);if(s)return {mod:m,sub:s};}return null;},
    reload:()=>setN(x=>x+1)};

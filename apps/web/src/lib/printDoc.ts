@@ -1,12 +1,13 @@
 import {api} from './api';
 import {money,pretty} from './format';
 import type {Row} from './meta';
+// payment method names come from the server (MySQL list "paymentMethods")
+const methodNames=()=>api<any>('/system/lists').then(l=>Object.fromEntries(((l.paymentMethods||[]) as string[][]).map(x=>[x[0],x[1]])) as Record<string,string>).catch(()=>({} as Record<string,string>));
 
 // A proper invoice / receipt / refund slip, printed (or saved as PDF) from the browser.
 const esc=(v:any)=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const dmy=(v:any)=>{const s=String(v||'');if(!s)return '—';const d=new Date(s.length<=10?s+'T00:00':s);return isNaN(d.getTime())?s:d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});};
 const dmyT=(v:any)=>{const s=String(v||'');if(!s)return '—';const d=new Date(s);return isNaN(d.getTime())?s:d.toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});};
-const METHOD:Record<string,string>={cash:'Cash',bkash:'bKash',nagad:'Nagad',card:'Card',bank_transfer:'Bank transfer',online_gateway:'Online'};
 const TYPE:Record<string,string>={service:'Service',product:'Product',package:'Package',charge:'Charge'};
 
 const CSS=`*{box-sizing:border-box}body{font-family:Inter,Segoe UI,Arial,sans-serif;color:#1f2d33;margin:0;padding:28px 34px;font-size:13px}
@@ -30,7 +31,7 @@ table.pay{width:100%;border-collapse:collapse}table.pay th{text-align:left;font-
 .slip{max-width:520px;margin:0 auto}.big{font-size:30px;font-weight:800;color:#17343B;margin:6px 0}
 @media print{body{padding:14mm 12mm}.nop{display:none}@page{size:A4;margin:0}}`;
 
-const header=(org:Record<string,string>,right:string)=>`<div class="top"><div><div class="brand"><img src="${location.origin}/brand/revere-mark.png" alt=""/><div><h1>${esc((org.org_name||'Revere').split(' ')[0].toUpperCase())}</h1><small>${esc((org.org_name||'').split(' ').slice(1).join(' '))}${org.org_tagline?` · ${esc(org.org_tagline)}`:''}</small></div></div>
+const header=(org:Record<string,string>,right:string)=>`<div class="top"><div><div class="brand">${org.org_logo?`<img src="${org.org_logo.startsWith('/')?location.origin+org.org_logo:org.org_logo}" alt=""/>`:''}<div><h1>${esc((org.org_name||'').split(' ')[0].toUpperCase())}</h1><small>${esc((org.org_name||'').split(' ').slice(1).join(' '))}${org.org_tagline?` · ${esc(org.org_tagline)}`:''}</small></div></div>
  <div class="org">${[org.org_address,[org.org_phone,org.org_email].filter(Boolean).join(' · '),org.org_website].filter(Boolean).map(esc).join('<br/>')}</div></div><div class="doc">${right}</div></div>`;
 const footer=(org:Record<string,string>)=>`<div class="foot"><b>Thank you for choosing ${esc(org.org_name||'us')}.</b><br/>${esc(org.receipt_footer||'This is a computer-generated document and needs no signature.')}</div>`;
 
@@ -38,6 +39,7 @@ function openDoc(){const w=window.open('','_blank','width=900,height=1000');if(w
 function finish(w:Window,title:string,body:string){w.document.open();w.document.write(`<html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>${body}<p class="nop" style="text-align:center;margin-top:20px"><button onclick="window.print()" style="padding:9px 22px;border:0;border-radius:8px;background:#17343B;color:#fff;font-size:14px;cursor:pointer">Print / Save as PDF</button></p></body></html>`);w.document.close();w.focus();setTimeout(()=>w.print(),500);}
 
 export async function printInvoice(inv:Row){
+ const METHOD=await methodNames();
  const w=openDoc();if(!w)return;
  try{
   const p=inv.payload;
@@ -68,6 +70,7 @@ export async function printInvoice(inv:Row){
 }
 
 export async function printReceipt(pay:Row){
+ const METHOD=await methodNames();
  const w=openDoc();if(!w)return;
  try{
   const p=pay.payload;

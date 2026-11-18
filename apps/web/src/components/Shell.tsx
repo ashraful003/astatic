@@ -1,16 +1,9 @@
 'use client';
 import Link from 'next/link';import {usePathname,useRouter} from 'next/navigation';import React,{useEffect,useMemo,useState} from 'react';import {useAuth} from './AuthProvider';import {useOrg} from '@/lib/org';import {useMeta} from '@/lib/meta';import {api} from '@/lib/api';import {useToast,Modal} from './ui';
-import * as Icons from 'lucide-react';
-import {LogOut,Search,Bell,Menu,X,ChevronDown,KeyRound,ShieldCheck} from 'lucide-react';
-const SHORT:Record<string,string>={campaigns:'Marketing',leads:'Leads',customers:'Customers',tasks:'Tasks',conversations:'Messages',social:'Social Channels',encounters:'Clinical Records',staff:'Doctors',packages:'Packages',products:'Inventory',suppliers:'Suppliers',invoices:'Billing',expenses:'Expenses',reports:'Reports',branches:'Branches',integrations:'Settings'};
-const GROUPS:{name:string;items:string[]}[]=[
- {name:'Overview',items:['dashboard']},
- {name:'Growth & Relationships',items:['leads','customers','tasks']},
- {name:'Clinic Operations',items:['appointments','patients','encounters','staff','services','packages']},
- {name:'Stock & Finance',items:['products','suppliers','invoices']},
- {name:'Insights & Control',items:['reports','users','integrations']}
-];
-function NavIcon({name,size=16}:{name:string;size?:number}){const I=(Icons as any)[name]||Icons.Circle;return <I size={size}/>;}
+import {Search,Bell,Menu,X,ChevronDown,Circle,LogOut,UserRound,LayoutDashboard,ListChecks,Stethoscope,BarChart3,Boxes,BriefcaseMedical,Building2,CalendarCheck,CalendarDays,ClipboardList,HeartPulse,Package,Receipt,Settings,ShieldCheck,Sparkles,Users} from 'lucide-react';
+// Only the icons the menu uses (module icons come from apps/api/src/modules/registry.ts). Importing all of lucide made every page compile thousands of extra files.
+const Icons:Record<string,React.ComponentType<{size?:number}>>={LayoutDashboard,ListChecks,Stethoscope,BarChart3,Boxes,BriefcaseMedical,Building2,CalendarCheck,CalendarDays,ClipboardList,HeartPulse,Package,Receipt,Settings,ShieldCheck,Sparkles,Users};
+function NavIcon({name,size=16}:{name:string;size?:number}){const I=Icons[name]||Circle;return <I size={size}/>;}
 function GlobalSearch(){
  const meta=useMeta();const router=useRouter();const [q,setQ]=useState('');const [hits,setHits]=useState<any[]>([]);const [open,setOpen]=useState(false);const [busy,setBusy]=useState(false);const [cur,setCur]=useState(0);
  const words=q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -29,7 +22,6 @@ function GlobalSearch(){
    {items.length===0?<p className='text-sm text-muted px-4 py-5 text-center'>{busy?'Searching…':`Nothing found for “${q.trim()}”. Try fewer or different words.`}</p>
    :items.map((it,i)=><button key={it.key} role='option' aria-selected={i===cur} className={`w-full text-left px-4 py-2.5 border-b border-slate-50 ${i===cur?'bg-cream/60':'hover:bg-cream/40'}`} onMouseEnter={()=>setCur(i)} onClick={()=>pickIt(i)}><p className='text-sm font-medium truncate'>{it.title}</p><p className='text-[11px] text-muted truncate'>{it.sub}</p></button>)}</div></>}</div>;
 }
-const NLINK:Record<string,string>={lead:'/module/leads/lead-list',assignment:'/module/leads/lead-list','follow-up':'/module/tasks/overdue-tasks',appointment:'/module/appointments/appointment-list',payment:'/module/invoices/payments',inventory:'/module/products/low-stock'};
 const ago=(v:any)=>{const m=Math.floor((Date.now()-new Date(v).getTime())/6e4);return m<1?'just now':m<60?`${m} min ago`:m<1440?`${Math.floor(m/60)} h ago`:`${Math.floor(m/1440)} d ago`;};
 // shows when the server cannot be reached (API or database down) and hides itself when it is back
 function ConnectionBanner(){
@@ -40,7 +32,26 @@ function ConnectionBanner(){
  if(!off)return null;
  return <div role='status' className='fixed top-3 left-1/2 -translate-x-1/2 z-[2000] bg-amber-500 text-white text-[13px] font-medium rounded-full px-5 py-2 shadow-lg flex items-center gap-2'><span className='w-2 h-2 rounded-full bg-white animate-pulse'/> Cannot reach the server — retrying. Your data is safe.</div>;
 }
-function TwoStep({onClose,forced}:{onClose:()=>void;forced?:boolean}){
+// Header account menu: Profile (the person's own page) and Logout (ends this person's session).
+function UserMenu(){
+ const {user,logout}=useAuth();const router=useRouter();const [open,setOpen]=useState(false);const ref=React.useRef<HTMLDivElement>(null);
+ useEffect(()=>{if(!open)return;const off=(e:MouseEvent)=>{if(ref.current&&!ref.current.contains(e.target as Node))setOpen(false);};const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};
+  document.addEventListener('mousedown',off);document.addEventListener('keydown',esc);return()=>{document.removeEventListener('mousedown',off);document.removeEventListener('keydown',esc);};},[open]);
+ const go=(fn:()=>void)=>()=>{setOpen(false);fn();};
+ return <div ref={ref} className='relative pl-3 border-l border-slate-200'>
+  <button type='button' aria-haspopup='menu' aria-expanded={open} aria-label='Account menu' onClick={()=>setOpen(o=>!o)} className={`flex items-center gap-2 rounded-xl pl-1 pr-2 py-1 transition ${open?'bg-slate-100':'hover:bg-slate-50'}`}>
+   <span className='w-9 h-9 rounded-full bg-cream text-teal grid place-items-center font-semibold text-sm'>{user?.name?.charAt(0)||''}</span>
+   <span className='hidden md:block text-left'><span className='block text-xs font-semibold'>{user?.name}</span><span className='block text-[10px] text-muted capitalize'>{user?.role?.replace(/_/g,' ')}</span></span>
+   <ChevronDown size={14} className={`text-muted transition-transform ${open?'rotate-180':''}`}/>
+  </button>
+  {open&&<div role='menu' className='absolute right-0 mt-2 w-64 bg-white rounded-2xl border border-slate-100 shadow-xl z-50 overflow-hidden'>
+   <div className='px-4 py-3 border-b border-slate-100'><p className='text-sm font-semibold truncate'>{user?.name}</p><p className='text-[12px] text-muted truncate'>{user?.email}</p></div>
+   <button type='button' role='menuitem' onClick={go(()=>router.push('/profile'))} className='w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-left hover:bg-cream/60'><UserRound size={16} className='text-teal'/> Profile</button>
+   <button type='button' role='menuitem' onClick={go(logout)} className='w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-left text-red-600 hover:bg-red-50 border-t border-slate-100'><LogOut size={16}/> Logout</button>
+  </div>}
+ </div>;
+}
+export function TwoStep({onClose,forced}:{onClose:()=>void;forced?:boolean}){
  const {user,refresh}=useAuth();const toast=useToast();const [step,setStep]=useState<'idle'|'scan'>('idle');const [sec,setSec]=useState<{secret:string;otpauth:string}|null>(null);const [code,setCode]=useState('');const [pw,setPw]=useState('');const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
  const on=!!user?.mfaEnabled;
  const run=async(fn:()=>Promise<void>)=>{setErr('');setBusy(true);try{await fn();}catch(x:any){setErr(x.message)}finally{setBusy(false)}};
@@ -55,7 +66,7 @@ function TwoStep({onClose,forced}:{onClose:()=>void;forced?:boolean}){
   {err&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-2'>{err}</p>}
  </div></Modal>;
 }
-function ChangePassword({onClose,forced}:{onClose:()=>void;forced?:boolean}){
+export function ChangePassword({onClose,forced}:{onClose:()=>void;forced?:boolean}){
  const {refresh}=useAuth();const toast=useToast();const [cur,setCur]=useState('');const [nx,setNx]=useState('');const [again,setAgain]=useState('');const [busy,setBusy]=useState(false);const [err,setErr]=useState('');
  const rules=[['At least 10 characters',nx.length>=10],['Has letters and numbers',/[A-Za-z]/.test(nx)&&/\d/.test(nx)],['Both new passwords match',!!nx&&nx===again]] as const;
  const save=async(e:React.FormEvent)=>{e.preventDefault();setErr('');setBusy(true);try{await api('/auth/change-password',{method:'POST',body:JSON.stringify({current:cur,next:nx})});toast.push('ok','Password changed. Other devices were signed out.');await refresh();onClose();}catch(x:any){setErr(x.message)}finally{setBusy(false)}};
@@ -68,7 +79,7 @@ function ChangePassword({onClose,forced}:{onClose:()=>void;forced?:boolean}){
   <div className='flex justify-end gap-2'>{!forced&&<button type='button' className='btn-outline' onClick={onClose}>Cancel</button>}<button className='btn-primary' disabled={busy||!rules.every(r=>r[1])||!cur}>{busy?'Saving…':'Change password'}</button></div></form></Modal>;
 }
 function Bell2(){
- const meta=useMeta();const router=useRouter();const toast=useToast();const [n,setN]=useState(0);const [items,setItems]=useState<any[]>([]);const [open,setOpen]=useState(false);const seen=React.useRef<Set<string>|null>(null);const [sound,setSound]=useState(()=>{try{return localStorage.getItem('revere_bell_sound')!=='off';}catch{return true;}});const soundRef=React.useRef(sound);soundRef.current=sound;
+ const meta=useMeta();const NLINK:Record<string,string>=meta.lists.notificationLinks||{};const router=useRouter();const toast=useToast();const [n,setN]=useState(0);const [items,setItems]=useState<any[]>([]);const [open,setOpen]=useState(false);const seen=React.useRef<Set<string>|null>(null);const {user,savePrefs}=useAuth();const sound=user?.preferences?.bellSound!==false;const soundRef=React.useRef(sound);soundRef.current=sound;
  const beep=()=>{try{const A=(window as any).AudioContext||(window as any).webkitAudioContext;const c=new A();const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(.0001,c.currentTime);g.gain.exponentialRampToValueAtTime(.15,c.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+.4);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.45);}catch{/* blocked until the user clicks once */}};
  const load=()=>{if(!meta.can('notifications','view'))return;api<any>('/modules/notifications?status=unread&limit=8').then(d=>{setN(d.pagination.total);setItems(d.data);const ids=new Set<string>(d.data.map((x:any)=>x.id));
   // a notification we have not seen before: pop the list open and chime
@@ -77,7 +88,7 @@ function Bell2(){
  useEffect(()=>{if(!meta.loaded)return;load();const t=setInterval(load,15000);const f=()=>load();window.addEventListener('focus',f);return()=>{clearInterval(t);window.removeEventListener('focus',f)}},[meta.loaded]); // eslint-disable-line
  const readAll=async()=>{try{await api('/modules/notifications/actions/mark_all_read',{method:'POST',body:'{}'});toast.push('ok','All notifications marked read');load();}catch(e:any){toast.push('err',e.message)}};
  const readOne=async(e:React.MouseEvent,i:any)=>{e.stopPropagation();try{await api(`/modules/notifications/${i.id}/actions/mark_read`,{method:'POST',body:'{}'});}catch{/* ignore */}load();};
- const toggleSound=()=>{const v=!sound;setSound(v);try{localStorage.setItem('revere_bell_sound',v?'on':'off');}catch{/* ignore */}if(v)beep();};
+ const toggleSound=()=>{const v=!sound;savePrefs({bellSound:v});if(v)beep();};
  const openOne=async(i:any)=>{setOpen(false);const to=i.payload.link||NLINK[i.payload.type];try{await api(`/modules/notifications/${i.id}/actions/mark_read`,{method:'POST',body:'{}'});}catch{/* ignore */}load();if(to)router.push(to);};
  return <div className='relative'><button aria-label={n>0?`${n} unread notifications`:'Notifications'} onClick={()=>{setOpen(o=>!o);load()}} className='relative p-2 rounded-xl hover:bg-slate-50'><Bell size={18} className={n>0?'bell-ring':''}/>
    {n>0&&<span className='absolute -top-0.5 -right-0.5 grid place-items-center'><span className='absolute inline-flex w-4 h-4 rounded-full bg-gold opacity-60 animate-ping'/><span className='relative min-w-[16px] h-4 px-1 bg-gold text-white rounded-full text-[10px] grid place-items-center'>{n>99?'99+':n}</span></span>}</button>
@@ -85,11 +96,10 @@ function Bell2(){
    <div className='max-h-[380px] overflow-y-auto'>{items.length===0?<p className='text-sm text-muted p-6 text-center'>You're all caught up.</p>:items.map(i=><button key={i.id} onClick={()=>openOne(i)} className='w-full text-left flex gap-3 px-4 py-3 border-b border-slate-50 hover:bg-cream/50'><span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${i.payload.priority==='high'||i.payload.priority==='critical'?'bg-red-500':'bg-gold'}`}/><span className='min-w-0 flex-1'><span className='block text-sm font-medium truncate'>{i.payload.title}</span><span className='block text-xs text-muted line-clamp-2'>{i.payload.message}</span><span className='block text-[11px] text-muted/80 mt-0.5'>{ago(i.created_at)}</span></span><span role='button' tabIndex={0} aria-label='Mark as read' title='Mark as read' onClick={e=>readOne(e,i)} onKeyDown={e=>{if(e.key==='Enter')readOne(e as any,i);}} className='self-start text-[11px] text-muted hover:text-teal shrink-0'>✓ Read</span></button>)}</div></div></>}</div>;
 }
 export default function Shell({children,title}:{children:React.ReactNode;title:string}){
- const path=usePathname();const {user,loading,logout}=useAuth();const meta=useMeta();const router=useRouter();const [drawer,setDrawer]=useState(false);const [pw,setPw]=useState(false);const [tfa,setTfa]=useState(false);
+ const path=usePathname();const {user,loading,savePrefs}=useAuth();const meta=useMeta();const SHORT:Record<string,string>=meta.lists.menuLabels||{};const GROUPS:{name:string;items:string[]}[]=meta.lists.menuGroups||[];const router=useRouter();const [drawer,setDrawer]=useState(false);
  useEffect(()=>{if(!loading&&!user)router.replace('/login')},[loading,user,router]);useEffect(()=>setDrawer(false),[path]);
- const org=useOrg(!!user);const [closed,setClosed]=useState<Record<string,boolean>>({});
- useEffect(()=>{try{setClosed(JSON.parse(localStorage.getItem('revere_nav_closed')||'{}'))}catch{}},[]);
- const toggle=(g:string)=>setClosed(c=>{const n={...c,[g]:!c[g]};try{localStorage.setItem('revere_nav_closed',JSON.stringify(n))}catch{}return n;});
+ const org=useOrg(!!user);const closed:Record<string,boolean>=user?.preferences?.navClosed||{};
+ const toggle=(g:string)=>savePrefs({navClosed:{...closed,[g]:!closed[g]}});
  const groups=GROUPS.map(g=>({name:g.name,items:g.items.map(k=>{if(k==='dashboard')return {key:k,label:user?.role==='call_center_agent'?'My Work':user?.role==='doctor'?'My Patients':'Dashboard',full:'Dashboard',icon:user?.role==='call_center_agent'?'ListChecks':user?.role==='doctor'?'Stethoscope':'LayoutDashboard',href:'/dashboard'};const m=meta.modules.find(x=>x.key===k);if(!m)return null;
    const first=m.submodules[0];if(k!=='reports'&&first&&!meta.can(first.resource,'view'))return null;if(k==='reports'&&!meta.can('invoices','view')&&!meta.can('leads','view')&&!meta.can('campaigns','view'))return null;
    return {key:k,label:SHORT[k]||m.label,full:m.label,icon:m.icon,href:k==='reports'?'/module/reports':`/module/${k}`};}).filter(Boolean) as any[]})).filter(g=>g.items.length);
@@ -102,16 +112,13 @@ export default function Shell({children,title}:{children:React.ReactNode;title:s
      <span className={`shrink-0 ${on?'text-gold':'text-white/50 group-hover:text-white/80'}`}><NavIcon name={it.icon} size={17}/></span><span className='truncate'>{it.label}</span></Link></li>;})}</ul>}
    </div>;})}
   </nav>
-  <div className='p-3 border-t border-white/10'><div className='flex items-center gap-3 rounded-xl bg-white/[.06] px-3 py-2.5'>
-   <div className='w-8 h-8 rounded-full bg-gold/90 text-teal grid place-items-center font-semibold text-sm shrink-0'>{user?.name?.[0]||'A'}</div>
-   <div className='min-w-0 flex-1'><p className='text-[13px] font-medium truncate leading-tight'>{user?.name||'Admin'}</p><p className='text-[11px] text-white/50 capitalize truncate'>{user?.role?.replace(/_/g,' ')||'Staff'}</p></div>
-   <button onClick={()=>setTfa(true)} title='Two-step sign-in' aria-label='Two-step sign-in' className='p-1.5 rounded-lg text-white/55 hover:text-white hover:bg-white/10'><ShieldCheck size={16}/></button><button onClick={()=>setPw(true)} title='Change password' aria-label='Change password' className='p-1.5 rounded-lg text-white/55 hover:text-white hover:bg-white/10'><KeyRound size={16}/></button><button onClick={logout} title='Sign out' aria-label='Sign out' className='p-1.5 rounded-lg text-white/55 hover:text-white hover:bg-white/10'><LogOut size={16}/></button></div></div>{user?.mustChangePassword?<ChangePassword forced onClose={()=>{}}/>:user?.mfaSetupRequired?<TwoStep forced onClose={()=>{}}/>:<>{pw&&<ChangePassword onClose={()=>setPw(false)}/>}{tfa&&<TwoStep onClose={()=>setTfa(false)}/>}</>}</>;
- const orgWords=String(org.org_name||'Clinic').trim().split(/\s+/);const brand=<div className='h-[76px] px-5 flex items-center gap-3 border-b border-white/10 shrink-0'>{org.org_logo?<img src={org.org_logo} alt='' className='w-9 h-9 rounded-xl object-cover'/>:<div className='w-9 h-9 rounded-xl bg-gold grid place-items-center font-bold text-teal'>{orgWords[0][0]}</div>}<div className='min-w-0'><div className='tracking-[.22em] font-semibold text-[15px] leading-tight uppercase truncate'>{orgWords[0]}</div><div className='text-[9.5px] text-white/45 tracking-[.18em] mt-0.5 uppercase truncate'>{orgWords.slice(1).join(' ')||org.org_tagline}</div></div></div>;
+  {user?.mustChangePassword?<ChangePassword forced onClose={()=>{}}/>:user?.mfaSetupRequired?<TwoStep forced onClose={()=>{}}/>:null}</>;
+ const orgWords=String(org.org_name||'').trim().split(/\s+/);const brand=<div className='h-[76px] px-5 flex items-center gap-3 border-b border-white/10 shrink-0'>{org.org_logo?<img src={org.org_logo} alt='' className='w-9 h-9 rounded-xl object-cover'/>:<div className='w-9 h-9 rounded-xl bg-gold grid place-items-center font-bold text-teal'>{orgWords[0].charAt(0)}</div>}<div className='min-w-0'><div className='tracking-[.22em] font-semibold text-[15px] leading-tight uppercase truncate'>{orgWords[0]}</div><div className='text-[9.5px] text-white/45 tracking-[.18em] mt-0.5 uppercase truncate'>{orgWords.slice(1).join(' ')||org.org_tagline}</div></div></div>;
  return <div className='min-h-screen flex'>
   <aside className='w-[252px] bg-teal text-white flex-shrink-0 hidden xl:flex flex-col no-print sticky top-0 h-screen'>{brand}{nav}</aside>
   {drawer&&<div className='fixed inset-0 z-50 xl:hidden flex'><aside className='w-[264px] bg-teal text-white flex flex-col h-full'>{brand}{nav}</aside><div className='flex-1 bg-black/40' onClick={()=>setDrawer(false)}/></div>}
   <main className='min-w-0 flex-1'><header className='h-[82px] bg-white border-b border-slate-200/70 px-4 md:px-9 flex items-center justify-between sticky top-0 z-20 no-print'>
-   <div className='flex items-center gap-3'><button className='xl:hidden p-2 rounded-xl hover:bg-slate-50' aria-label='Open menu' onClick={()=>setDrawer(true)}>{drawer?<X size={20}/>:<Menu size={20}/>}</button><div><p className='text-[11px] text-muted'>Revere / Workspace</p><h1 className='font-semibold text-lg'>{title}</h1></div></div>
-   <div className='flex items-center gap-3'><ConnectionBanner/><GlobalSearch/><Bell2/><div className='flex items-center gap-2 pl-3 border-l border-slate-200'><div className='w-9 h-9 rounded-full bg-cream text-teal grid place-items-center font-semibold text-sm'>{user?.name?.[0]||'A'}</div><div className='hidden md:block'><p className='text-xs font-semibold'>{user?.name||'Admin'}</p><p className='text-[10px] text-muted'>{user?.role?.replace(/_/g,' ')||'Staff'}</p></div></div></div></header>
+   <div className='flex items-center gap-3'><button className='xl:hidden p-2 rounded-xl hover:bg-slate-50' aria-label='Open menu' onClick={()=>setDrawer(true)}>{drawer?<X size={20}/>:<Menu size={20}/>}</button><div><p className='text-[11px] text-muted'>{orgWords[0]} / Workspace</p><h1 className='font-semibold text-lg'>{title}</h1></div></div>
+   <div className='flex items-center gap-3'><ConnectionBanner/><GlobalSearch/><Bell2/><UserMenu/></div></header>
    <div className='p-4 md:p-9 max-w-[1600px] mx-auto'>{children}</div></main></div>;
 }

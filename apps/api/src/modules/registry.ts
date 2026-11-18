@@ -250,12 +250,12 @@ def('integrations','Integrations','Integration',['name*','provider*','category:s
  page('create','Add Integration',{client:'create',roles:ADMIN}),exportPage,
  row('connect','Connect',{in:['accountId*','secret:k','environment:s(sandbox|production)'],roles:ADMIN,note:'Credentials saved. Live provider verification requires approved Revere-owned accounts.'}),
  row('test_connection','Test Connection',{}),row('sync','Sync Now',{from:['configured']}),row('rotate_secret','Rotate Secret',{in:['secret*:k'],roles:ADMIN}),row('disconnect','Disconnect',{from:['configured','error'],to:'disconnected',confirm:'Disconnect integration?',roles:ADMIN,tone:'danger'})]);
-def('settings','General Settings','Setting',['key*','value*','group:s(organization|tax|currency|numbering|notifications|payments|security)','description'],['active'],['key','value','group','description'],[
+def('settings','General Settings','Setting',['key*','value*','group:s(organization|tax|currency|numbering|notifications|payments|security|lists)','description'],['active'],['key','value','group','description'],[
  page('create','Add Setting',{client:'create',roles:ADMIN}),exportPage],{confirmEdit:true});
 def('jobs','Failed Jobs','Job',['jobName*','type','error:x','attempts:n','lastRunAt:dt'],['failed','retrying','resolved'],['jobName','type','error','attempts','lastRunAt','status'],[exportPage,row('retry','Retry',{from:['failed'],to:'retrying',roles:ADMIN}),row('resolve','Resolve',{from:['failed','retrying'],to:'resolved',in:['note']})],{noCreate:true});
 def('backups','Backup Status','Backup',['backupId*','type:s(full|incremental)','sizeMb:n','completedAt:dt','location'],['succeeded','failed'],['backupId','type','sizeMb','completedAt','location','status'],[exportPage],{immutable:true,noCreate:true});
 
-def('dropdownoptions','Dropdown Options','Option',['resource*','field*','value*','kind:s(custom|hidden)'],['active'],['resource','field','value','kind'],[],{noCreate:true,immutable:true,titleField:'value'});
+def('dropdownoptions','Dropdown Options','Option',['resource*','field*','value*','kind:s(custom|hidden|base)','order:n'],['active'],['resource','field','value','kind'],[],{noCreate:true,immutable:true,titleField:'value'});
 /** Business-taxonomy dropdowns the clinic may extend / rename / remove. Workflow dropdowns (status, payment method, movement type…) stay fixed because system logic depends on them. */
 export const EDITABLE_OPTIONS=['leads.source','leads.priority','leads.lostReason','campaigns.objective','campaigns.channel','tasks.type','tasks.priority','appointments.source','appointments.room','feedback.source','templates.category','templates.language','patients.gender','patientfiles.category','integrations.category','automations.actionType'];
 export const RESOURCES=R;

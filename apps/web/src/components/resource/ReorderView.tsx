@@ -8,16 +8,15 @@ import {useAuth} from '../AuthProvider';
 
 type Item={id:string;name:string;sku:string;unit:string;quantity:number;reorderLevel:number;reorderQty:number;orderQty:number;lastReorderAt:string;waiting:boolean;out:boolean};
 type Group={supplier:string;known:boolean;email:string;contact:string;lastEmailAt:string;lastStatus:string;items:Item[];pending:number};
-type Ov={autoEmail:boolean;emailConfigured:boolean;cooldownDays:number;lowCount:number;outCount:number;suppliers:Group[];lastRun:string};
+type Ov={canAct?:boolean;autoEmail:boolean;emailConfigured:boolean;cooldownDays:number;lowCount:number;outCount:number;suppliers:Group[];lastRun:string};
 type Req={id:string;status:string;created_at:string;payload:Record<string,any>};
 
 const ago=(iso?:string)=>{if(!iso)return '';const m=Math.round((Date.now()-Date.parse(iso))/60000);if(isNaN(m))return '';if(m<1)return 'just now';if(m<60)return `${m} min ago`;if(m<1440)return `${Math.floor(m/60)} h ago`;return `${Math.floor(m/1440)} d ago`;};
-const CAN=['super_admin','clinic_admin','branch_manager','inventory_manager'];
 
 export default function ReorderView({refreshKey,onDone}:{refreshKey:number;onDone?:()=>void}){
- const toast=useToast();const {user}=useAuth();const canAct=!!user&&CAN.includes(user.role);
+ const toast=useToast();const {user}=useAuth();
  const [tab,setTab]=useState<'todo'|'history'>('todo');
- const [d,setD]=useState<Ov|null>(null);const [err,setErr]=useState('');const [busy,setBusy]=useState('');
+ const [d,setD]=useState<Ov|null>(null);const canAct=!!d?.canAct;const [err,setErr]=useState('');const [busy,setBusy]=useState('');
  const [q,setQ]=useState('');const [sup,setSup]=useState('');const [state,setState]=useState<'all'|'out'|'pending'|'waiting'>('all');
  const [edit,setEdit]=useState<Item|null>(null);const [lvl,setLvl]=useState('');const [oq,setOq]=useState('');
  const [hist,setHist]=useState<Req[]|null>(null);const [hSup,setHSup]=useState('');const [hStatus,setHStatus]=useState('');const [hRange,setHRange]=useState<'all'|'7'|'30'>('all');const [open,setOpen]=useState('');

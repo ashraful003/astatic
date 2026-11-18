@@ -32,12 +32,15 @@ router.get('/integrations/status',auth,async(req,res)=>{
  res.json({providers:rows.map(r=>({key:r.id,label:r.payload.name,configured:r.status==='configured',mode:r.status==='configured'?'credentials-saved':'adapter-ready'}))});
 });
 // Organization setup (everyone can read it to show the clinic name and colours; admins change it)
+// which days/times a doctor can be booked (used by the appointment date picker)
+router.get('/doctor-availability',auth,async(req,res)=>{try{const {doctorAvailability}=await import('../services/availability.service');res.json(await doctorAvailability(String(req.query.doctor||''),String(req.query.from||''),String(req.query.to||''),req.query.exclude?String(req.query.exclude):undefined));}catch(e:any){if(e?.status){res.status(e.status).json({message:e.message});return;}console.error(e);res.status(500).json({message:'Could not load the doctor availability'});}});
+router.get('/lists',auth,async(_req,res)=>{try{const {getLists}=await import('../services/applists.service');res.json(await getLists());}catch(e:any){console.error(e);res.status(500).json({message:'Could not load lists'});}});
 router.get('/org',auth,async(_req,res)=>{try{res.json(await getOrg());}catch(e:any){console.error(e);res.status(500).json({message:'Could not load organization settings'});}});
 router.put('/org',auth,async(req,res)=>{try{if(!['super_admin','clinic_admin'].includes(req.user!.role)){res.status(403).json({message:'Only admins can change the organization setup'});return;}res.json(await saveOrg(req.body||{},req.user!));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(500).json({message:'Could not save'});}});
 // Low-stock → supplier emails
 const STOCK_ROLES=['super_admin','clinic_admin','branch_manager','inventory_manager'];
 const needStock=(req:any,res:any)=>{if(!STOCK_ROLES.includes(req.user.role)){res.status(403).json({message:'Only inventory managers and admins can email suppliers'});return false;}return true;};
-router.get('/reorder',auth,async(req,res)=>{try{res.json(await reorder.overview());}catch(e:any){console.error(e);res.status(500).json({message:'Could not load low-stock data'});}});
+router.get('/reorder',auth,async(req,res)=>{try{res.json({...(await reorder.overview()),canAct:STOCK_ROLES.includes(req.user!.role)});}catch(e:any){console.error(e);res.status(500).json({message:'Could not load low-stock data'});}});
 router.post('/reorder/send',auth,async(req,res)=>{try{if(!needStock(req,res))return;const b=req.body||{};res.json({results:b.supplier?[await reorder.sendToSupplier(String(b.supplier),req.user!,'manual',!!b.force)]:await reorder.sendAll(req.user!,'manual',!!b.force)});}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(500).json({message:'Could not send the request'});}});
 router.post('/reorder/auto',auth,async(req,res)=>{try{if(!needStock(req,res))return;await reorder.setAutoEmail(!!req.body?.on,req.user!);res.json({autoEmail:!!req.body?.on});}catch(e:any){console.error(e);res.status(500).json({message:'Could not save the setting'});}});
 // Lead distribution (admin splits the day's leads between call-center agents)

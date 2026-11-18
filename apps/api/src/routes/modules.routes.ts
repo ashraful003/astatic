@@ -1,6 +1,7 @@
 import {Router,Request,Response,NextFunction} from 'express';
 import {MODULES,RESOURCES,ROLES,resourceByKey,EDITABLE_OPTIONS} from '../modules/registry';
-import {overridesForUi,effectiveOptions,addOption,renameOption,removeOption} from '../services/options.service';
+import {getLists} from '../services/applists.service';
+import {resourcesForUi,overridesForUi,effectiveOptions,addOption,renameOption,removeOption} from '../services/options.service';
 import {auth} from '../middleware/auth';
 import {listRecords,getRecord,createRecord,updateRecord,deleteRecord,allRecords,validate,HttpError,normalizePhone,normalizeEmail,res as resDef,maskRow,today} from '../services/record.service';
 import {runAction,bulkAction,permissionFor} from '../services/action.service';
@@ -21,7 +22,7 @@ async function guard(req:Request,key:string,action:string){
 }
 const parseJson=(v:any)=>{try{return v?JSON.parse(String(v)):undefined}catch{return undefined}};
 
-router.get('/',wrap(async(req,res)=>{res.json({modules:MODULES,resources:RESOURCES,roles:ROLES,permissions:await permissionsFor(req.user!.role),areas:AREAS,actions:ACTIONS,optionOverrides:await overridesForUi(),editableOptions:EDITABLE_OPTIONS});}));
+router.get('/',wrap(async(req,res)=>{res.json({modules:MODULES,resources:await resourcesForUi(),roles:ROLES,permissions:await permissionsFor(req.user!.role),areas:AREAS,actions:ACTIONS,optionOverrides:await overridesForUi(),editableOptions:EDITABLE_OPTIONS,lists:await getLists()});}));
 
 // ── clinic-managed dropdown options: add / rename / remove (see options.service.ts)
 const optGuard=async(req:Request,action:string)=>{const r=String(req.params.resource);if(!resourceByKey(r))throw new HttpError(404,'Unknown module');await guard(req,r,action);return {resource:r,field:String(req.params.field)};};

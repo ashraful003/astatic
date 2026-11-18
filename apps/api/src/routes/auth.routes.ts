@@ -9,7 +9,8 @@ const demo={id:'demo-admin',name:'Demo Admin',email:'admin@revere.local',passwor
 const ip=(req:Request)=>req.ip||req.socket.remoteAddress||'';
 const log=(userId:string|null,action:string,email:string,req:Request,extra:any={})=>audit(userId&&userId.length===36?userId:null,null,action,'auth',null,{email,ip:ip(req),...extra}).catch(()=>{});
 const issue=(u:any)=>jwt.sign({id:u.id,name:u.name,email:u.email,role:u.role,branchId:u.branch_id,jti:randomUUID(),v:Number(u.token_epoch||0)},SECRET(),{expiresIn:(process.env.JWT_EXPIRES_IN||'8h') as any});
-const shape=(u:any)=>({id:u.id,name:u.name,email:u.email,role:u.role,branchId:u.branch_id,mustChangePassword:!!u.must_change_password,mfaEnabled:!!u.mfa_enabled,mfaSetupRequired:String(process.env.REQUIRE_MFA_ROLES||'').split(',').map(x=>x.trim()).includes(u.role)&&!u.mfa_enabled});
+const prefs=(v:any)=>{if(!v)return {};try{return typeof v==='string'?JSON.parse(v):v;}catch{return {};}};
+const shape=(u:any)=>({preferences:prefs(u.preferences),id:u.id,name:u.name,email:u.email,role:u.role,branchId:u.branch_id,mustChangePassword:!!u.must_change_password,mfaEnabled:!!u.mfa_enabled,mfaSetupRequired:String(process.env.REQUIRE_MFA_ROLES||'').split(',').map(x=>x.trim()).includes(u.role)&&!u.mfa_enabled});
 
 router.post('/login',async(req,res)=>{
  const {email,password,code}=req.body||{};
@@ -34,11 +35,41 @@ router.post('/login',async(req,res)=>{
  res.json({token,user:shape(user)}); // the browser app ignores `token` and relies on the httpOnly cookie; it is for scripts and apps
 });
 
+// The signed-in person's own profile: their login account plus their staff record (matched by email), straight from MySQL.
+const STAFF_FIELDS=['phone','designation','specialty','gender','qualifications','licenseNo','experienceYears','consultationFee','languages','bio','services','consultationMinutes'];
+router.get('/profile',auth,async(req,res)=>{try{
+ if(process.env.NODE_ENV==='test')return res.json({account:req.user,staff:null});
+ const [rows]:any=await pool.query('SELECT u.id,u.name,u.email,u.role,u.status,u.last_login,u.created_at,u.mfa_enabled,b.name branch FROM users u LEFT JOIN branches b ON b.id=u.branch_id WHERE u.id=?',[req.user!.id]);
+ const u=rows[0];if(!u)return res.status(404).json({message:'Account not found'});
+ const [st]:any=await pool.query("SELECT payload,status FROM resource_records WHERE module_key='staff' AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.email')))=? LIMIT 1",[String(u.email).toLowerCase()]);
+ let staff:any=null;if(st[0]){const p=typeof st[0].payload==='string'?JSON.parse(st[0].payload):st[0].payload;staff={status:st[0].status,branch:p.branch||null};for(const k of STAFF_FIELDS)if(p[k]!==undefined&&p[k]!=='')staff[k]=p[k];}
+ res.json({account:{id:u.id,name:u.name,email:u.email,role:u.role,status:u.status,branch:u.branch,lastLogin:u.last_login,createdAt:u.created_at,mfaEnabled:!!u.mfa_enabled},staff});
+}catch(e:any){console.error(e);res.status(500).json({message:'Could not load your profile'});}});
+
 router.get('/me',auth,async(req,res)=>{
  if(process.env.NODE_ENV==='test')return res.json({user:req.user});
- const [rows]:any=await pool.query('SELECT id,name,email,role,branch_id,must_change_password,mfa_enabled FROM users WHERE id=?',[req.user!.id]);
+ const [rows]:any=await pool.query('SELECT id,name,email,role,branch_id,must_change_password,mfa_enabled,preferences FROM users WHERE id=?',[req.user!.id]);
  res.json({user:rows[0]?shape(rows[0]):req.user});
 });
+
+// Personal screen settings (bell sound, collapsed menu groups …) are saved per user in MySQL, not in the browser.
+const PREF_KEYS:Record<string,(v:any)=>boolean>={bellSound:v=>typeof v==='boolean',navClosed:v=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length<50&&Object.values(v).every(x=>typeof x==='boolean')};
+router.put('/preferences',auth,async(req,res)=>{try{
+ const body=req.body||{};const patch:Record<string,any>={};
+ for(const [k,v] of Object.entries(body)){if(!PREF_KEYS[k]||!PREF_KEYS[k](v))return res.status(400).json({message:`Invalid preference: ${k}`});patch[k]=v;}
+ if(process.env.NODE_ENV==='test')return res.json({preferences:patch});
+ const [rows]:any=await pool.query('SELECT preferences FROM users WHERE id=?',[req.user!.id]);if(!rows[0])return res.status(404).json({message:'User not found'});
+ const next={...prefs(rows[0].preferences),...patch};await pool.query('UPDATE users SET preferences=? WHERE id=?',[JSON.stringify(next),req.user!.id]);
+ res.json({preferences:next});
+}catch(e:any){console.error(e);res.status(500).json({message:'Could not save your preferences'});}});
+
+// Everything the sign-in page shows comes from here: clinic branding, the role choices and (outside production) demo logins.
+router.get('/login-screen',async(_req,res)=>{try{
+ const {getOrg}=await import('../services/orgsettings');const {publicLists}=await import('../services/applists.service');
+ const o=await getOrg();const demoOn=process.env.NODE_ENV!=='production'&&process.env.DEMO_LOGINS!=='off';
+ res.json({org:{org_name:o.org_name,org_tagline:o.org_tagline,org_logo:o.org_logo,org_login_image:o.org_login_image,org_primary_color:o.org_primary_color,org_accent_color:o.org_accent_color},
+  ...(await publicLists()),demoLogins:demoOn?{staff:['admin@revere.local',KNOWN_DEMO[0]],cc:['nusrat.jahan@revere.local',KNOWN_DEMO[1]]}:{}});
+}catch(e:any){console.error(e);res.status(500).json({message:'Could not load the sign-in page'});}});
 
 router.post('/logout',async(req,res)=>{
  const t=(req.headers.authorization?.startsWith('Bearer ')?req.headers.authorization.slice(7):null)||parseCookies(req.headers.cookie)[COOKIE];

@@ -126,6 +126,9 @@ async function nextNumber(def:ResourceDef){
 }
 async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ctx:{warnings:string[]}){
  const svc=await find('services',r=>same(r.payload.name,p.service));
+ // Editing an appointment without moving it (notes, phone, status details…) must always save: the booking rules below were
+ // met when it was booked, and the doctor's hours or the service may have changed since. Re-check only a new or moved booking.
+ if(old&&['dateTime','doctor','service','customer','duration'].every(f=>String(old.payload[f]??'')===String(p[f]??''))){delete p.override;if(!p.duration)p.duration=Number(svc?.payload.duration)||30;return;}
  if(svc&&svc.status!=='active')throw new HttpError(400,`Service "${p.service}" is ${svc.status} and cannot be booked`);
  if(p.service&&!svc&&(!old||!same(old.payload.service,p.service)))throw new HttpError(400,`Service "${p.service}" is not in the service list. Pick one from the list or add it under Services first.`);
  if(p.doctor&&(!old||!same(old.payload.doctor,p.doctor))){const dr=await find('staff',r=>same(r.payload.name,p.doctor));
@@ -184,13 +187,24 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  }
  if(k==='services'&&p.discountPercent!==undefined&&(Number(p.discountPercent)<0||Number(p.discountPercent)>100))throw new HttpError(400,'Discount must be between 0 and 100%');
  if(k==='packages'){
-  const m=Number(p.validityMonths)||0;if(m&&!Number(p.validityDays))p.validityDays=m*30;
-  const d=Number(p.discountPercent)||0;if(d<0||d>100)throw new HttpError(400,'Discount must be between 0 and 100%');
+  // Days and months describe the same validity, and price follows list price and discount.
+  // On edit, the value the user changed wins and the linked one follows it, so an edit is never undone on save.
+  const was=(f:string)=>old?Number(old.payload[f])||0:0,now=(f:string)=>Number(p[f])||0,moved=(f:string)=>!!old&&now(f)!==was(f);
+  const m=now('validityMonths');
+  if(moved('validityDays')){const dd=now('validityDays');if(dd%30===0&&dd)p.validityMonths=dd/30;else delete p.validityMonths;}
+  else if(m&&(moved('validityMonths')||!now('validityDays')))p.validityDays=m*30;
+  let d=now('discountPercent');if(d<0||d>100)throw new HttpError(400,'Discount must be between 0 and 100%');
   if(!Number(p.listPrice)&&Array.isArray(p.services)&&p.services.length){
    let sum=0;for(const n of p.services){const s=await find('services',r=>same(r.payload.name,n));sum+=Number(s?.payload.price||0);}
    if(sum)p.listPrice=money(sum*Number(p.sessions||1)/p.services.length);
   }
-  if(d>0&&Number(p.listPrice))p.price=money(Number(p.listPrice)*(1-d/100));
+  const lp=now('listPrice');
+  // the price was typed in (list price and discount untouched): work the discount out from it instead of overwriting it
+  if(moved('price')&&!moved('listPrice')&&!moved('discountPercent')&&now('price')>0){
+   d=lp>0&&now('price')<lp?Math.round((1-now('price')/lp)*10000)/100:0;p.discountPercent=d;
+   if(lp>0&&now('price')>lp)p.listPrice=now('price');
+  }
+  else if(d>0&&lp)p.price=money(lp*(1-d/100));
   if(!(Number(p.price)>0))throw new HttpError(400,'Package price is required (or add services/list price with a discount so it can be calculated)');
  }
  if(k==='leads'&&!old&&!p.phone&&!p.email&&!p.platformUserId)throw new HttpError(400,'Phone or email is required (social leads may carry a platform user id instead)');

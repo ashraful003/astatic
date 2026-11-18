@@ -2,7 +2,7 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Search,Send,Copy,Link2,PlugZap,Unplug,Radio,ShieldCheck,ScrollText,FlaskConical,Plus,Clock,CheckCircle2,AlertTriangle,Inbox as InboxIcon,Facebook,Instagram,MessageCircle,MessagesSquare,ChevronDown,Wifi} from 'lucide-react';
 import {api} from '@/lib/api';
-import {Row,Resource,Action} from '@/lib/meta';
+import {Row,Resource,Action,useMeta} from '@/lib/meta';
 import {fmtDate,pretty,tone} from '@/lib/format';
 import {useToast} from '../ui';
 
@@ -10,7 +10,6 @@ const COLOR:Record<string,string>={Facebook:'#1877F2','Facebook Lead Ads':'#1877
 const colorOf=(c:string)=>COLOR[c]||'#66757A';
 const rel=(iso?:string)=>{if(!iso)return '';const d=Date.parse(iso);if(isNaN(d))return '';const m=Math.round((Date.now()-d)/60000);if(m<1)return 'now';if(m<60)return `${m}m`;if(m<1440)return `${Math.floor(m/60)}h`;return `${Math.floor(m/1440)}d`;};
 const Chip=({s}:{s:string})=><span className={`status ${tone(s)}`}>{pretty(s)}</span>;
-const SOCIAL=['Messenger','Instagram','WhatsApp','Facebook'];
 
 // ───────────────── Channels hub: connect Facebook, Messenger, Instagram and WhatsApp in a few clicks
 const CH:Record<string,{icon:any;color:string;tag:string;gets:string;test:string}>={
@@ -85,8 +84,8 @@ export function PlatformsView({refreshKey,accountRows,canAct,onAction,onCreate}:
 }
 
 // ───────────────── Unified Inbox (Facebook · Messenger · Instagram · WhatsApp · Email · SMS)
-const QUICK:[string,string][]=[['assign','Assign Employee'],['create_lead','Create Lead'],['convert_customer','Convert to Customer'],['add_note','Add Note'],['add_tag','Add Tag'],['create_followup','Create Follow-up'],['book_appointment','Book Appointment'],['update_contact','Customer Info'],['use_template','Use Template'],['close','Close Conversation'],['reopen','Reopen']];
 export function InboxView({res,tick,rowActions,onAction,onReply,onDetail}:{res:Resource;tick:number;rowActions:(r:Row)=>Action[];onAction:(a:Action,r:Row)=>void;onReply:(r:Row,text:string)=>Promise<boolean>;onDetail:(r:Row)=>void}){
+ const L_=useMeta().lists;const SOCIAL:string[]=L_.socialChannels||[];const QUICK:[string,string][]=L_.inboxQuickActions||[];
  const [rows,setRows]=useState<Row[]>([]);const [q,setQ]=useState('');const [src,setSrc]=useState('');const [st,setSt]=useState('');const [sel,setSel]=useState('');const [text,setText]=useState('');const [sending,setSending]=useState(false);const [loading,setLoading]=useState(true);const [err,setErr]=useState('');
  const end=useRef<HTMLDivElement>(null);
  const load=useCallback(async()=>{try{const u=new URLSearchParams({limit:'200',sort:'updated_at',dir:'DESC',q,status:st});const r=await api<any>(`/modules/${res.key}?${u}`);setRows(r.data);setErr('');setSel(s=>s&&r.data.some((x:Row)=>x.id===s)?s:(r.data[0]?.id||''));}catch(e:any){setErr(e.message)}finally{setLoading(false)}},[res.key,q,st]);

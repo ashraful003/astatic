@@ -5,6 +5,9 @@ import {checkUploads} from './uploads';
 import {Actor,Row,loadAll,loadOne,insertRow,saveRow,removeRow,resetMemory as resetStore} from './store';
 import {beforeSave,afterSave,beforeList} from './hooks.service';
 import {knownOptions,loadOptionOverrides} from './options.service';
+import {packageSessionsFor} from './packagesessions.service';
+// read-only extras sent with a row (never saved): appointments get hints.packageSessions
+async function withHints(key:string,def:ResourceDef,rows:Row[]){const m=rows.map(r=>maskRow(def,r));if(key!=='appointments')return m;const ps=await packageSessionsFor(rows);return m.map(r=>({...r,hints:{packageSessions:ps.get(r.id)||0}}));}
 export type {Actor,Row};
 export class HttpError extends Error{constructor(public status:number,message:string){super(message)}}
 export const resetMemory=()=>resetStore();
@@ -27,7 +30,8 @@ function coerce(f:FieldDef,v:any,errors:string[],resKey?:string){
   case 'date':{const s=String(v).slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||isNaN(Date.parse(s)))errors.push(`${f.label} must be a valid date`);return s;}
   case 'datetime':{const s=String(v).slice(0,16);if(isNaN(Date.parse(s)))errors.push(`${f.label} must be a valid date and time`);return s;}
   case 'time':{const s=String(v);if(!/^\d{2}:\d{2}$/.test(s))errors.push(`${f.label} must be a time (HH:MM)`);return s;}
-  case 'select':{const s=String(v);if(f.options&&!f.options.includes(s)&&!(resKey&&knownOptions(resKey,f.key).includes(s)))errors.push(`${f.label} must be one of: ${[...new Set([...f.options,...(resKey?knownOptions(resKey,f.key):[])])].join(', ')}`);return s;}
+  case 'select':{const s=String(v);if(f.options){const known=resKey?knownOptions(resKey,f.key):[];const allowed=known.length?known:f.options; // MySQL values once synced
+   if(!allowed.includes(s))errors.push(`${f.label} must be one of: ${[...new Set(allowed)].join(', ')}`);}return s;}
   case 'list':return Array.isArray(v)?v:String(v).split(',').map(x=>x.trim()).filter(Boolean);
   case 'file':return typeof v==='object'?v:{name:String(v)};
   default:return typeof v==='string'?v.trim():v;
@@ -80,9 +84,9 @@ export async function listRecords(key:string,actor:Actor,q='',status='',page=1,l
  const val=(r:Row)=>sort==='status'?r.status:sort==='created_at'||sort==='updated_at'?(r as any)[sort]:r.payload[sort];
  rows.sort((x,y)=>{const a=val(x),b=val(y);let c:number;if(field&&(field.type==='number'||field.type==='currency'))c=(Number(a)||0)-(Number(b)||0);else c=String(a??'').localeCompare(String(b??''),undefined,{numeric:true});return asc?c:-c;});
  const total=rows.length;
- return {data:rows.slice((page-1)*limit,page*limit).map(r=>maskRow(def,r)),pagination:{page,limit,total,totalPages:Math.ceil(total/limit)}};
+ return {data:await withHints(key,def,rows.slice((page-1)*limit,page*limit)),pagination:{page,limit,total,totalPages:Math.ceil(total/limit)}};
 }
-export async function getRecord(key:string,id:string,actor:Actor){const def=res(key);const r=await loadOne(key,id,actor);return r?maskRow(def,r):null;}
+export async function getRecord(key:string,id:string,actor:Actor){const def=res(key);const r=await loadOne(key,id,actor);return r?(await withHints(key,def,[r]))[0]:null;}
 export async function allRecords(key:string,actor:Actor){return loadAll(key,actor);}
 
 // ───────────── create / update / delete

@@ -1,4 +1,5 @@
 'use client';
+import {useMeta} from '@/lib/meta';
 import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {Check,CalendarPlus} from 'lucide-react';
@@ -9,19 +10,15 @@ import {pretty} from '@/lib/format';
 export type QLead={id:string;name:string;phone?:string;status:string;callCount?:number};
 type Task={id:string;title:string};
 
-const SPOKE:[string,string][]=[['Connected - Interested','Interested'],['Connected - Needs time','Needs time'],['Appointment booked','Appointment booked'],['Connected - Not interested','Not interested']];
-const MISSED:[string,string][]=[['No answer','No answer'],['Busy','Busy'],['Switched off','Switched off'],['Call back later','Asked to call later'],['Wrong number','Wrong number']];
-const CHAT:[string,string][]=[['WhatsApp - Replied','Replied'],['WhatsApp - No reply','No reply yet']];
-const TAGS=['Price shared','Services explained','Brochure / photos sent','Invited to visit the clinic','Consultation requested','Spoke to the decision maker'];
 const pad=(n:number)=>String(n).padStart(2,'0');
 const at=(plusMin:number)=>{const d=new Date(Date.now()+plusMin*60000);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;};
 const day=(plusDays:number,h:number)=>{const d=new Date();d.setDate(d.getDate()+plusDays);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(h)}:00`;};
 const NEXT:[string,string,()=>string][]=[['none','No follow-up',()=>''],['1h','In 1 hour',()=>at(60)],['eve','Today 6 PM',()=>day(0,18)],['tom','Tomorrow 10 AM',()=>day(1,10)],['pick','Pick a time…',()=>'']];
-const DUR:[string,number][]=[['Under 1 min',1],['About 2 min',2],['About 5 min',5],['10 min +',10]];
 const needsNothing=(o:string)=>/Not interested|Wrong number|Appointment booked/.test(o);
 const retryBy=(o:string)=>/No answer|Busy|Switched off|No reply/.test(o);
 
 export default function QuickLog({lead,task,onClose,onSaved}:{lead:QLead;task?:Task|null;onClose:()=>void;onSaved:()=>void}){
+ const L_=useMeta().lists;const SPOKE:[string,string][]=L_.callSpoke||[];const MISSED:[string,string][]=L_.callMissed||[];const CHAT:[string,string][]=L_.callChat||[];const TAGS:string[]=L_.callTags||[];const DUR:[string,number][]=L_.callMinutes||[];
  const toast=useToast();const router=useRouter();
  const [channel,setChannel]=useState<'Phone'|'WhatsApp'>('Phone');const [outcome,setOutcome]=useState('');const [tags,setTags]=useState<string[]>([]);
  const [dur,setDur]=useState(0);const [next,setNext]=useState('');const [pick,setPick]=useState('');const [note,setNote]=useState('');const [book,setBook]=useState(true);const [busy,setBusy]=useState(false);

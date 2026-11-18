@@ -1,47 +1,41 @@
 'use client';
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {Eye,EyeOff,LockKeyhole,ShieldCheck,Stethoscope,Headset,Loader2,ArrowRight} from 'lucide-react';
 import {useAuth} from '@/components/AuthProvider';
+import {api} from '@/lib/api';
+import {applyTheme} from '@/lib/org';
 
-type Mode='staff'|'doctor'|'cc';
-const MODES:{key:Mode;label:string;hint:string;icon:any}[]=[
- {key:'staff',label:'Admin & staff',hint:'Owner, admin, reception, accounts',icon:ShieldCheck},
- {key:'doctor',label:'Doctor',hint:'Your patients and prescriptions',icon:Stethoscope},
- {key:'cc',label:'Call center',hint:'Leads, calls and follow-ups',icon:Headset}];
-const COPY:Record<Mode,{title:string;text:string;ph:string}>={
- staff:{title:'Sign in to Revere',text:'Use your authorized clinic account.',ph:'name@revere.local'},
- doctor:{title:'Doctor sign in',text:'Use the email and password your clinic admin gave you. You will see your own patients.',ph:'dr.name@revere.local'},
- cc:{title:'Call center sign in',text:'Use the email and password your admin gave you.',ph:'your.name@revere.local'}};
-// Demo logins: picking a role fills its email and password; sign-in happens only when Sign in is pressed. Off in production builds unless NEXT_PUBLIC_DEMO_LOGINS=on.
-const demoOn=process.env.NEXT_PUBLIC_DEMO_LOGINS==='on'||(process.env.NEXT_PUBLIC_DEMO_LOGINS!=='off'&&process.env.NODE_ENV!=='production');
-const DEMO:Record<Mode,[string,string]>={staff:['admin@revere.local','Revere@12345'],doctor:['',''],cc:['nusrat@revere.local','Nusrat@2026']};
-const fillFor=(m:Mode):[string,string]=>demoOn?DEMO[m]:['',''];
+type LoginMode={key:string;label:string;hint:string;icon:string;title:string;text:string;placeholder:string};
+type Screen={org:Record<string,string>;loginModes:LoginMode[];demoLogins:Record<string,[string,string]>};
+const ICONS:Record<string,any>={ShieldCheck,Stethoscope,Headset};
 
 export default function Login(){
  const {login}=useAuth();const router=useRouter();
- const [mode,setMode]=useState<Mode>('staff');
- const [email,setEmail]=useState(fillFor('staff')[0]),[password,setPassword]=useState(fillFor('staff')[1]),[show,setShow]=useState(false);
+ const [scr,setScr]=useState<Screen|null>(null);const [mode,setMode]=useState('');
+ const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[show,setShow]=useState(false);
+ const fillFor=(m:string,s=scr):[string,string]=>s?.demoLogins?.[m]||['',''];
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[code,setCode]=useState(''),[needCode,setNeedCode]=useState(false);
- const pick=(m:Mode)=>{setMode(m);setError('');setNeedCode(false);setCode('');const [e,pw]=fillFor(m);setEmail(e);setPassword(pw);};
+ const pick=(m:string)=>{setMode(m);setError('');setNeedCode(false);setCode('');const [e,pw]=fillFor(m);setEmail(e);setPassword(pw);};
  async function submit(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');try{await login(email,password,mode==='cc',code||undefined);router.replace('/dashboard')}catch(x:any){if(x?.data?.mfaRequired){setNeedCode(true);setError(code?x.message:'')}else setError(x.message)}finally{setBusy(false)}}
- const c=COPY[mode];
+ useEffect(()=>{api<Screen>('/auth/login-screen').then(s=>{setScr(s);applyTheme(s.org);const first=s.loginModes[0]?.key||'';setMode(first);const [e,p]=fillFor(first,s);setEmail(e);setPassword(p);}).catch(x=>setError(x.message));},[]); // eslint-disable-line
+ const c=scr?.loginModes.find(x=>x.key===mode);const org=scr?.org||{};const brandWord=String(org.org_name||'').trim().split(/\s+/)[0]||'';
  return <main className='min-h-screen grid lg:grid-cols-2 bg-white'>
-  <section className='hidden lg:block relative overflow-hidden bg-[#9c7c2e]'><img src='/brand/revere-logo.webp' alt='Revere Aesthetic & Wellness Clinic — The Art of Luxurious Aesthetics' className='absolute inset-0 w-full h-full object-cover'/><p className='absolute bottom-6 left-0 right-0 text-center text-white/80 text-xs drop-shadow'>Confidential • Revere Clinic Management</p></section>
+  <section className='hidden lg:block relative overflow-hidden bg-[#9c7c2e]'>{org.org_login_image&&<img src={org.org_login_image} alt={[org.org_name,org.org_tagline].filter(Boolean).join(' — ')} className='absolute inset-0 w-full h-full object-cover'/>}{org.org_name&&<p className='absolute bottom-6 left-0 right-0 text-center text-white/80 text-xs drop-shadow'>Confidential • {org.org_name}</p>}</section>
   <section className='flex items-center justify-center p-6 bg-gradient-to-b from-white to-cream/40'>
    <div className='w-full max-w-[440px]'>
-    <div className='flex items-center gap-3 mb-8'><img src='/brand/revere-mark.png' alt='' className='w-12 h-12 rounded-2xl'/><span className='text-teal text-xl tracking-[.28em] font-semibold'>REVERE</span></div>
+    <div className='flex items-center gap-3 mb-8'>{org.org_logo?<img src={org.org_logo} alt='' className='w-12 h-12 rounded-2xl'/>:<div className='w-12 h-12 rounded-2xl bg-slate-100 animate-pulse'/>}<span className='text-teal text-xl tracking-[.28em] font-semibold uppercase'>{brandWord}</span></div>
     <form onSubmit={submit} className='bg-white rounded-3xl border border-slate-100 shadow-[0_10px_40px_-12px_rgba(23,52,59,.18)] p-7'>
      <p className='text-gold uppercase tracking-[.2em] text-[11px] font-semibold'>Welcome back</p>
-     <h2 className='text-[26px] leading-tight font-semibold mt-1.5'>{c.title}</h2>
-     <p className='text-muted text-sm mt-1.5'>{c.text}</p>
+     <h2 className='text-[26px] leading-tight font-semibold mt-1.5'>{c?.title}</h2>
+     <p className='text-muted text-sm mt-1.5'>{c?.text}</p>
 
      <div role='radiogroup' aria-label='I am signing in as' className='grid grid-cols-3 gap-2 mt-6'>
-      {MODES.map(m=>{const I=m.icon;const on=mode===m.key;return <button type='button' role='radio' aria-checked={on} key={m.key} onClick={()=>pick(m.key)} title={m.hint} className={`rounded-xl border px-2 py-3 flex flex-col items-center gap-1.5 text-center transition ${on?'border-gold bg-cream/70 ring-2 ring-gold/25 text-teal':'border-slate-200 text-slate-500 hover:border-slate-300 hover:bg-slate-50'}`}><I size={20}/><span className={`text-[12.5px] leading-tight ${on?'font-semibold':'font-medium'}`}>{m.label}</span></button>;})}
+      {(scr?.loginModes||[]).map(m=>{const I=ICONS[m.icon]||ShieldCheck;const on=mode===m.key;return <button type='button' role='radio' aria-checked={on} key={m.key} onClick={()=>pick(m.key)} title={m.hint} className={`rounded-xl border px-2 py-3 flex flex-col items-center gap-1.5 text-center transition ${on?'border-gold bg-cream/70 ring-2 ring-gold/25 text-teal':'border-slate-200 text-slate-500 hover:border-slate-300 hover:bg-slate-50'}`}><I size={20}/><span className={`text-[12.5px] leading-tight ${on?'font-semibold':'font-medium'}`}>{m.label}</span></button>;})}
      </div>
 
      <label className='label mt-6' htmlFor='em'>Email address</label>
-     <input id='em' className='field' type='email' autoComplete='username' placeholder={c.ph} value={email} onChange={e=>setEmail(e.target.value)} required/>
+     <input id='em' className='field' type='email' autoComplete='username' placeholder={c?.placeholder} value={email} onChange={e=>setEmail(e.target.value)} required/>
      <label className='label mt-4' htmlFor='pw'>Password</label>
      <div className='relative'><input id='pw' className='field !pr-11' type={show?'text':'password'} autoComplete='current-password' value={password} onChange={e=>setPassword(e.target.value)} required/><button type='button' onClick={()=>setShow(!show)} aria-label={show?'Hide password':'Show password'} className='absolute right-2 top-1/2 -translate-y-1/2 icon-btn'>{show?<EyeOff size={17}/>:<Eye size={17}/>}</button></div>
      {needCode&&<div className='mt-4'><label className='label' htmlFor='cd'>Authenticator code</label><input id='cd' className='field tracking-[.4em] text-center' inputMode='numeric' autoComplete='one-time-code' maxLength={7} placeholder='123456' autoFocus value={code} onChange={e=>setCode(e.target.value)} required/><p className='text-[12px] text-muted mt-1'>Open your authenticator app and type the 6-digit code.</p></div>}

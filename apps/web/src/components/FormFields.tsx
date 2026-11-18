@@ -1,6 +1,7 @@
 'use client';
 import React,{useEffect,useState} from 'react';
 import {createPortal} from 'react-dom';
+import DoctorDateTime from './DoctorDateTime';
 import {Plus,Pencil,Trash2,Check,X,Search} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useMeta,Field,Row} from '@/lib/meta';
@@ -13,7 +14,6 @@ const readFile=(file:File):Promise<any>=>new Promise(res=>{
 });
 const PRESET:Record<string,Record<string,any>>={doctor:{role:'doctor',designation:'Doctor'}};
 const NO_PLUS=['branch']; // one clinic branch: no adding branches from a form
-const QUICK_NUM:Record<string,number[]>={duration:[15,20,30,45,60,75,90,120]};
 
 // Type-to-search lookup: shows matching records while you type, any text is still allowed (e.g. a new customer).
 function Combo({id,value,options,onChange,disabled,required,placeholder}:{id:string;value:string;options:string[];onChange:(v:string)=>void;disabled?:boolean;required?:boolean;placeholder?:string}){
@@ -113,8 +113,9 @@ function LookupManager({resource,presetKey,onClose,onAdded,onRenamed,onChanged}:
   </div></Modal>;
 }
 
-export function FormFields({fields,values,onChange,disabled,lookups,resourceKey,lookupRes,onLookupChanged}:{fields:Field[];values:Record<string,any>;onChange:(k:string,v:any)=>void;disabled?:boolean;lookups?:Record<string,string[]>;resourceKey?:string;lookupRes?:Record<string,string>;onLookupChanged?:()=>void}){
- const meta=useMeta();const [mgr,setMgr]=useState<{kind:'opt'|'rec';f:Field}|null>(null);
+// schedule: when an appointment's doctor is known, its date/time field only offers the days and times that doctor is available
+export function FormFields({fields,values,onChange,disabled,lookups,resourceKey,lookupRes,onLookupChanged,schedule}:{fields:Field[];values:Record<string,any>;onChange:(k:string,v:any)=>void;disabled?:boolean;lookups?:Record<string,string[]>;resourceKey?:string;lookupRes?:Record<string,string>;onLookupChanged?:()=>void;schedule?:{doctor:string;duration?:number;exclude?:string}}){
+ const meta=useMeta();const [mgr,setMgr]=useState<{kind:'opt'|'rec';f:Field}|null>(null);const QUICK_NUM:Record<string,number[]>=meta.lists.quickNumbers||{};
  const plusBtn=(f:Field,kind:'opt'|'rec')=><button type='button' disabled={disabled} className='shrink-0 w-10 h-10 rounded-[10px] border border-slate-200 bg-white text-teal grid place-items-center hover:border-gold hover:bg-cream/50' title={kind==='opt'?'Add, rename or delete options':'Add, rename or delete records'} aria-label={`Add or manage ${f.label||titleCase(f.key)}`} onClick={()=>setMgr({kind,f})}><Plus size={16}/></button>;
  const label=(f:Field,id:string)=><label htmlFor={id} className='label'>{f.label||titleCase(f.key)}{f.required&&<span className='text-red-500'> *</span>}</label>;
  return <><div className='grid md:grid-cols-2 gap-4'>{fields.map(f=>{
@@ -134,6 +135,7 @@ export function FormFields({fields,values,onChange,disabled,lookups,resourceKey,
    {f.type==='select'?<div className='flex gap-2'><select {...common} value={v??''} onChange={e=>onChange(f.key,e.target.value)}><option value=''>{f.required?'Select…':'—'}</option>{v&&!opts.includes(v)&&<option value={v}>{String(v).replace(/_/g,' ')}</option>}{opts.map(o=><option key={o} value={o}>{o.replace(/_/g,' ')}</option>)}</select>{editable&&plusBtn(f,'opt')}</div>
    :f.type==='textarea'?<textarea {...common} rows={3} value={v??''} onChange={e=>onChange(f.key,e.target.value)}/>
    :f.type==='list'?<input {...common} placeholder='Comma separated' value={Array.isArray(v)?v.join(', '):v??''} onChange={e=>onChange(f.key,e.target.value)}/>
+   :f.type==='datetime'&&f.key==='dateTime'&&schedule?.doctor?<DoctorDateTime id={id} doctor={schedule.doctor} duration={schedule.duration} exclude={schedule.exclude} value={v??''} disabled={disabled} required={f.required} onChange={x=>onChange(f.key,x)}/>
    :f.type==='file'?<div><input id={id} disabled={disabled} type='file' className='field' onChange={async e=>{const file=e.target.files?.[0];if(file)onChange(f.key,await readFile(file));}}/>{v?.name&&<p className='text-[11px] text-muted mt-1'>{v.name} {v.dataUrl?'(stored)':'(metadata only — over 1 MB)'}</p>}</div>
    :<input {...common} type={f.type==='number'||f.type==='currency'?'number':f.type==='date'?'date':f.type==='datetime'?'datetime-local':f.type==='time'?'time':f.type==='email'?'email':f.type==='secret'?'password':f.type==='phone'?'tel':'text'} step={f.type==='currency'?'0.01':f.type==='number'?'any':undefined} autoComplete='off' value={v??''} onChange={e=>onChange(f.key,e.target.value)}/>}
    </>}

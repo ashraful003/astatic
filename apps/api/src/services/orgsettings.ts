@@ -7,8 +7,9 @@ import {sys,findAll,patchRow} from './hooks.service';
 type Def={key:string;def:string;group:string;max:number;kind?:'color'|'number'|'email'|'logo'};
 export const ORG_FIELDS:Def[]=[
  {key:'org_name',def:'Revere Aesthetic & Wellness Clinic',group:'organization',max:120},
- {key:'org_tagline',def:'',group:'organization',max:160},
- {key:'org_logo',def:'',group:'organization',max:350000,kind:'logo'},
+ {key:'org_tagline',def:'The Art of Luxurious Aesthetics',group:'organization',max:160},
+ {key:'org_logo',def:'/brand/revere-mark.png',group:'organization',max:350000,kind:'logo'},
+ {key:'org_login_image',def:'/brand/revere-logo.webp',group:'organization',max:350000,kind:'logo'},
  {key:'org_primary_color',def:'#17343B',group:'organization',max:7,kind:'color'},
  {key:'org_accent_color',def:'#B89A63',group:'organization',max:7,kind:'color'},
  {key:'org_phone',def:'',group:'organization',max:40},
@@ -36,7 +37,8 @@ export async function saveOrg(input:Record<string,any>,actor:Actor){
   if(f.kind==='color'&&!/^#[0-9a-fA-F]{6}$/.test(v))throw new HttpError(400,'Colours must look like #17343B');
   if(f.kind==='number'){const n=Number(v||0);if(!isFinite(n)||n<0||n>100)throw new HttpError(400,'VAT must be between 0 and 100');v=String(n);}
   if(f.kind==='email'&&v&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))throw new HttpError(400,'That email address does not look right');
-  if(f.kind==='logo'&&v&&!/^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,/.test(v))throw new HttpError(400,'The logo must be a PNG, JPG, WebP or SVG image');
+  if(f.kind==='logo'&&!v)v=f.def; // an emptied logo goes back to the built-in one
+  if(f.kind==='logo'&&v!==f.def&&!/^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,/.test(v))throw new HttpError(400,'The logo must be a PNG, JPG, WebP or SVG image');
   if(f.key==='org_name'&&!v)throw new HttpError(400,'Organization name is required');
   if(v.length>f.max)throw new HttpError(400,f.kind==='logo'?'The logo is too large (max about 250 KB)':`${f.key.replace(/_/g,' ')} is too long`);
   const r=rows.find(x=>x.payload.key===f.key);

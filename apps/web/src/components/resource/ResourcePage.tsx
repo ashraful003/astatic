@@ -1,6 +1,7 @@
 'use client';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {useRouter,useSearchParams} from 'next/navigation';
+import {createPortal} from 'react-dom';
 import DoctorHours from './DoctorHours';
 import ReceiveDelivery from './ReceiveDelivery';
 import DoctorProfile from './DoctorProfile';
@@ -9,7 +10,7 @@ import PayLayout from './PayLayout';
 import LinkedRecord from './LinkedRecord';
 import {Receipt as Receipt2,Sparkles,Tag,TrendingDown,Layers,Percent,ArrowRight,Banknote,Building2,Stethoscope,Pill,Syringe,ClipboardList,Activity,Clock as Clock2,Target,Megaphone,CreditCard,Cloud,BarChart3,Plug as Plug2,Boxes,Wallet as Wallet2,AlertTriangle,TrendingUp,PhoneCall,PhoneIncoming,PhoneMissed,CalendarCheck,Timer as Timer2,Phone as PhoneIcon,MessageCircle,Mail as MailIcon,MapPin,Clock as ClockIcon,Users,List as ListIcon,Columns3,X as XIcon,Plus,Search,Download,RefreshCw,Eye,Pencil,ChevronLeft,ChevronRight,CheckCircle2,Upload,Printer,MoreHorizontal,ArrowUpDown,Zap} from 'lucide-react';
 import {api} from '@/lib/api';
-import {useMeta2,Mod,Sub,Row,Action,Resource,Field} from '@/lib/meta';
+import {useMeta2,Mod,Sub,Row,Action,Resource,Field,useMeta} from '@/lib/meta';
 import {fmtValue,money,pretty,printRecord,downloadCsv,fmtDate,titleCase} from '@/lib/format';
 import {printInvoice,printReceipt} from '@/lib/printDoc';
 import {Modal,FormFields,missingRequired,useToast} from '../ui';
@@ -26,8 +27,8 @@ import {PieChart} from '../reports/charts';
 import {KanbanView,CalendarView,TodayReport,SessionCard,SessionGrid,GalleryView,AnalyticsView,AvailabilityView,DuplicatesView,MatrixView,AuditView,OverviewView,ImportPanel,ImportPage,Status} from './views';
 
 const sub$=(s:string,r:Row,input:any={})=>s.replace(/\$(\w+)/g,(_,k)=>String(input[k]??r.payload[k]??''));
-const JOURNEY:[string,string][]=[['new','Lead'],['contacted','Contacted'],['interested','Interested'],['consultation_requested','Consultation'],['appointment_booked','Booked'],['visited','Visited'],['converted','Sale']];
 function LeadJourney({lead}:{lead:Row}){
+ const JOURNEY:[string,string][]=useMeta().lists.leadJourney||[];
  const lost=lead.status==='lost';const idx=Math.max(0,JOURNEY.findIndex(j=>j[0]===lead.status));const calls=Number(lead.payload.callCount)||0;
  return <div className='mb-5 rounded-2xl border border-slate-100 bg-slate-50/60 p-4'>
   <div className='flex flex-wrap items-center justify-between gap-2 mb-3'><p className='text-[12px] text-muted'>Journey · owner <b className='text-ink'>{lead.payload.owner||'Unassigned'}</b></p><p className='text-[12px] text-muted'>{calls} call{calls===1?'':'s'}{lead.payload.lastContactedAt?` · last ${fmtDate(lead.payload.lastContactedAt)}`:''}</p></div>
@@ -37,6 +38,23 @@ function LeadJourney({lead}:{lead:Row}){
    <span className={`relative z-[1] w-6 h-6 rounded-full grid place-items-center text-[11px] font-semibold ${done?'bg-teal text-white':'bg-white border border-slate-300 text-muted'} ${i===idx?'ring-4 ring-teal/15':''}`}>{done&&i<idx?'✓':i+1}</span>
    <span className={`mt-1.5 text-[10.5px] text-center leading-tight ${i===idx?'font-semibold text-ink':'text-muted'}`}>{l}</span></li>;})}</ol>}
  </div>;
+}
+
+/** Row "⋯" menu drawn above the page (portal + fixed position), so a card or list with hidden overflow can never cut it off.
+ *  It opens right under the button, right-aligned, as before; only when there is no room below does it open above the button. */
+function FloatingMenu({at,onClose,children}:{at:DOMRect;onClose:()=>void;children:React.ReactNode}){
+ const box=useRef<HTMLDivElement>(null);const [pos,setPos]=useState<{top:number;left:number}|null>(null);
+ React.useLayoutEffect(()=>{const el=box.current;if(!el)return;const h=el.offsetHeight,w=el.offsetWidth,gap=4,pad=8;
+  const below=at.bottom+gap;const top=below+h<=window.innerHeight-pad?below:Math.max(pad,at.top-gap-h);
+  setPos({top,left:Math.min(Math.max(pad,at.right-w),window.innerWidth-w-pad)});},[at]);
+ useEffect(()=>{
+  const scroll=(e:Event)=>{if(box.current&&e.target instanceof Node&&box.current.contains(e.target))return;onClose();}; // the page moved: the button is elsewhere now
+  const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};
+  window.addEventListener('scroll',scroll,true);window.addEventListener('resize',onClose);window.addEventListener('keydown',esc);
+  return()=>{window.removeEventListener('scroll',scroll,true);window.removeEventListener('resize',onClose);window.removeEventListener('keydown',esc);};},[onClose]);
+ if(typeof document==='undefined')return null;
+ return createPortal(<><div className='fixed inset-0 z-[900]' onClick={e=>{e.stopPropagation();onClose();}}/>
+  <div ref={box} role='menu' onClick={e=>e.stopPropagation()} style={{position:'fixed',top:pos?.top??-9999,left:pos?.left??-9999,visibility:pos?'visible':'hidden'}} className='z-[901] w-56 bg-white border border-slate-200 rounded-xl shadow-xl py-1 max-h-80 overflow-y-auto'>{children}</div></>,document.body);
 }
 
 export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
@@ -82,7 +100,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const [form,setForm]=useState<{mode:'create'|'edit';row?:Row;values:Record<string,any>;dirty:boolean}|null>(null);
  const [detail,setDetail]=useState<Row|null>(null);const [related,setRelated]=useState<any>(null);const [tab,setTab]=useState<'details'|'related'|'activity'>('details');
  const [act,setAct]=useState<{action:Action;row:Row|null;ids?:string[];values:Record<string,any>}|null>(null);const [result,setResult]=useState<any>(null);const [importOpen,setImportOpen]=useState(false);
- const [menu,setMenu]=useState('');const [busy,setBusy]=useState(false);const [formErr,setFormErr]=useState('');const [note,setNote]=useState('');
+ const [menu,setMenu]=useState('');const [menuAt,setMenuAt]=useState<DOMRect|null>(null);const [busy,setBusy]=useState(false);const [formErr,setFormErr]=useState('');const [note,setNote]=useState('');
  const [doctors,setDoctors]=useState<string[]>([]);
  useEffect(()=>{if(sub.resource==='appointments'&&view==='calendar'&&meta.can('staff','view'))api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>setDoctors(r.data.map((x:Row)=>x.payload.name))).catch(()=>{});},[sub.resource,view,meta.loaded]); // eslint-disable-line
  useEffect(()=>{if(isDS&&meta.can('staff','view'))api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>setDsNames(r.data.filter((x:Row)=>x.status==='active').map((x:Row)=>String(x.payload.name)))).catch(()=>{});},[isDS,meta.loaded]); // eslint-disable-line
@@ -127,7 +145,8 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  useEffect(()=>{if(!isWS)return;Promise.all([api<any>(`/modules/${sub.resource}/stats?groupBy=source`),isCust?Promise.resolve({groups:[]}):api<any>(`/modules/${sub.resource}/stats?groupBy=owner`)]).then(([a,b])=>setWsOpts({sources:a.groups.map((g:any)=>g.key).filter((k:string)=>k&&k!=='—'),owners:b.groups.map((g:any)=>g.key).filter((k:string)=>k&&k!=='—')})).catch(()=>{});},[isWS,isCust,sub.resource,tick]);
 
  const canDo=(a:string)=>!!res&&meta.can(res.key,a);
- const rowActions=useCallback((r:Row)=>(res?.actions||[]).filter(a=>a.scope==='row'&&meta.allowed(res!.key,a)&&(!a.from||a.from.includes(r.status))),[res,meta]);
+ // 'Complete Session (Package)' only when the customer has a paid package with sessions left for this service (server hint)
+ const rowActions=useCallback((r:Row)=>(res?.actions||[]).filter(a=>a.scope==='row'&&meta.allowed(res!.key,a)&&(!a.from||a.from.includes(r.status))&&!(a.key==='redeem_package'&&!(Number(r.hints?.packageSessions)>0))),[res,meta]);
  const pageActions=useMemo(()=>(res?.actions||[]).filter(a=>a.scope==='page'&&meta.allowed(res!.key,a)),[res,meta]);
  const editable=(r:Row)=>!!res&&!res.immutable&&canDo('edit')&&!(res.lockedStatuses?.includes(r.status)&&!res.lockedAllow?.length&&false);
 
@@ -244,8 +263,8 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const sortBy=(k:string)=>{if(sort===k)setDir(d=>d==='ASC'?'DESC':'ASC');else{setSort(k);setDir('ASC');}};
 
  const ActionMenu=({r,compact}:{r:Row;compact?:boolean})=>{const list=rowActions(r);if(!list.length)return null;const open=menu===r.id;
-  return <div className='relative inline-block'><button className={compact?'icon-btn':'btn-outline !py-1.5'} aria-label='Actions' aria-expanded={open} onClick={e=>{e.stopPropagation();setMenu(open?'':r.id)}}>{compact?<MoreHorizontal size={15}/>:<><Zap size={13}/> Actions</>}</button>
-   {open&&<><div className='fixed inset-0 z-30' onClick={()=>setMenu('')}/><div className='absolute right-0 mt-1 z-40 w-56 bg-white border border-slate-200 rounded-xl shadow-xl py-1 max-h-80 overflow-y-auto'>{list.map(a=><button key={a.key} onClick={()=>startAction(a,r)} className={`w-full text-left px-3 py-2 text-[13px] hover:bg-cream/50 ${a.tone==='danger'?'text-red-600':a.tone==='good'?'text-green-700':''}`}>{a.label}</button>)}</div></>}</div>;
+  return <div className='relative inline-block'><button className={compact?'icon-btn':'btn-outline !py-1.5'} aria-label='Actions' aria-haspopup='menu' aria-expanded={open} onClick={e=>{e.stopPropagation();if(open){setMenu('');return;}setMenuAt(e.currentTarget.getBoundingClientRect());setMenu(r.id);}}>{compact?<MoreHorizontal size={15}/>:<><Zap size={13}/> Actions</>}</button>
+   {open&&menuAt&&<FloatingMenu at={menuAt} onClose={()=>setMenu('')}>{list.map(a=><button key={a.key} role='menuitem' onClick={()=>{setMenu('');startAction(a,r);}} className={`w-full text-left px-3 py-2 text-[13px] hover:bg-cream/50 ${a.tone==='danger'?'text-red-600':a.tone==='good'?'text-green-700':''}`}>{a.label}</button>)}</FloatingMenu>}</div>;
  };
 
  const bar=<div className='flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 no-print'>
@@ -296,7 +315,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   <div className='flex justify-between items-center pt-4 text-xs text-muted no-print'><span>Showing {rows.length?((page-1)*limit+1):0}–{Math.min(page*limit,total)} of {total}</span><div className='flex gap-2 items-center'><button aria-label='Previous page' className='icon-btn' disabled={page<=1} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={16}/></button><span>Page {page} / {Math.max(1,Math.ceil(total/limit))}</span><button aria-label='Next page' className='icon-btn' disabled={page>=Math.ceil(total/limit)} onClick={()=>setPage(p=>p+1)}><ChevronRight size={16}/></button></div></div></div>;
 
  const liveRaw=rowsRaw.filter(r=>r.status!=='archived');
- const STAGES=['new','contacted','interested','consultation_requested','appointment_booked','visited','converted','lost'];
+ const STAGES=(meta.resources.leads?.statuses||[]).filter(s=>s!=='archived');
  const nowIsoStr=new Date().toISOString().slice(0,16);
  const open_=liveRaw.filter(r=>!['converted','lost','archived'].includes(r.status));
  const cnt=(st:string)=>liveRaw.filter(r=>r.status===st).length;
@@ -1522,14 +1541,14 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  return <div>{bar}{res.key==='customerpackages'&&view==='table'&&layout==='table'&&<div className='mb-3 no-print'>{layoutToggle}</div>}{main}
 
  {form&&<Modal title={`${form.mode==='create'?'Create':'Edit'} ${res.singular.toLowerCase()}`} eyebrow={res.label} onClose={closeForm}>
-  <form onSubmit={saveForm} className='p-6'><FormFields lookups={lookups} resourceKey={res.key} lookupRes={lookupRes} onLookupChanged={refreshLookups} fields={formList(res.fields)} values={form.values} onChange={(k,v)=>setForm(f=>f&&({...f,values:{...f.values,[k]:v},dirty:true}))}/>
+  <form onSubmit={saveForm} className='p-6'><FormFields lookups={lookups} resourceKey={res.key} lookupRes={lookupRes} onLookupChanged={refreshLookups} schedule={res.key==='appointments'&&String(form.values.doctor||'').trim()?{doctor:String(form.values.doctor),duration:Number(form.values.duration)||30,exclude:form.row?.id}:undefined} fields={formList(res.fields)} values={form.values} onChange={(k,v)=>setForm(f=>f&&({...f,values:{...f.values,[k]:v},dirty:true}))}/>
    {res.lockedStatuses?.includes(form.row?.status||'')&&<p className='text-xs text-amber-700 mt-3'>This record is locked ({pretty(form.row!.status)}). Use the adjustment/amendment actions for changes.</p>}
    {formErr&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-2 mt-4'>{formErr}</p>}
    <div className='flex justify-end gap-2 mt-7'><button type='button' className='btn-outline' onClick={closeForm}>Cancel</button><button className='btn-primary' disabled={busy}><CheckCircle2 size={15}/> {busy?'Saving…':'Save'}</button></div></form></Modal>}
 
  {act&&<Modal wide={act.action.key==='collect_payment'&&!!act.row} title={act.action.label} eyebrow={act.ids?`${act.ids.length} records`:act.row?titleOf(act.row):res.label} onClose={()=>setAct(null)}>
   <div className='p-6'>{act.action.confirm&&<p className='text-sm bg-amber-50 text-amber-800 rounded-xl p-3 mb-4'>{act.action.confirm}</p>}
-   {act.action.key==='collect_payment'&&act.row&&res.key==='invoices'?<PayLayout row={act.row} method={act.values.method} setMethod={m=>setAct(a=>a&&({...a,values:{...a.values,method:m}}))}><FormFields lookups={lookups} resourceKey={res.key} lookupRes={lookupRes} onLookupChanged={refreshLookups} fields={(act.action.inputs||[]).filter(f=>f.key!=='method')} values={act.values} onChange={(k,v)=>setAct(a=>a&&({...a,values:{...a.values,[k]:v}}))}/></PayLayout>:act.action.inputs&&act.action.inputs.length>0&&<FormFields lookups={lookups} resourceKey={res.key} lookupRes={lookupRes} onLookupChanged={refreshLookups} fields={act.action.inputs} values={act.values} onChange={(k,v)=>setAct(a=>a&&({...a,values:{...a.values,[k]:v}}))}/>}
+   {act.action.key==='collect_payment'&&act.row&&res.key==='invoices'?<PayLayout row={act.row} method={act.values.method} setMethod={m=>setAct(a=>a&&({...a,values:{...a.values,method:m}}))}><FormFields lookups={lookups} resourceKey={res.key} lookupRes={lookupRes} onLookupChanged={refreshLookups} fields={(act.action.inputs||[]).filter(f=>f.key!=='method')} values={act.values} onChange={(k,v)=>setAct(a=>a&&({...a,values:{...a.values,[k]:v}}))}/></PayLayout>:act.action.inputs&&act.action.inputs.length>0&&<FormFields lookups={lookups} resourceKey={res.key} lookupRes={lookupRes} onLookupChanged={refreshLookups} schedule={res.key==='appointments'&&act.row&&String(act.row.payload.doctor||'').trim()?{doctor:String(act.row.payload.doctor),duration:Number(act.row.payload.duration)||30,exclude:act.row.id}:undefined} fields={act.action.inputs} values={act.values} onChange={(k,v)=>setAct(a=>a&&({...a,values:{...a.values,[k]:v}}))}/>}
    {formErr&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-2 mt-4'>{formErr}</p>}
    <div className='flex justify-end gap-2 mt-6'><button className='btn-outline' onClick={()=>setAct(null)}>Cancel</button><button className={act.action.tone==='danger'?'btn-primary !bg-red-700':'btn-primary'} disabled={busy} onClick={submitAction}>{busy?'Working…':act.action.label}</button></div></div></Modal>}
 

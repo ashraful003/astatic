@@ -1,3 +1,4 @@
 import './globals.css';import Providers from '@/components/Providers';import SelectEnhancer from '@/components/SelectEnhancer';
-export const metadata={title:'Revere Aesthetic & Wellness Clinic',description:'Revere Aesthetic & Wellness Clinic — The Art of Luxurious Aesthetics'};
+// the real clinic name is set from the server (applyTheme in lib/org.ts)
+export const metadata={title:'Clinic CRM',description:'Clinic growth and management system'};
 export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="en"><body><Providers>{children}</Providers><SelectEnhancer/></body></html>}

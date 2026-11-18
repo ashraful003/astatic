@@ -1,4 +1,5 @@
 'use client';
+import {useMeta} from '@/lib/meta';
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {Search,Plus,Trash2,Printer,Copy,AlertTriangle,CheckCircle2,Stethoscope,Clock,History as HistoryIcon,ChevronLeft} from 'lucide-react';
 import Shell from '@/components/Shell';
@@ -13,9 +14,6 @@ import {printRx,RxData} from '@/lib/rxPrint';
 type P={id:string;name:string;code:string;age:number|null;gender:string;phone:string;allergies:string;alerts:string;assignedDoctor:string;today:{time:string;service:string;status:string}|null;visits:number;lastVisit:string};
 type Med={medicine:string;dose:string;frequency:string;duration:string;instructions:string};
 const emptyMed=():Med=>({medicine:'',dose:'',frequency:'',duration:'',instructions:''});
-const FREQ=['Once daily','Twice daily (1+0+1)','Three times daily (1+1+1)','At night','Every 8 hours','As needed'];
-const DUR=['3 days','5 days','7 days','10 days','14 days','1 month','Ongoing'];
-const HOW=['After meal','Before meal','With water','Apply thin layer','Apply at night'];
 const lab='block text-[11px] tracking-[.12em] uppercase font-semibold text-gold mb-1';
 
 export default function DoctorPortal(){
@@ -58,6 +56,7 @@ export default function DoctorPortal(){
 }
 
 function Visit({p,doctor,who,lk,org,onBack,onSaved,toast}:{p:P;doctor:string;who:string;lk:{medicines:string[];services:string[]};org:Record<string,string>;onBack:()=>void;onSaved:()=>void;toast:any}){
+ const L_=useMeta().lists;const FREQ:string[]=L_.rxFrequency||[];const DUR:string[]=L_.rxDuration||[];const HOW:string[]=L_.rxHow||[];
  const [d,setD]=useState<any>(null);const [tab,setTab]=useState<'visit'|'history'>('visit');
  const [symptoms,setSymptoms]=useState('');const [diagnosis,setDiagnosis]=useState('');const [advice,setAdvice]=useState('');
  const [procedure,setProcedure]=useState('');const [sessions,setSessions]=useState('1');const [follow,setFollow]=useState('');
