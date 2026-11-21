@@ -27,7 +27,6 @@ add(
   return {summary:[{label:'Avg utilization',value:avg(rows.map(r=>r.utilization)),type:'pct'},{label:'Booked hours',value:r2(rows.reduce((s,r)=>s+r.bookedHours,0)),type:'num'},{label:'Available hours',value:r2(rows.reduce((s,r)=>s+r.availableHours,0)),type:'num'}],columns:[col('doctor','Doctor'),col('days','Days','num'),col('availableHours','Available hours','num'),col('bookedHours','Booked hours','num'),col('appointments','Appointments','num'),col('utilization','Utilization %','pct')],rows,chart:{type:'bar',x:'doctor',y:['utilization']},notes:['Available time = configured schedule windows (default 10:00–19:00, Friday off) minus blocked / leave days. Cancelled and no-show bookings are not counted as used.']};}},
 );
 
-// ═════════ 6. Patient & Treatment
 add(
  L('pat-total','patient','Total Patient Report','patients','patients',[col('patientCode','Patient ID'),col('name','Name'),col('phone','Phone'),col('gender','Gender'),col('dateOfBirth','Date of birth','date'),col('allergies','Allergies'),col('status','Status','status')],{date:false,pie:'gender'}),
  {key:'pat-new-returning',cat:'patient',title:'New vs Returning Patient Report',perm:'patients',span:365,run:async c=>{
@@ -42,7 +41,6 @@ add(
  L('pat-followup','patient','Patient Follow-up Report','emr','treatmentplans',[col('patient','Patient'),col('procedure','Treatment'),col('followUpDate','Follow-up date','date'),col('remaining','Sessions left','num'),col('status','Status','status')],{where:r=>!['completed','cancelled'].includes(r.status),sort:(a,b)=>T(a.payload.followUpDate).localeCompare(T(b.payload.followUpDate)),extra:r=>({remaining:Math.max(0,n(r.payload.sessions)-n(r.payload.completedSessions))})}),
 );
 
-// ═════════ 7. Doctor & Staff
 const ratingByDoctor=(c:Ctx)=>{const m=new Map<string,number[]>();for(const f of c.all('feedback')){const ap=c.all('appointments').find(a=>same(a.payload.customer,f.payload.customer)&&same(a.payload.service,f.payload.service));const d=T(f.payload.doctor||ap?.payload.doctor);if(!d)continue;(m.get(d)||m.set(d,[]).get(d)!).push(n(f.payload.rating));}return m;};
 add(
  {key:'doc-performance',cat:'staff',title:'Doctor Performance Report',perm:'people',run:async c=>{
@@ -58,7 +56,6 @@ add(
  apGroup('doc-appointments','Doctor-wise Appointment Report',r=>nm(r.payload.doctor),'Doctor','staff'),
 );
 
-// ═════════ 8. Service
 const lineSales=(c:Ctx)=>{const m=new Map<string,{units:number;revenue:number;invoices:Set<string>;customers:Set<string>}>();for(const l of invLines(c,'service')){const x=m.get(l.desc)||{units:0,revenue:0,invoices:new Set<string>(),customers:new Set<string>()};x.units+=l.qty;x.revenue+=l.amount;x.invoices.add(l.invoice);x.customers.add(lc(l.customer));m.set(l.desc,x);}return m;};
 const popularity=async(c:Ctx,asc:boolean)=>{await c.need('services','appointments');const g=group(c.rows('appointments',{where:DONE}),r=>T(r.payload.service));const rows=c.all('services').filter(s=>s.status!=='archived').map(s=>{const v=g.get(T(s.payload.name))||[];return {service:s.payload.name,completed:v.length,customers:new Set(v.map(r=>lc(r.payload.customer))).size,price:n(s.payload.price),status:s.status};}).sort((a,b)=>(asc?1:-1)*(a.completed-b.completed)).slice(0,15).map((r,i)=>({rank:i+1,...r}));
  return {summary:[{label:asc?'Least popular':'Most popular',value:rows[0]?.service||'—'},{label:'Completed appointments',value:rows.reduce((s,r)=>s+r.completed,0),type:'num' as const}],columns:[col('rank','#','num'),col('service','Service'),col('completed','Completed appointments','num'),col('customers','Customers','num'),col('price','Price','money'),col('status','Status','status')],rows,chart:{type:'bar' as const,x:'service',y:['completed']}};};
@@ -79,7 +76,6 @@ add(
   return {summary:[{label:'Discount given (invoices)',value:r2(inv.reduce((s,r)=>s+r.discount,0)),type:'money'},{label:'Discounted invoices',value:inv.length,type:'num'},{label:'Services with discount',value:rows.length-inv.length,type:'num'},{label:'Avg invoice discount %',value:avg(inv.map(r=>r.pct)),type:'pct'}],columns:[col('type','Type'),col('ref','Service / invoice'),col('customer','Customer'),col('base','Base amount','money'),col('discount','Discount','money'),col('pct','%','pct')],rows,chart:null};}},
 );
 
-// ═════════ 9. Package
 const pk=(c:Ctx)=>{const m=new Map<string,{price:number;sessions:number}>();for(const p of c.all('packages'))m.set(lc(p.payload.name),{price:n(p.payload.price),sessions:n(p.payload.sessions)});return m;};
 const used=(r:Row)=>n(r.payload.redeemed),total=(r:Row)=>n(r.payload.purchased)+n(r.payload.adjustments);
 const cpCols=[col('customer','Customer'),col('package','Package'),col('purchased','Purchased','num'),col('redeemed','Used','num'),col('available','Remaining','num'),col('purchaseDate','Purchased on','date'),col('expiryDate','Expires','date'),col('status','Status','status')];

@@ -9,7 +9,6 @@ const DAYS=['Sat','Sun','Mon','Tue','Wed','Thu','Fri'];
 const FULL:Record<string,string>={Sat:'Saturday',Sun:'Sunday',Mon:'Monday',Tue:'Tuesday',Wed:'Wednesday',Thu:'Thursday',Fri:'Friday'};
 type Day={on:boolean;start:string;end:string};
 
-// Weekly working hours for one doctor. Saves into the same "schedules" records the booking calendar uses.
 export default function DoctorHours({doctor,branch,defaultSlot,schedules,onClose,onSaved}:{doctor:string;branch?:string;defaultSlot?:number;schedules:Row[];onClose:()=>void;onSaved:()=>void}){
  const toast=useToast();
  const mine=useMemo(()=>schedules.filter(r=>r.payload.doctor===doctor&&r.payload.type==='available'&&r.payload.day&&r.status!=='archived'),[schedules,doctor]);

@@ -1,5 +1,3 @@
-// Single source of truth for modules, sub-modules, resources (data sources), fields and page buttons.
-// The web app loads this through GET /api/modules, so UI and API never drift apart.
 export type FieldType='text'|'number'|'currency'|'date'|'datetime'|'time'|'boolean'|'email'|'phone'|'select'|'textarea'|'list'|'file'|'secret';
 export type FieldDef={key:string;label:string;type:FieldType;required?:boolean;options?:string[];readOnly?:boolean;hidden?:boolean};
 export type ActionDef={key:string;label:string;scope:'row'|'page'|'bulk';inputs?:FieldDef[];confirm?:string;roles?:string[];from?:string[];to?:string;set?:Record<string,string>;note?:string;
@@ -12,7 +10,6 @@ export type ModuleDef={key:string;label:string;group:string;icon:string;submodul
 
 const T:Record<string,FieldType>={t:'text',n:'number',c:'currency',d:'date',dt:'datetime',tm:'time',b:'boolean',e:'email',p:'phone',s:'select',x:'textarea',l:'list',f:'file',k:'secret'};
 const title=(s:string)=>s.replace(/([A-Z])/g,' $1').replace(/^./,x=>x.toUpperCase());
-// spec: key[*][!][#][:type[(opt|opt)]]   * required, ! read-only (system set), # hidden in forms
 export function F(spec:string):FieldDef{
  const opt=spec.match(/\((.*)\)/);const flags=spec.replace(/\(.*\)/,'');
  const [head,tail='t']=flags.split(/:(.+)/,2);const m=tail.replace(/[*!#]/g,'');
@@ -21,13 +18,11 @@ export function F(spec:string):FieldDef{
 }
 const FS=(...s:string[])=>s.map(F);
 export const ROLES=['super_admin','clinic_admin','branch_manager','marketing_manager','marketing_executive','receptionist','call_center_agent','doctor','nurse','therapist','accountant','inventory_manager','management_viewer'];
-const ADMIN=['clinic_admin','branch_manager'];const FIN=['accountant','clinic_admin','branch_manager'];const INV=['inventory_manager','clinic_admin','branch_manager'];const MKT=['marketing_manager','clinic_admin','branch_manager'];
-const CLIN=['doctor','clinic_admin'];
+const ADMIN=['clinic_admin','branch_manager'];const FIN=['accountant','clinic_admin','branch_manager'];const INV=['inventory_manager','clinic_admin','branch_manager'];const CLIN=['doctor','clinic_admin'];
 type AO=Partial<Omit<ActionDef,'key'|'label'|'scope'|'inputs'>>&{in?:string[]};
 const a=(scope:ActionDef['scope'],key:string,label:string,o:AO={}):ActionDef=>{const {in:ins,...rest}=o;return {key,label,scope,inputs:ins?ins.map(F):undefined,...rest}};
 const row=(k:string,l:string,o?:AO)=>a('row',k,l,o);const page=(k:string,l:string,o?:AO)=>a('page',k,l,o);
 const exportPage=page('export','Export CSV',{client:'export'});const printPage=page('print','Print',{client:'print'});
-const csvImport=page('import','Import CSV',{client:'import'});
 const STATUS_COMMON=['active','inactive','archived'];
 const R:ResourceDef[]=[];
 function def(key:string,label:string,singular:string,fields:string[],statuses:string[],cols:string[],actions:ActionDef[]=[],o:Partial<ResourceDef>={}){
@@ -39,7 +34,6 @@ const SESSION_ROLES=['doctor','nurse','therapist','clinic_admin','branch_manager
 const dup=row('duplicate','Duplicate',{});
 const note=row('add_note','Add Note',{in:['note*:x']});
 
-// ───────────── Marketing
 def('campaigns','Campaigns','Campaign',['name*','objective:s(Awareness|Lead generation|Conversion|Retention|Promotion)','channel:s(Facebook|Instagram|Google Ads|WhatsApp|Website|Email|SMS|Offline)','service','audience','budget:c','spent:c','leads:n','qualifiedLeads:n','appointments:n','conversions:n','revenue:c','owner','startDate:d','endDate:d','utmCampaign','adId','landingPage','metricsSource:s(Platform-reported|Manual estimate)','notes:x'],
  ['draft','scheduled','active','paused','completed','archived'],['name','channel','budget','spent','leads','status'],[
  page('create','Create Campaign',{client:'create'}),page('import','Import Metrics',{client:'import'}),page('connect','Connect Channel',{client:'link',link:'channel-accounts'}),exportPage,
@@ -50,19 +44,23 @@ def('channels','Channel Accounts','Channel account',['name*','provider:s(Meta|In
  page('create','Connect Channel',{client:'create'}),row('connect','Connect',{from:['disconnected','error'],in:['accountId*'],set:{accountId:'$accountId'},to:'connected',note:'Connection saved. Live API verification needs Revere-owned provider credentials.'}),
  row('sync','Sync Now',{from:['connected']}),row('disconnect','Disconnect',{from:['connected','error'],to:'disconnected',confirm:'Disconnect this channel?'})]);
 
-// ───────────── Leads / CRM
-const LEAD_STAGES=['new','contacted','interested','consultation_requested','appointment_booked','visited','converted','lost'];
-def('leads','Leads','Lead',['name*','phone:p','email:e','source:s(Facebook|Messenger|Instagram|Website|WhatsApp|Google Ads|Manual|Import|Referral)','campaign','adId','adName','formId!','externalId!','platformUserId!','conversationId!#','utm','interestedService:l','priority:s(low|medium|high)','score:n','owner','nextFollowUp:dt','lastContactedAt:dt!','lostReason!','customerId!#','consent:b','notes:x'],
- [...LEAD_STAGES,'archived'],['name','phone','source','interestedService','priority','owner','nextFollowUp','status'],[
+export const LEAD_ACTIVE=['new','assigned','contacted','interested','follow_up','appointment_booked','visited','consultation_completed','offered'];
+export const LEAD_CLOSED=['not_interested','no_response','cancelled'];
+const LEAD_STAGES=[...LEAD_ACTIVE,'converted',...LEAD_CLOSED,'lost'];
+const LEAD_WORKING=[...LEAD_ACTIVE,...LEAD_CLOSED];
+def('leads','Leads','Lead',['leadCode!','name*','phone:p','email:e','gender:s(Female|Male|Other)','source:s(Facebook|Messenger|Instagram|Website|WhatsApp|Phone Call|Walk-in|Google Maps|Google Ads|Manual|Import|Referral)','campaign','adId','adName','formId!','externalId!','platformUserId!','conversationId!#','utm','interestedService:l','priority:s(low|medium|high)','score:n','owner','assignedAt:dt!','nextFollowUp:dt','lastContactedAt:dt!','offeredPackage!','lostReason!','customerId!#','patientId!#','consent:b','notes:x'],
+ [...LEAD_STAGES,'archived'],['leadCode','name','phone','source','interestedService','owner','nextFollowUp','status'],[
  page('create','Add Lead',{client:'create'}),page('import','Import Excel',{client:'import'}),exportPage,
- row('assign','Assign',{in:['owner*'],set:{owner:'$owner'},note:'Assigned to $owner'}),
+ page('distribute','Distribute by Rules',{roles:[...ADMIN,'marketing_manager'],confirm:'Give every unassigned lead to a call-center agent using the distribution rules?'}),
+ row('assign','Assign / Hand over',{in:['owner*','priority:s(low|medium|high)','nextFollowUp:dt'],note:'Assigned to $owner'}),
 
- row('change_stage','Change Stage',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),in:['stage*:s('+LEAD_STAGES.filter(s=>s!=='lost'&&s!=='converted').join('|')+')']}),
- note,row('log_call','Log Call',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),in:['outcome*:s(Connected - Interested|Connected - Needs time|Connected - Not interested|Appointment booked|No answer|Busy|Switched off|Wrong number|Call back later|WhatsApp - Replied|WhatsApp - No reply)','channel:s(Phone|WhatsApp)','tags:l','summary:x','durationMin:n','nextStage:s(contacted|interested|consultation_requested|appointment_booked)','nextFollowUp:dt']}),
- row('schedule_followup','Schedule Follow-up',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),in:['title*','dueDate*:dt','priority:s(low|medium|high)']}),
+ row('change_stage','Change Stage',{from:LEAD_WORKING,in:['stage*:s('+[...LEAD_ACTIVE.filter(s=>s!=='new'),...LEAD_CLOSED].join('|')+')','note:x']}),
+ note,row('log_call','Log Call',{from:LEAD_WORKING,in:['outcome*:s(Connected - Interested|Connected - Needs time|Connected - Not interested|Appointment booked|No answer|Busy|Switched off|Wrong number|Call back later|WhatsApp - Replied|WhatsApp - No reply)','channel:s(Phone|WhatsApp)','tags:l','summary:x','durationMin:n','nextStage:s(contacted|interested|follow_up|appointment_booked)','nextFollowUp:dt']}),
+ row('schedule_followup','Schedule Follow-up',{from:LEAD_WORKING,in:['title*','dueDate*:dt','priority:s(low|medium|high)']}),
  row('send_message','Send Message',{in:['channel*:s(WhatsApp|Email|SMS)','message*:x']}),
- row('convert','Convert',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),tone:'good',confirm:'Convert this lead to a customer? Lead history is kept.'}),
- row('mark_lost','Mark Lost',{from:LEAD_STAGES.filter(s=>s!=='converted'&&s!=='lost'),in:['lostReason*:s(Price|Not interested|No response|Chose competitor|Location|Timing|Other)','note:x'],tone:'danger'}),archive],{archiveOnly:true,formFields:['name','phone','email','source','interestedService','priority','nextFollowUp','notes']});
+ row('offer','Offer Treatment / Package',{from:LEAD_WORKING,in:['package*','price:c','note:x'],tone:'primary'}),
+ row('convert','Convert',{from:LEAD_WORKING,tone:'good',confirm:'Mark this lead as a completed sale? This only works after the customer has paid an invoice.'}),
+ row('mark_lost','Mark Lost',{from:LEAD_WORKING,in:['lostReason*:s(Price|Not interested|No response|Chose competitor|Location|Timing|Other)','note:x'],tone:'danger'}),archive],{archiveOnly:true,autoNumber:{field:'leadCode',prefix:'LD'},formFields:['name','phone','email','gender','source','campaign','interestedService','priority','nextFollowUp','notes']});
 def('calllogs','Call Log','Call',['lead*','phone:p','agent','channel','outcome','tags:l','summary:x','durationMin:n','stageAfter','nextFollowUp:dt','calledAt:dt'],['connected','not_connected'],['calledAt','lead','agent','channel','outcome','summary','durationMin','stageAfter','status'],[exportPage],{immutable:true,noCreate:true,titleField:'lead',dateField:'calledAt'});
 def('tasks','Follow-ups & Tasks','Task',['title*','type:s(Call|WhatsApp|Email|Visit|Other)','relatedType:s(Lead|Customer|Appointment|Campaign)','relatedTo','assignee','dueDate*:dt','priority:s(low|medium|high)','outcome!','nextAction','completedAt:dt!'],
  ['pending','completed','unreachable','escalated'],['title','type','relatedTo','assignee','dueDate','priority','status'],[
@@ -85,7 +83,6 @@ def('tags','Tags','Tag',['name*','color','usage:n!'],['active','archived'],['nam
 def('feedback','Feedback','Feedback',['customer*','rating:n','comment:x','branch','service','doctor','source:s(In-clinic|Google|Facebook|Instagram|Website|WhatsApp)','respondedBy'],['new','reviewed','resolved'],['customer','rating','comment','service','status'],[
  page('create','Add Feedback',{client:'create'}),exportPage,row('review','Mark Reviewed',{from:['new'],to:'reviewed'}),row('resolve','Resolve',{from:['new','reviewed'],to:'resolved',in:['note']})]);
 
-// ───────────── Communication
 const OPENISH=['new','open','pending','replied'];
 def('conversations','Inbox','Conversation',['customer*','channel:s(Facebook|Messenger|Instagram|WhatsApp|Email|SMS)','subject','lastMessage:x!','assignedTo','linkedCustomer','consent:b','profileName!','platformUserId!','account!','externalConversationId!','tags:l','leadId!#','customerId!#','lastInboundAt:dt!','windowExpiresAt:dt!','simulated:b!#','messages:l!#'],['new','open','pending','replied','resolved','closed'],['customer','channel','lastMessage','assignedTo','status'],[
  page('create','New Conversation',{client:'create'}),exportPage,
@@ -108,7 +105,6 @@ def('automations','Automation Rules','Automation rule',['name*','trigger*:s(lead
  page('create','Create Rule',{client:'create'}),exportPage,row('add_trigger','Add Trigger',{in:['trigger*:s(lead_created|lead_stage_changed|appointment_created|appointment_confirmed|appointment_completed|payment_received|invoice_overdue|low_stock|package_expiring)']}),
  row('add_condition','Add Condition',{in:['field*','operator*:s(=|!=|contains)','value*']}),row('add_action','Add Action',{in:['actionType*:s(notify|create_task|send_message)','actionTarget*']}),
  row('test','Test Rule',{}),row('activate','Activate',{from:['draft','paused'],to:'active',tone:'good'}),row('pause','Pause',{from:['active'],to:'paused'}),dup]);
-// ───────────── Social media integration (Meta: Facebook Lead Ads, Messenger, Instagram DM, WhatsApp Cloud API)
 const PLATFORMS='Facebook Lead Ads|Messenger|Instagram DM|WhatsApp Business';
 def('socialaccounts','Social Accounts','Social account',['platform*:s('+PLATFORMS+')','accountName*','accountId','pageId','wabaId','phoneNumber','accessToken:k','verifyToken!','webhookStatus!','lastSync:dt!','lastEventAt:dt!','permissionStatus!','lastError!','simulated:b!#'],['disconnected','connected','error'],['platform','accountName','accountId','webhookStatus','lastSync','permissionStatus','status'],[
  page('oauth','Connect with Meta',{tone:'primary',roles:ADMIN}),page('create','Add Account',{client:'create',roles:ADMIN}),exportPage,
@@ -121,7 +117,6 @@ def('integrationlogs','Integration Logs','Log',['platform','level:s(info|warn|er
 def('automationruns','Automation Runs','Run',['rule*','event','recordRef','outcome:s(success|skipped|failed|test)','detail:x','ranAt:dt'],['success','skipped','failed','test'],['rule','event','recordRef','outcome','detail','ranAt'],[exportPage],{immutable:true,noCreate:true});
 def('deliverylog','Delivery Log','Delivery',['channel','recipient*','subject','providerId','error','sentAt:dt'],['queued','delivered','failed'],['channel','recipient','subject','providerId','error','status'],[exportPage,row('retry','Retry',{from:['failed'],to:'queued'})],{immutable:true,noCreate:true});
 
-// ───────────── Appointments
 const APPT=['pending','confirmed','checked_in','in_progress','completed','cancelled','rescheduled','no_show'];
 def('appointments','Appointments','Appointment',['customer*','patient','service*','doctor','branch','dateTime*:dt','duration:n','source:s(Phone|Walk-in|Website|WhatsApp|Facebook|Instagram|CRM)','room:s(Room 1|Room 2|Room 3|Consultation room|Procedure room)','cancelReason!','rescheduleHistory:l!#','notes:x'],APPT,['customer','service','doctor','dateTime','duration','source','status'],[
  page('create','New Appointment',{client:'create'}),page('today','Today',{client:'link',link:'@appointments:calendar'}),printPage,exportPage,
@@ -134,11 +129,11 @@ def('schedules','Doctor Schedules','Schedule',['doctor*','type:s(available|block
  page('add_availability','Add Availability',{client:'create',preset:{type:'available'}}),page('block','Block Time',{client:'create',preset:{type:'blocked'}}),exportPage,
  row('copy','Copy Schedule',{in:['toDoctor*']}),row('view_appointments','View Appointments',{client:'link',link:'@appointments:appointment-list'}),archive]);
 
-// ───────────── Patients & EMR
-def('patients','Patients','Patient',['patientCode!','name*','phone*:p','email:e','dateOfBirth:d','gender:s(Female|Male|Other)','bloodGroup','emergencyContact','address','allergies','alerts','medicalHistory:x','assignedDoctor','customerId!#'],['active','inactive','archived'],['patientCode','name','phone','gender','assignedDoctor','allergies','status'],[
+def('patients','Patients','Patient',['patientCode!','name*','phone*:p','email:e','dateOfBirth:d','gender:s(Female|Male|Other)','address','leadSource:s(Facebook|Messenger|Instagram|Website|WhatsApp|Phone Call|Walk-in|Google Maps|Google Ads|Referral|Other)','interestedService:l','appointmentDate:dt','assignedDoctor','medicalHistory:x','allergies','alerts','bloodGroup','emergencyContact','registeredAt:dt!','leadCode!','customerId!#','leadId!#'],['active','inactive','archived'],['patientCode','name','phone','gender','assignedDoctor','allergies','status'],[
  page('create','Register Patient',{client:'create'}),page('import','Import Excel',{client:'import'}),exportPage,
- row('view_history','View History',{client:'detail'}),row('assign_doctor','Assign Doctor',{in:['doctor*'],roles:[...ADMIN,'receptionist'],tone:'primary'}),row('book','Book Appointment',{client:'link',link:'@appointments:appointment-list',preset:{patient:'$name',customer:'$name'}}),
- row('add_note','Add Note',{in:['note*:x'],roles:[...CLIN,'nurse','therapist','branch_manager']}),row('print_profile','Print Profile',{client:'print'}),archive],{archiveOnly:true,autoNumber:{field:'patientCode',prefix:'PT'}});
+ row('view_history','View History',{client:'detail'}),row('assign_doctor','Assign Doctor',{in:['doctor*','appointmentDate:dt','service'],roles:[...ADMIN,'receptionist'],tone:'primary'}),row('book','Book Appointment',{client:'link',link:'@appointments:appointment-list',preset:{patient:'$name',customer:'$name'}}),
+ row('add_note','Add Note',{in:['note*:x'],roles:[...CLIN,'nurse','therapist','branch_manager']}),row('print_profile','Print Profile',{client:'print'}),archive],{archiveOnly:true,autoNumber:{field:'patientCode',prefix:'PT'},
+ formFields:['name','phone','email','dateOfBirth','gender','address','leadSource','interestedService','appointmentDate','assignedDoctor','medicalHistory','allergies','alerts','bloodGroup','emergencyContact']});
 def('patientfiles','Patient Files','File',['patient*','fileName*','kind:s(photo|document)','category','treatment','file:f','sizeKb:n!','mimeType!','uploadedBy!'],['active','archived'],['patient','fileName','kind','category','treatment','sizeKb'],[page('create','Upload File',{client:'create'}),exportPage,archive],{clinical:true});
 def('consents','Consent','Consent',['patient*','type:s(treatment|photo|data|procedure)','details:x','signedBy','signedAt:dt!','expiresAt:d'],['pending','granted','revoked'],['patient','type','signedBy','signedAt','status'],[
  page('create','Add Consent',{client:'create'}),exportPage,row('sign','Sign',{from:['pending'],in:['signerName*'],tone:'good'}),row('revoke','Revoke',{from:['granted'],to:'revoked',in:['reason']})],{clinical:true});
@@ -146,17 +141,17 @@ def('encounters','Encounters','Encounter',['patient*','doctor*','appointment','v
  page('create','Start Encounter',{client:'create'}),exportPage,
  row('save_draft','Save Draft',{client:'detail',from:['draft']}),row('add_diagnosis','Add Diagnosis',{from:['draft'],in:['diagnosis*']}),row('add_note','Add Note',{from:['draft'],in:['note*:x']}),
  row('add_prescription','Add Prescription',{from:['draft','finalized','amended'],in:['medicine*','dose','frequency','duration','instructions:x']}),
- row('add_treatment_plan','Add Treatment Plan',{from:['draft','finalized','amended'],in:['procedure*','sessions*:n','instructions:x','followUpDate:d']}),
+ row('add_treatment_plan','Add Treatment Plan',{from:['draft','finalized','amended'],in:['procedure*','sessions*:n','frequency','description:x','instructions:x','followUpDate:d','notes:x']}),
  row('upload_attachment','Upload Attachment',{in:['fileName*','file:f']}),row('finalize','Sign / Finalize',{from:['draft'],confirm:'Finalize and sign this record? It can only be changed by a dated amendment.',roles:CLIN,tone:'good'}),
  row('amend','Amend Record',{from:['finalized','amended'],in:['reason*','amendment*:x'],roles:CLIN}),row('print','Print Record',{client:'print'})],{clinical:true,lockedStatuses:['finalized','amended'],lockedAllow:['notes']});
-def('treatmentplans','Treatment Plans','Plan',['patient*','procedure*','doctor','sessions:n','completedSessions:n!','instructions:x','followUpDate:d','encounter'],['planned','in_progress','completed','cancelled'],['patient','procedure','sessions','completedSessions','followUpDate','status'],[
+def('treatmentplans','Treatment Plans','Plan',['patient*','patientCode!','procedure*','doctor','diagnosis:x','description:x','sessions:n','frequency','completedSessions:n!','followUpDate:d','instructions:x','prescription:x!','notes:x','encounter'],['planned','in_progress','completed','cancelled'],['patient','procedure','sessions','frequency','completedSessions','followUpDate','status'],[
  page('create','Add Treatment Plan',{client:'create'}),exportPage,row('start','Start',{from:['planned'],to:'in_progress'}),row('record_session','Record Session',{from:['planned','in_progress'],in:['therapist','notes:x']}),row('complete','Complete',{from:['in_progress'],to:'completed'}),row('cancel','Cancel',{from:['planned','in_progress'],to:'cancelled'})],{clinical:true});
 def('prescriptions','Prescriptions','Prescription',['patient*','doctor','medicine*','dose','frequency','duration','instructions:x','encounter'],['active','dispensed','cancelled'],['patient','medicine','dose','frequency','duration','status'],[
  page('create','Add Prescription',{client:'create'}),exportPage,row('dispense','Mark Dispensed',{from:['active'],to:'dispensed'}),row('cancel','Cancel',{from:['active'],to:'cancelled'}),row('print','Print',{client:'print'})],{clinical:true});
-def('treatmentsessions','Treatment Sessions','Session',['patient*','procedure*','therapist','sessionDate:dt','packageRef','notes:x'],['scheduled','completed','cancelled'],['patient','procedure','therapist','sessionDate','status'],[
- page('create','Record Session',{client:'create'}),exportPage,row('complete','Complete',{from:['scheduled'],to:'completed',tone:'good'}),row('cancel','Cancel',{from:['scheduled'],to:'cancelled'})],{clinical:true});
+def('treatmentsessions','Treatment Sessions','Session',['patient*','procedure*','therapist','sessionDate:dt','packageRef','notes:x'],['pending','scheduled','in_progress','completed','cancelled'],['patient','procedure','therapist','sessionDate','status'],[
+ page('create','Record Session',{client:'create'}),exportPage,row('schedule','Schedule',{from:['pending'],in:['sessionDate*:dt'],set:{sessionDate:'$sessionDate'},to:'scheduled'}),
+ row('start','Start',{from:['pending','scheduled'],to:'in_progress'}),row('complete','Complete',{from:['pending','scheduled','in_progress'],to:'completed',tone:'good'}),row('cancel','Cancel',{from:['pending','scheduled','in_progress'],to:'cancelled'})],{clinical:true});
 
-// ───────────── People
 def('staff','Doctors','Doctor',['name*','email:e','phone:p','designation','role:s(doctor|nurse|therapist|receptionist|call_center_agent|accountant|inventory_manager|marketing_manager|marketing_executive|branch_manager)','specialty','gender:s(Female|Male|Other)','qualifications','licenseNo','experienceYears:n','consultationFee:c','languages','bio:x','branch','consultationMinutes:n','services:l','joinDate:d','accessRole!'],['active','on_leave','inactive'],['name','designation','role','specialty','branch','consultationMinutes','status'],[
  page('create','Register Doctor',{client:'create',preset:{role:'doctor',accessRole:'doctor'}}),exportPage,
  row('create_login','Create Login',{in:['email*:e','password'],roles:ADMIN,confirm:'Create a sign-in for this doctor? Leave the password empty to generate one.'}),row('set_schedule','Set Schedule',{client:'link',link:'@staff:schedule',preset:{doctor:'$name'}}),row('block_time','Block Time',{in:['dateFrom*:d','dateTo*:d','reason*']}),row('assign_service','Assign Service',{in:['service*']}),
@@ -164,7 +159,6 @@ def('staff','Doctors','Doctor',['name*','email:e','phone:p','designation','role:
  row('deactivate','Deactivate',{from:['active','on_leave'],to:'inactive',confirm:'Disable access and keep history?',tone:'danger'}),row('reactivate','Reactivate',{from:['inactive'],to:'active'})],{archiveOnly:true,formFields:['name','gender','phone','email','designation','specialty','qualifications','licenseNo','experienceYears','consultationFee','languages','services','consultationMinutes','branch','joinDate','bio']});
 def('attendance','Attendance','Attendance',['staff*','date*:d','checkIn:tm','checkOut:tm','notes'],['present','absent','late','leave'],['staff','date','checkIn','checkOut','notes','status'],[page('create','Record Attendance',{client:'create'}),exportPage]);
 
-// ───────────── Services & Packages
 def('services','Services','Service',['name*','category','description:x','duration:n','bufferMinutes:n','price:c','discountPercent:n','taxRate:n','branches:l','doctors:l','requiresConsultation:b','preparation:x'],['active','inactive','archived'],['name','category','duration','price','discountPercent','doctors','status'],[
  page('create','Add Service',{client:'create'}),page('import','Import Excel',{client:'import'}),page('add_category','Add Category',{client:'link',link:'categories'}),exportPage,
  row('set_price','Set Price',{in:['newPrice*:c','effectiveFrom*:d','reason']}),row('set_discount','Set Discount',{in:['discountPercent*:n','reason']}),row('assign_doctor','Assign Doctor',{in:['doctor*']}),row('set_availability','Set Availability',{in:['branch*','branchPrice:c']}),
@@ -179,6 +173,7 @@ def('customerpackages','Package Sessions','Customer package',['customer*','packa
  exportPage,page('assign','Assign Package',{in:['package*','customer*','paymentMethod:s(cash|bank_transfer|bkash|nagad|card|online_gateway)'],tone:'primary'}),
  row('redeem','Complete Session +1',{from:['active','expired'],in:['appointment','note','adminOverride:b'],roles:SESSION_ROLES,tone:'good',confirm:'Mark one treatment session as completed? This deducts 1 session.'}),
  row('undo_session','Undo Last Session',{in:['reason*'],roles:SESSION_ROLES,confirm:'Reverse the most recent session deduction?'}),
+ row('approve_credit','Activate on Credit / Due',{from:['suspended'],in:['reason*'],roles:ADMIN,tone:'primary',confirm:'Activate this package before the invoice is fully paid? The balance stays due on the invoice.'}),
  row('add_session','Add Session',{in:['sessions*:n','reason*'],roles:ADMIN}),row('extend','Extend Validity',{from:['active','expired','suspended'],in:['days*:n','reason*'],roles:ADMIN}),
  row('suspend','Suspend',{from:['active'],to:'suspended',in:['reason']}),row('resume','Resume',{from:['suspended'],to:'active'}),
  row('renew','Renew',{from:['active','expired','completed']}),row('cancel_refund','Cancel / Refund',{from:['active','suspended','expired'],in:['reason*'],confirm:'Cancel and refund remaining sessions per policy?',tone:'danger'}),
@@ -187,7 +182,6 @@ def('packageledger','Session Ledger','Ledger entry',['customerPackage*','custome
 def('memberships','Memberships','Membership',['customer*','tier:s(Silver|Gold|Platinum)','points:n','benefits:x','startDate:d','endDate:d'],['active','expired','suspended'],['customer','tier','points','startDate','endDate','status'],[
  page('create','Add Membership',{client:'create'}),exportPage,row('add_points','Add Points',{in:['points*:n','reason']}),row('redeem_points','Redeem Points',{in:['points*:n','reason']}),row('renew','Renew',{in:['endDate*:d'],set:{endDate:'$endDate'},to:'active'})]);
 
-// ───────────── Inventory
 def('products','Products','Product',['name*','sku*','category','unit','quantity:n','reorderLevel:n','reorderQty:n','unitCost:c','sellingPrice:c','taxRate:n','supplier','location','expiryDate:d'],['active','blocked','archived'],['name','sku','category','quantity','reorderLevel','unitCost','sellingPrice','status'],[
  page('create','Add Product',{client:'create'}),page('import','Import Excel',{client:'import'}),exportPage,page('export_stock','Export Stock Report',{client:'export'}),
  row('stock_in','Stock In',{in:['quantity*:n','batchNo*','expiryDate*:d','supplier','reason'],roles:INV,from:['active','blocked']}),
@@ -209,8 +203,7 @@ def('purchaseorders','Purchase Orders','Purchase order',['poNumber!','supplier*'
  row('receive_stock','Receive Stock',{from:['approved','ordered','partially_received'],in:['product*','quantity*:n','batchNo*','expiryDate*:d']}),row('cancel','Cancel',{from:['draft','submitted','approved'],to:'cancelled',confirm:'Cancel this purchase order?'}),row('print','Print',{client:'print'})],{autoNumber:{field:'poNumber',prefix:'PO'},lockedStatuses:['received','cancelled']});
 def('goodsreceipts','Goods Receiving','Receipt',['poNumber*','supplier','product*','quantity:n','batchNo','expiryDate:d','receivedBy','receivedAt:dt'],['posted'],['poNumber','supplier','product','quantity','batchNo','expiryDate','receivedAt'],[exportPage],{immutable:true,noCreate:true});
 
-// ───────────── Finance
-def('invoices','Invoices','Invoice',['invoiceNo!','customer*','patient','branch','issueDate:d','dueDate:d','lines:l!#','subtotal:c!','discount:c!','tax:c!','total:c!','paid:c!','balance:c!','notes:x'],['draft','finalized','partially_paid','paid','overdue','refunded','cancelled'],['invoiceNo','customer','issueDate','dueDate','total','paid','balance','status'],[
+def('invoices','Invoices','Invoice',['invoiceNo!','customer*','patient','patientCode!','salesperson','branch','issueDate:d','dueDate:d','lines:l!#','subtotal:c!','discount:c!','tax:c!','total:c!','paid:c!','balance:c!','notes:x'],['draft','finalized','partially_paid','paid','overdue','refunded','cancelled'],['invoiceNo','customer','issueDate','dueDate','total','paid','balance','status'],[
  page('create','Create Invoice',{client:'create'}),exportPage,
  row('add_item','Add Item',{from:['draft'],in:['description*','itemType*:s(service|package|product|charge)','quantity*:n','unitPrice:c']}),row('apply_discount','Apply Discount',{from:['draft'],in:['amount*:c','reason*']}),
  row('finalize','Finalize',{from:['draft'],confirm:'Finalize invoice? Totals will be locked.',tone:'good'}),row('send','Send',{from:['finalized','partially_paid','paid','overdue'],in:['channel*:s(Email|WhatsApp|SMS)']}),
@@ -235,7 +228,6 @@ def('cashsessions','Cash Register','Register session',['register*','openedBy','o
 def('reconciliations','Reconciliation','Reconciliation',['method*:s(cash|bank_transfer|bkash|nagad|card|online_gateway)','statementDate*:d','statementAmount*:c','systemAmount:c!','difference:c!','notes:x'],['matched','variance'],['method','statementDate','statementAmount','systemAmount','difference','status'],[
  page('reconcile','Reconcile',{in:['method*:s(cash|bank_transfer|bkash|nagad|card|online_gateway)','statementDate*:d','statementAmount*:c'],tone:'primary'}),exportPage],{noCreate:true,immutable:true});
 
-// ───────────── Administration
 def('branches','Branches','Branch',['name*','code*','phone:p','email:e','address','manager','timezone','openingHours','holidays','services:l','invoicePrefix'],['active','inactive'],['name','code','phone','manager','timezone','status'],[
  page('create','Add Branch',{client:'create',roles:['super_admin']}),exportPage,row('assign_manager','Assign Manager',{in:['manager*']}),row('configure_hours','Configure Hours',{in:['openingHours*','holidays']}),row('configure_services','Configure Services',{in:['services*']}),
  row('activate','Activate',{from:['inactive'],to:'active',tone:'good'}),row('deactivate','Deactivate',{from:['active'],to:'inactive',confirm:'Deactivate branch? New operations are blocked but history is preserved.',tone:'danger'})],{archiveOnly:true});
@@ -256,11 +248,9 @@ def('jobs','Failed Jobs','Job',['jobName*','type','error:x','attempts:n','lastRu
 def('backups','Backup Status','Backup',['backupId*','type:s(full|incremental)','sizeMb:n','completedAt:dt','location'],['succeeded','failed'],['backupId','type','sizeMb','completedAt','location','status'],[exportPage],{immutable:true,noCreate:true});
 
 def('dropdownoptions','Dropdown Options','Option',['resource*','field*','value*','kind:s(custom|hidden|base)','order:n'],['active'],['resource','field','value','kind'],[],{noCreate:true,immutable:true,titleField:'value'});
-/** Business-taxonomy dropdowns the clinic may extend / rename / remove. Workflow dropdowns (status, payment method, movement type…) stay fixed because system logic depends on them. */
 export const EDITABLE_OPTIONS=['leads.source','leads.priority','leads.lostReason','campaigns.objective','campaigns.channel','tasks.type','tasks.priority','appointments.source','appointments.room','feedback.source','templates.category','templates.language','patients.gender','patientfiles.category','integrations.category','automations.actionType'];
 export const RESOURCES=R;
 export const resourceByKey=(key:string)=>R.find(r=>r.key===key);
-export const moduleByKey=resourceByKey; // backwards compatible name
 
 const S=(slug:string,label:string,resource:string,o:Partial<SubDef>={}):SubDef=>({slug,label,resource,...o});
 const MANAGERS=['clinic_admin','branch_manager','marketing_manager'];

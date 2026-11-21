@@ -1,4 +1,4 @@
-import {Router,Request,Response} from 'express';
+import {Router,Request,Response,NextFunction} from 'express';
 import jwt from 'jsonwebtoken';
 import {auth} from '../middleware/auth';
 import {PLATFORMS,PLATFORM_LABEL,Platform,handleWebhook,verifySignature,appSecret,verifyTokens,socialLog,newVerifyToken,graph} from '../services/social.service';
@@ -7,14 +7,13 @@ import {listRecords,getRecord,HttpError} from '../services/record.service';
 import {runAction} from '../services/action.service';
 import {can} from '../services/permissions';
 
-const wrap=(fn:(req:Request,res:Response)=>Promise<any>)=>(req:Request,res:Response)=>fn(req,res).catch((e:any)=>{
+const wrap=(fn:(req:Request,res:Response)=>Promise<any>)=>(req:Request,res:Response,next:NextFunction)=>fn(req,res).catch((e:any)=>{
  if(e instanceof HttpError)return res.status(e.status).json({message:e.message});
- console.error(e);res.status(500).json({message:'Internal server error'});
+ next(e);
 });
 const isPlatform=(p:string):p is Platform=>(PLATFORMS as string[]).includes(p);
 export const publicBase=(req:Request)=>process.env.PUBLIC_API_URL||`${req.protocol}://${req.get('host')}`;
 
-// ───────── Public webhooks (Meta calls these; no login). Verified by hub.verify_token + HMAC signature.
 export const webhookRouter=Router();
 webhookRouter.get('/:platform',wrap(async(req,res)=>{
  const p=String(req.params.platform);if(!isPlatform(p))return res.sendStatus(404);
@@ -37,7 +36,6 @@ webhookRouter.post('/:platform',wrap(async(req,res)=>{
  res.status(200).json({received:true,...r});
 }));
 
-// ───────── Meta OAuth (admin connects the Meta account, then selects pages / IG / WhatsApp numbers)
 export const metaPublicRouter=Router();
 const web=()=>process.env.WEB_ORIGIN||'http://localhost:3000';
 const SCOPES='pages_show_list,pages_read_engagement,pages_manage_metadata,pages_messaging,leads_retrieval,instagram_basic,instagram_manage_messages,whatsapp_business_management,whatsapp_business_messaging,business_management';
@@ -75,7 +73,6 @@ metaPublicRouter.get('/callback',wrap(async(req,res)=>{
  }catch(e:any){await socialLog('facebook','error','oauth',e.message);return back(`error=${encodeURIComponent(e.message)}`);}
 }));
 
-// ───────── Authenticated helpers for the UI
 export const socialRouter=Router();socialRouter.use(auth);
 socialRouter.get('/meta/connect',wrap(async(req,res)=>{
  if(!(await can(req.user!.role,'socialaccounts','manage')))throw new HttpError(403,'Only admins can connect a Meta account');
@@ -96,7 +93,6 @@ socialRouter.get('/social/overview',wrap(async(req,res)=>{
  });
 }));
 
-// ───────── Spec endpoints: /api/inbox/* and /api/crm/leads
 export const inboxRouter=Router();inboxRouter.use(auth);
 inboxRouter.get('/conversations',wrap(async(req,res)=>{
  if(!(await can(req.user!.role,'conversations','view')))throw new HttpError(403,'No permission');

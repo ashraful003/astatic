@@ -1,6 +1,3 @@
-// Creates a MySQL login that can only touch the clinic database (instead of running the app as "root").
-//   ROOT_USER=root ROOT_PASSWORD=... npm run db:app-user -w apps/api
-// It prints nothing secret: the new password is written into apps/api/.env (DB_USER / DB_PASSWORD).
 import mysql from 'mysql2/promise';import dotenv from 'dotenv';import {randomBytes} from 'crypto';import fs from 'fs';import path from 'path';
 dotenv.config();
 (async()=>{

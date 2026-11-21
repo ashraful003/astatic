@@ -1,8 +1,8 @@
-﻿import {Router,Request} from 'express';import bcrypt from 'bcryptjs';import jwt from 'jsonwebtoken';import {randomUUID} from 'crypto';
+﻿import {errorStatus} from '../db/errors';
+import {Router,Request} from 'express';import bcrypt from 'bcryptjs';import jwt from 'jsonwebtoken';import {randomUUID} from 'crypto';
 import {pool} from '../db/pool';import {auth,SECRET,sessionCookie,clearCookie,revokeToken,forgetUser,parseCookies,COOKIE} from '../middleware/auth';
 import {newSecret,verifyTotp,otpauthUrl} from '../services/totp';import {audit} from '../services/audit.service';
 const router=Router();
-// a throw-away hash: unknown emails still cost one bcrypt check, so response time does not reveal which emails exist
 const DUMMY_HASH=bcrypt.hashSync('not-a-real-password',12);
 const KNOWN_DEMO=['Revere@12345','Nusrat@2026'];
 const demo={id:'demo-admin',name:'Demo Admin',email:'admin@revere.local',password_hash:'',role:'super_admin',branch_id:null,token_epoch:0,must_change_password:0,mfa_enabled:0};
@@ -32,10 +32,9 @@ router.post('/login',async(req,res)=>{
  }
  const token=issue(user);
  res.setHeader('Set-Cookie',sessionCookie(token));
- res.json({token,user:shape(user)}); // the browser app ignores `token` and relies on the httpOnly cookie; it is for scripts and apps
+ res.json({token,user:shape(user)});
 });
 
-// The signed-in person's own profile: their login account plus their staff record (matched by email), straight from MySQL.
 const STAFF_FIELDS=['phone','designation','specialty','gender','qualifications','licenseNo','experienceYears','consultationFee','languages','bio','services','consultationMinutes'];
 router.get('/profile',auth,async(req,res)=>{try{
  if(process.env.NODE_ENV==='test')return res.json({account:req.user,staff:null});
@@ -44,7 +43,7 @@ router.get('/profile',auth,async(req,res)=>{try{
  const [st]:any=await pool.query("SELECT payload,status FROM resource_records WHERE module_key='staff' AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.email')))=? LIMIT 1",[String(u.email).toLowerCase()]);
  let staff:any=null;if(st[0]){const p=typeof st[0].payload==='string'?JSON.parse(st[0].payload):st[0].payload;staff={status:st[0].status,branch:p.branch||null};for(const k of STAFF_FIELDS)if(p[k]!==undefined&&p[k]!=='')staff[k]=p[k];}
  res.json({account:{id:u.id,name:u.name,email:u.email,role:u.role,status:u.status,branch:u.branch,lastLogin:u.last_login,createdAt:u.created_at,mfaEnabled:!!u.mfa_enabled},staff});
-}catch(e:any){console.error(e);res.status(500).json({message:'Could not load your profile'});}});
+}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load your profile'});}});
 
 router.get('/me',auth,async(req,res)=>{
  if(process.env.NODE_ENV==='test')return res.json({user:req.user});
@@ -52,8 +51,7 @@ router.get('/me',auth,async(req,res)=>{
  res.json({user:rows[0]?shape(rows[0]):req.user});
 });
 
-// Personal screen settings (bell sound, collapsed menu groups …) are saved per user in MySQL, not in the browser.
-const PREF_KEYS:Record<string,(v:any)=>boolean>={bellSound:v=>typeof v==='boolean',navClosed:v=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length<50&&Object.values(v).every(x=>typeof x==='boolean')};
+const PREF_KEYS:Record<string,(v:any)=>boolean>={bellSound:v=>typeof v==='boolean',rxPaper:v=>['a4','a5','slip'].includes(v),navClosed:v=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length<50&&Object.values(v).every(x=>typeof x==='boolean')};
 router.put('/preferences',auth,async(req,res)=>{try{
  const body=req.body||{};const patch:Record<string,any>={};
  for(const [k,v] of Object.entries(body)){if(!PREF_KEYS[k]||!PREF_KEYS[k](v))return res.status(400).json({message:`Invalid preference: ${k}`});patch[k]=v;}
@@ -61,23 +59,21 @@ router.put('/preferences',auth,async(req,res)=>{try{
  const [rows]:any=await pool.query('SELECT preferences FROM users WHERE id=?',[req.user!.id]);if(!rows[0])return res.status(404).json({message:'User not found'});
  const next={...prefs(rows[0].preferences),...patch};await pool.query('UPDATE users SET preferences=? WHERE id=?',[JSON.stringify(next),req.user!.id]);
  res.json({preferences:next});
-}catch(e:any){console.error(e);res.status(500).json({message:'Could not save your preferences'});}});
+}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not save your preferences'});}});
 
-// Everything the sign-in page shows comes from here: clinic branding, the role choices and (outside production) demo logins.
 router.get('/login-screen',async(_req,res)=>{try{
  const {getOrg}=await import('../services/orgsettings');const {publicLists}=await import('../services/applists.service');
  const o=await getOrg();const demoOn=process.env.NODE_ENV!=='production'&&process.env.DEMO_LOGINS!=='off';
  res.json({org:{org_name:o.org_name,org_tagline:o.org_tagline,org_logo:o.org_logo,org_login_image:o.org_login_image,org_primary_color:o.org_primary_color,org_accent_color:o.org_accent_color},
   ...(await publicLists()),demoLogins:demoOn?{staff:['admin@revere.local',KNOWN_DEMO[0]],cc:['nusrat.jahan@revere.local',KNOWN_DEMO[1]]}:{}});
-}catch(e:any){console.error(e);res.status(500).json({message:'Could not load the sign-in page'});}});
+}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load the sign-in page'});}});
 
 router.post('/logout',async(req,res)=>{
  const t=(req.headers.authorization?.startsWith('Bearer ')?req.headers.authorization.slice(7):null)||parseCookies(req.headers.cookie)[COOKIE];
- try{const u:any=jwt.verify(String(t),SECRET());revokeToken(u.jti,u.exp);await log(u.id,'LOGOUT',u.email,req);}catch{/* already signed out */}
+ try{const u:any=jwt.verify(String(t),SECRET());revokeToken(u.jti,u.exp);await log(u.id,'LOGOUT',u.email,req);}catch{}
  res.setHeader('Set-Cookie',clearCookie());res.json({ok:true});
 });
 
-// everyone can change their own password; this also signs out every other device
 router.post('/change-password',auth,async(req,res)=>{
  const {current,next}=req.body||{};
  if(process.env.NODE_ENV==='test')return res.status(400).json({message:'Not available in demo mode'});
@@ -94,7 +90,6 @@ router.post('/change-password',auth,async(req,res)=>{
  res.json({ok:true,message:'Password changed. Other devices were signed out.',token:undefined});
 });
 
-// ── two-step sign-in (authenticator app)
 router.post('/mfa/setup',auth,async(req,res)=>{
  if(process.env.NODE_ENV==='test')return res.status(400).json({message:'Not available in demo mode'});
  const [rows]:any=await pool.query('SELECT email,mfa_enabled FROM users WHERE id=?',[req.user!.id]);const u=rows[0];if(!u)return res.status(404).json({message:'Account not found'});

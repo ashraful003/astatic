@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {Eye,EyeOff,LockKeyhole,ShieldCheck,Stethoscope,Headset,Loader2,ArrowRight} from 'lucide-react';
 import {useAuth} from '@/components/AuthProvider';
-import {api} from '@/lib/api';
+import {api,ApiError} from '@/lib/api';
 import {applyTheme} from '@/lib/org';
 
 type LoginMode={key:string;label:string;hint:string;icon:string;title:string;text:string;placeholder:string};
@@ -18,7 +18,9 @@ export default function Login(){
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[code,setCode]=useState(''),[needCode,setNeedCode]=useState(false);
  const pick=(m:string)=>{setMode(m);setError('');setNeedCode(false);setCode('');const [e,pw]=fillFor(m);setEmail(e);setPassword(pw);};
  async function submit(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');try{await login(email,password,mode==='cc',code||undefined);router.replace('/dashboard')}catch(x:any){if(x?.data?.mfaRequired){setNeedCode(true);setError(code?x.message:'')}else setError(x.message)}finally{setBusy(false)}}
- useEffect(()=>{api<Screen>('/auth/login-screen').then(s=>{setScr(s);applyTheme(s.org);const first=s.loginModes[0]?.key||'';setMode(first);const [e,p]=fillFor(first,s);setEmail(e);setPassword(p);}).catch(x=>setError(x.message));},[]); // eslint-disable-line
+ useEffect(()=>{let stop=false,t:any;const load=()=>api<Screen>('/auth/login-screen').then(s=>{if(stop)return;setError('');setScr(s);applyTheme(s.org);const first=s.loginModes[0]?.key||'';setMode(first);const [e,p]=fillFor(first,s);setEmail(e);setPassword(p);})
+  .catch(x=>{if(stop)return;const down=!(x instanceof ApiError)||x.status===503;setError(down?'Cannot reach the server right now — retrying automatically…':x.message);if(down)t=setTimeout(load,4000);});
+  load();return()=>{stop=true;clearTimeout(t);};},[]);
  const c=scr?.loginModes.find(x=>x.key===mode);const org=scr?.org||{};const brandWord=String(org.org_name||'').trim().split(/\s+/)[0]||'';
  return <main className='min-h-screen grid lg:grid-cols-2 bg-white'>
   <section className='hidden lg:block relative overflow-hidden bg-[#9c7c2e]'>{org.org_login_image&&<img src={org.org_login_image} alt={[org.org_name,org.org_tagline].filter(Boolean).join(' — ')} className='absolute inset-0 w-full h-full object-cover'/>}{org.org_name&&<p className='absolute bottom-6 left-0 right-0 text-center text-white/80 text-xs drop-shadow'>Confidential • {org.org_name}</p>}</section>

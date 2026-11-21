@@ -1,4 +1,3 @@
-// Role → area → action matrix (SRS §10). Defaults can be overridden per role from the editable matrix (roles records).
 import {Actor,loadAll} from './store';
 export const ACTIONS=['view','create','edit','archive','approve','export','print','manage'] as const;
 export const AREAS:{key:string;label:string;resources:string[]}[]=[
@@ -46,16 +45,18 @@ async function matrices(){
  const map:Record<string,M>={...DEFAULT_MATRIX};
  try{for(const r of await loadAll('roles',SYS))if(r.payload.permissions&&typeof r.payload.permissions==='object'&&r.payload.roleKey!=='super_admin'){
    const stored:M={...r.payload.permissions};const dflt=DEFAULT_MATRIX[r.payload.roleKey]||{};
-   for(const a of AREAS)if(!(a.key in stored))stored[a.key]=dflt[a.key]||[]; // an area added after the role was saved falls back to the built-in default
-   map[r.payload.roleKey]=stored;}}catch{/* defaults */}
+   for(const a of AREAS)if(!(a.key in stored))stored[a.key]=dflt[a.key]||[];
+   map[r.payload.roleKey]=stored;}}catch{}
  cache={at:Date.now(),map};return map;
 }
 export async function can(role:string,resource:string,action:string){
  if(role==='super_admin')return true;
+ if(RESOURCE_GRANTS[role]?.[resource]?.includes(action))return true;
  const m=(await matrices())[role];return !!m?.[areaOf(resource)]?.includes(action);
 }
+const RESOURCE_GRANTS:Record<string,Record<string,string[]>>={call_center_agent:{treatmentplans:['view']}};
 export async function permissionsFor(role:string){
  const m=(await matrices())[role]||{};const out:Record<string,string[]>={};
- for(const a of AREAS)for(const r of a.resources)out[r]=role==='super_admin'?ALL:(m[a.key]||[]);
+ for(const a of AREAS)for(const r of a.resources)out[r]=role==='super_admin'?ALL:[...new Set([...(m[a.key]||[]),...(RESOURCE_GRANTS[role]?.[r]||[])])];
  return out;
 }

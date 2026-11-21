@@ -1,5 +1,3 @@
-// Low-stock → supplier email. Admin sets "reorder level" (and optionally "order quantity") on each product;
-// when stock falls to or below that level the system groups the products by supplier and emails each supplier.
 import nodemailer from 'nodemailer';
 import {Actor,Row} from './store';
 import {HttpError,nowIso} from './record.service';
@@ -10,7 +8,6 @@ const same=(a:any,b:any)=>lc(a)!==''&&lc(a)===lc(b);
 const num=(v:any)=>Number(v)||0;
 const COOLDOWN_DAYS_DEFAULT=3;
 
-// ── settings (stored as ordinary "settings" records so admins can change them without touching files)
 const setting=async(key:string)=>(await find('settings',r=>r.payload.key===key))?.payload.value;
 async function putSetting(key:string,value:string,actor:Actor,description=''){
  const s=await find('settings',r=>r.payload.key===key);
@@ -28,7 +25,6 @@ async function smtpConfig(){
 }
 export const emailConfigured=async()=>!!(await smtpConfig());
 
-// ── what is low
 export const orderQty=(p:Row)=>{const q=num(p.payload.reorderQty);if(q>0)return q;const lvl=num(p.payload.reorderLevel);return Math.max(lvl*2-num(p.payload.quantity),lvl,1);};
 const isLow=(p:Row)=>p.status!=='archived'&&num(p.payload.reorderLevel)>0&&num(p.payload.quantity)<=num(p.payload.reorderLevel);
 
@@ -50,7 +46,6 @@ export async function overview(){
   lastRun:String((await setting('reorder_last_run'))||'')};
 }
 
-// ── email text
 const esc=(s:any)=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c] as string));
 function compose(supplier:string,contact:string,items:{name:string;sku:string;unit:string;quantity:number;orderQty:number}[]){
  const subject=`Restock request — ${items.length} item${items.length===1?'':'s'} (Revere Aesthetic & Wellness Clinic)`;
@@ -63,7 +58,6 @@ ${items.map(i=>`<tr style="border-top:1px solid #ddd"><td>${esc(i.name)}</td><td
  return {subject,text,html,lines};
 }
 
-// ── send one supplier's request
 export async function sendToSupplier(supplier:string,actor:Actor,trigger:'auto'|'manual',force=false){
  const ov=await overview();const g=ov.suppliers.find((x:any)=>same(x.supplier,supplier));
  if(!g)return {supplier,status:'skipped',reason:'Nothing is low for this supplier'};
@@ -93,7 +87,6 @@ export async function sendAll(actor:Actor,trigger:'auto'|'manual',force=false){
  return out;
 }
 
-// ── background check (called on a timer)
 export async function runAuto(){
  if(!(await autoEmailOn()))return [];
  const out=await sendAll(SYSTEM,'auto',false);

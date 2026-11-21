@@ -14,7 +14,6 @@ const PRESETS:[string,string][]=[['today','Today'],['week','This week'],['month'
 const range=(p:string,f:string,t:string):[string,string]=>{const n=new Date();switch(p){case 'today':return [ymd(n),ymd(n)];case 'week':{const s=new Date(n);s.setDate(n.getDate()-((n.getDay()+6)%7));return [ymd(s),ymd(n)];}case 'month':return [ymd(new Date(n.getFullYear(),n.getMonth(),1)),ymd(n)];case 'last':return [ymd(new Date(n.getFullYear(),n.getMonth()-1,1)),ymd(new Date(n.getFullYear(),n.getMonth(),0))];case 'year':return [ymd(new Date(n.getFullYear(),0,1)),ymd(n)];case 'all':return ['2000-01-01',ymd(n)];default:return [f||ymd(n),t||ymd(n)];}};
 const TYPE:Record<string,[string,string,string]>={sale:['Sale payment','#2F855A','#E4F4EA'],refund:['Refund','#B7791F','#FDF3DC'],expense:['Expense','#C53030','#FCE8E8']};
 
-// The clinic's day book: every taka that came in or went out, in one list, with profit and what is still owed.
 export default function DayBookView({refreshKey}:{refreshKey:number}){
  const METHOD:Record<string,string>=Object.fromEntries(((useMeta().lists.paymentMethods||[]) as string[][]).map(x=>[x[0],x[1]]));
  const [pay,setPay]=useState<any[]|null>(null);const [exp,setExp]=useState<any[]|null>(null);const [inv,setInv]=useState<any[]|null>(null);const [err,setErr]=useState('');
@@ -33,7 +32,6 @@ export default function DayBookView({refreshKey}:{refreshKey:number}){
  const methods=useMemo(()=>[...new Set(all.map(e=>e.method).filter(Boolean))].sort(),[all]);
  const inRange=useMemo(()=>all.filter(e=>e.date>=from&&e.date<=to),[all,from,to]);
  const rows=useMemo(()=>inRange.filter(e=>(kind==='all'||(kind==='in'?e.inn>0:e.out>0))&&(!method||e.method===method)&&(!q||`${e.party} ${e.ref} ${e.note}`.toLowerCase().includes(q.toLowerCase()))),[inRange,kind,method,q]);
- // running balance over the period, oldest first, shown newest first
  const ledger=useMemo(()=>{const asc=[...rows].sort((a,b)=>a.date.localeCompare(b.date)||a.ts.localeCompare(b.ts)||a.id.localeCompare(b.id));let bal=0;const withBal=asc.map(e=>{bal+=e.inn-e.out;return {...e,bal};});return withBal.reverse();},[rows]);
  const sumIn=inRange.filter(e=>e.type==='sale').reduce((s,e)=>s+e.inn,0),sumRef=inRange.filter(e=>e.type==='refund').reduce((s,e)=>s+e.out,0),sumExp=inRange.filter(e=>e.type==='expense').reduce((s,e)=>s+e.out,0);
  const net=sumIn-sumRef-sumExp;

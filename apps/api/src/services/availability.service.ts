@@ -1,9 +1,3 @@
-// Which days (and times) a doctor can be booked, read from MySQL `schedules` and `appointments`.
-// Uses the same rules as the booking check in hooks.service.ts (checkAppointment), so the calendar never offers
-// a day the server would refuse:
-//  • weekly "available" rows → the doctor works only on those weekdays, inside those hours (no rows → any day, 10:00–19:00)
-//  • "blocked" / "leave" / "holiday" date ranges → not available that day
-//  • active appointments of the doctor → those times are already booked
 import {findAll,ACTIVE_APPT} from './hooks.service';
 import {HttpError} from './record.service';
 

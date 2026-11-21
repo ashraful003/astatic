@@ -2,21 +2,22 @@ import {Actor} from '../store';
 import {can} from '../permissions';
 import {pool} from '../../db/pool';
 import {loadAll} from '../store';
-import './cat-a';import './cat-b';import './cat-c';
+import './cat-a';import './cat-b';import './cat-c';import './cat-d';
 import {REPORTS,CATS,Ctx,Filters,today,addDays} from './engine';
 
-// One simple, curated set of reports grouped by what the clinic owner actually asks about.
-const PLAN:[string,string,string[]][]=[["overview", "Business overview", ["exec-overall", "exec-revenue", "exec-monthly-growth", "exec-yoy", "exec-top-services"]], ["leads", "Leads & calls", ["lead-new", "lead-source", "lead-status", "lead-pipeline", "lead-employee", "lead-followup-overdue", "lead-conversion-rate", "lead-lost", "lead-to-appointment"]], ["customers", "Customers", ["cus-new", "cus-vip", "cus-inactive", "cus-clv", "cus-revenue", "cus-retention", "cus-birthday", "cus-referral", "aut-membership", "aut-loyalty"]], ["appointments", "Appointments", ["apt-daily", "apt-monthly", "apt-doctor", "apt-service", "apt-source", "apt-cancelled", "apt-noshow", "apt-completed", "apt-utilization"]], ["patients", "Patients & treatments", ["pat-total", "pat-new-returning", "pat-sessions", "pat-completion", "pat-prescriptions", "pat-followup", "pat-doctor-treatment"]], ["doctors", "Doctors", ["doc-performance", "doc-revenue", "doc-appointments", "fin-doctor-commission"]], ["catalog", "Services & packages", ["svc-revenue", "svc-popular", "svc-least", "svc-profitability", "svc-discount", "pkg-total-sales", "pkg-wise-sales", "pkg-active", "pkg-expired", "pkg-session-usage", "pkg-remaining", "pkg-expiry-upcoming"]], ["stock", "Inventory & purchases", ["inv-stock", "inv-low", "inv-near-expiry", "inv-expired", "inv-valuation", "inv-movement", "inv-product-sales", "pur-summary", "pur-supplier", "pur-pending", "pur-received", "pur-outstanding-due"]], ["money", "Sales & payments", ["sal-daily", "sal-monthly", "sal-unpaid", "sal-partial", "sal-discount", "sal-refund", "fin-payment-method", "fin-collection", "fin-due", "fin-tax", "fin-income-monthly"]]];
+const PLAN:[string,string,string[]][]=[["overview", "Business overview", ["exec-overall", "exec-revenue", "exec-monthly-growth", "exec-yoy", "exec-top-services"]], ["callcenter", "Call center & sales", ["cc-agent-distribution", "cc-agent-performance", "cc-agent-conversion", "sales-salesperson", "lead-to-payment"]], ["leads", "Leads & calls", ["lead-new", "lead-source", "lead-status", "lead-pipeline", "lead-employee", "lead-followup-overdue", "lead-conversion-rate", "lead-lost", "lead-to-appointment"]], ["customers", "Customers", ["cus-new", "cus-vip", "cus-inactive", "cus-clv", "cus-revenue", "cus-retention", "cus-birthday", "cus-referral", "aut-membership", "aut-loyalty"]], ["appointments", "Appointments", ["apt-daily", "apt-monthly", "apt-doctor", "apt-service", "apt-source", "apt-cancelled", "apt-noshow", "apt-completed", "apt-utilization", "apt-to-treatment"]], ["patients", "Patients & treatments", ["pat-total", "pat-new-returning", "pat-sessions", "pat-completion", "pat-prescriptions", "pat-followup", "pat-doctor-treatment"]], ["reception", "Reception", ["rec-performance"]], ["doctors", "Doctors", ["doc-performance", "doc-patients", "doc-revenue", "doc-appointments", "fin-doctor-commission"]], ["catalog", "Services & packages", ["svc-revenue", "svc-popular", "svc-least", "svc-profitability", "svc-discount", "pkg-total-sales", "pkg-wise-sales", "pkg-active", "pkg-expired", "pkg-session-usage", "pkg-remaining", "pkg-expiry-upcoming"]], ["stock", "Inventory & purchases", ["inv-stock", "inv-low", "inv-near-expiry", "inv-expired", "inv-valuation", "inv-movement", "inv-product-sales", "pur-summary", "pur-supplier", "pur-pending", "pur-received", "pur-outstanding-due"]], ["money", "Sales & payments", ["sal-daily", "sal-monthly", "sal-unpaid", "sal-partial", "sal-discount", "sal-refund", "fin-payment-method", "fin-collection", "fin-due", "fin-tax", "fin-income-monthly"]]];
 CATS.length=0;PLAN.forEach(([k,l])=>CATS.push([k,l]));
 {const order=new Map<string,[string,number]>();PLAN.forEach(([c,,ks])=>ks.forEach((k,i)=>order.set(k,[c,i])));
  const keep=REPORTS.filter(r=>order.has(r.key));keep.forEach(r=>{r.cat=order.get(r.key)![0];});
  keep.sort((a,b)=>order.get(a.key)![1]-order.get(b.key)![1]);REPORTS.length=0;REPORTS.push(...keep);}
 
 export {REPORTS,CATS};
+const MANAGEMENT=new Set(["cc-agent-distribution","cc-agent-performance","cc-agent-conversion","sales-salesperson","lead-to-payment","rec-performance","lead-employee"]);
+const allowed=async(role:string,r:{key:string;perm:string})=>!(MANAGEMENT.has(r.key)&&["call_center_agent","doctor"].includes(role))&&await can(role,r.perm,"view");
 export async function catalog(role:string){
  const out=[];
  for(const [key,label] of CATS){
-  const list=[];for(const r of REPORTS.filter(x=>x.cat===key))if(await can(role,r.perm,'view'))list.push({key:r.key,title:r.title,desc:r.desc||'',span:r.span||30});
+  const list=[];for(const r of REPORTS.filter(x=>x.cat===key))if(await allowed(role,r))list.push({key:r.key,title:r.title,desc:r.desc||'',span:r.span||30});
   out.push({key,label,reports:list});
  }
  return out;
@@ -24,14 +25,14 @@ export async function catalog(role:string){
 export async function reportOptions(actor:Actor){
  const names=async(key:string,where?:(p:any)=>boolean)=>[...new Set((await loadAll(key,actor)).filter(r=>r.status!=='archived'&&(!where||where(r.payload))).map(r=>String(r.payload.name||'')).filter(Boolean))].sort();
  let branches:{id:string;name:string}[]=[];
- if(process.env.NODE_ENV!=='test'){try{const [rows]:any=await pool.query('SELECT id,name FROM branches ORDER BY name');branches=rows;}catch{/* none */}}
+ if(process.env.NODE_ENV!=='test'){try{const [rows]:any=await pool.query('SELECT id,name FROM branches ORDER BY name');branches=rows;}catch{}}
  const staff=await names('staff');
  return {branches,employees:staff,doctors:await names('staff',p=>p.role==='doctor'),services:await names('services'),packages:await names('packages')};
 }
 const clean=(v:any)=>typeof v==='string'&&v.trim()?v.trim():undefined;
 export async function runReport(key:string,q:Record<string,any>,actor:Actor){
  const rep=REPORTS.find(r=>r.key===key);if(!rep)throw Object.assign(new Error('Unknown report'),{status:404});
- if(!(await can(actor.role,rep.perm,'view')))throw Object.assign(new Error('Your role cannot open this report'),{status:403});
+ if(!(await allowed(actor.role,rep)))throw Object.assign(new Error('Your role cannot open this report'),{status:403});
  const to=/^\d{4}-\d{2}-\d{2}$/.test(q.to)?q.to:today();
  const from=/^\d{4}-\d{2}-\d{2}$/.test(q.from)?q.from:addDays(to,-(rep.span||30));
  if(from>to)throw Object.assign(new Error('“From” date is after “To” date'),{status:400});

@@ -4,7 +4,6 @@ import {Mail,MailCheck,MailWarning,AlertTriangle,PackageX,Pencil,Search,X as XIc
 import {api} from '@/lib/api';
 import {downloadCsv,fmtDate} from '@/lib/format';
 import {Modal,useToast} from '../ui';
-import {useAuth} from '../AuthProvider';
 
 type Item={id:string;name:string;sku:string;unit:string;quantity:number;reorderLevel:number;reorderQty:number;orderQty:number;lastReorderAt:string;waiting:boolean;out:boolean};
 type Group={supplier:string;known:boolean;email:string;contact:string;lastEmailAt:string;lastStatus:string;items:Item[];pending:number};
@@ -14,7 +13,7 @@ type Req={id:string;status:string;created_at:string;payload:Record<string,any>};
 const ago=(iso?:string)=>{if(!iso)return '';const m=Math.round((Date.now()-Date.parse(iso))/60000);if(isNaN(m))return '';if(m<1)return 'just now';if(m<60)return `${m} min ago`;if(m<1440)return `${Math.floor(m/60)} h ago`;return `${Math.floor(m/1440)} d ago`;};
 
 export default function ReorderView({refreshKey,onDone}:{refreshKey:number;onDone?:()=>void}){
- const toast=useToast();const {user}=useAuth();
+ const toast=useToast();
  const [tab,setTab]=useState<'todo'|'history'>('todo');
  const [d,setD]=useState<Ov|null>(null);const canAct=!!d?.canAct;const [err,setErr]=useState('');const [busy,setBusy]=useState('');
  const [q,setQ]=useState('');const [sup,setSup]=useState('');const [state,setState]=useState<'all'|'out'|'pending'|'waiting'>('all');
@@ -53,7 +52,6 @@ export default function ReorderView({refreshKey,onDone}:{refreshKey:number;onDon
 
  if(err)return <div className='panel text-red-600 text-sm'>{err}</div>;
  return <div className='space-y-6'>
-  {/* hero */}
   <section className='rounded-3xl bg-gradient-to-br from-teal to-teal/80 text-white p-6 md:p-7 relative overflow-hidden'>
    <div className='absolute -right-10 -top-10 w-48 h-48 rounded-full bg-white/5'/><div className='absolute right-24 -bottom-16 w-40 h-40 rounded-full bg-gold/10'/>
    <div className='relative flex flex-wrap items-end justify-between gap-6'>
@@ -63,7 +61,6 @@ export default function ReorderView({refreshKey,onDone}:{refreshKey:number;onDon
     {canAct&&<button className='inline-flex items-center gap-2 bg-gold text-teal font-semibold rounded-full px-5 py-3 hover:brightness-105 disabled:opacity-60' disabled={!d||!pendingSuppliers||busy==='*'} onClick={()=>send()}><Send size={16}/>{busy==='*'?'Sending…':pendingSuppliers?`Email ${pendingSuppliers} supplier${pendingSuppliers===1?'':'s'} now`:'Nothing to send'}</button>}
    </div></section>
 
-  {/* automatic emails */}
   {d&&<section className='bg-white rounded-3xl border border-slate-100 p-5 flex flex-wrap items-center justify-between gap-4'>
    <div className='flex items-start gap-3 max-w-2xl'><span className={`w-10 h-10 rounded-xl grid place-items-center shrink-0 ${d.autoEmail?'bg-green-50 text-green-700':'bg-slate-100 text-slate-500'}`}>{d.autoEmail?<MailCheck size={19}/>:<Mail size={19}/>}</span>
     <div><p className='font-medium text-sm'>Automatic supplier emails</p>
@@ -72,7 +69,6 @@ export default function ReorderView({refreshKey,onDone}:{refreshKey:number;onDon
    {canAct&&<button role='switch' aria-checked={d.autoEmail} aria-label='Automatic supplier emails' onClick={toggleAuto} className={`relative w-11 h-6 rounded-full transition ${d.autoEmail?'bg-teal':'bg-slate-300'}`}><span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${d.autoEmail?'left-[22px]':'left-0.5'}`}/></button>}
   </section>}
 
-  {/* tabs */}
   <div className='inline-flex rounded-full bg-white border border-slate-200 p-1' role='tablist'>{([['todo','To reorder'],['history','Email history']] as const).map(([k,l])=><button key={k} role='tab' aria-selected={tab===k} onClick={()=>setTab(k)} className={`px-4 py-1.5 rounded-full text-[13px] transition ${tab===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}{k==='history'&&hist?` ${hist.length}`:''}</button>)}</div>
 
   {tab==='todo'&&<>

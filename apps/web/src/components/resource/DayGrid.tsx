@@ -1,12 +1,11 @@
 'use client';
 import React,{useEffect,useState} from 'react';
-import {pretty,tone,fmtDate} from '@/lib/format';
+import {pretty,tone} from '@/lib/format';
 import {Resource,Row} from '@/lib/meta';
 const titleOf=(res:Resource,r:Row)=>String(r.payload[res.titleField]??r.id.slice(0,8));
 const iso=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-const HPX=60; // day grid: normally 08:00–21:00, 60px per hour; grows when an appointment falls outside
+const HPX=60;
 const hh=(n:number)=>String(n).padStart(2,'0');
-// Day view with one column per doctor (time grid, blocks sized by duration)
 export function DayGrid({res,rows,dateField,day,columns,onOpen,onSlot}:{res:Resource;rows:Row[];dateField:string;day:string;columns:string[];onOpen:(r:Row)=>void;onSlot:(dt:string,doctor?:string)=>void}){
  const mine=rows.filter(r=>String(r.payload[dateField]||'').slice(0,10)===day);
  const names=Array.from(new Set([...columns,...mine.map(r=>String(r.payload.doctor||'')).filter(Boolean)]));if(mine.some(r=>!r.payload.doctor))names.push('');
@@ -24,7 +23,6 @@ export function DayGrid({res,rows,dateField,day,columns,onOpen,onSlot}:{res:Reso
   <div className='grid relative' style={{gridTemplateColumns:`64px repeat(${cols.length},minmax(190px,1fr))`,height:(H1-H0)*HPX}}>
    <div className='relative'>{hours.map(h=><div key={h} className='absolute right-2 text-[11px] text-muted -translate-y-2' style={{top:(h-H0)*HPX}}>{hh(h)}:00</div>)}</div>
    {cols.map(c=>{const list=mine.filter(r=>String(r.payload.doctor||'')===c).sort((a,b)=>mins(a)-mins(b));
-    // overlapping appointments of the same doctor sit side by side
     const lanes:number[]=[];const place=list.map(r=>{const s=mins(r),e=s+(Number(r.payload.duration)||30);let l=lanes.findIndex(x=>x<=s);if(l<0){l=lanes.length;lanes.push(0);}lanes[l]=e;return {r,s,e,l};});const nl=Math.max(1,lanes.length);
     return <div key={c||'none'} className='relative border-l border-slate-100 cursor-pointer' onClick={e=>{const y=e.clientY-e.currentTarget.getBoundingClientRect().top;const m=Math.round((H0*60+y/HPX*60)/15)*15;onSlot(`${day}T${hh(Math.floor(m/60))}:${hh(m%60)}`,c||undefined);}}>
      {hours.map(h=><div key={h} className='absolute inset-x-0 border-t border-slate-100' style={{top:(h-H0)*HPX}}><div className='absolute inset-x-0 border-t border-dashed border-slate-50' style={{top:HPX/2}}/></div>)}

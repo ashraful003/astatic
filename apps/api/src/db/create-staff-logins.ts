@@ -1,7 +1,3 @@
-// Gives every active staff member (Doctors, call center agents, accountant …) a login account in `users`.
-// The account uses the staff record's name, email and role, so a doctor or agent sees only their own work.
-// Safe to run again: staff who already have a login are skipped and their password is not changed.
-// New passwords are written to STAFF-LOGINS.local.md in the project root (git-ignored), never printed.
 import dotenv from 'dotenv'; dotenv.config();
 import fs from 'fs';
 import path from 'path';
@@ -10,10 +6,9 @@ import {randomUUID,randomInt} from 'crypto';
 import {pool} from './pool';
 import {ROLES} from '../modules/registry';
 
-// the call center demo login shown on the sign-in page (outside production) keeps its published password
 const DEMO:Record<string,string>={'nusrat.jahan@revere.local':'Nusrat@2026'};
 const WORDS=['Amber','Cedar','Coral','Delta','Ember','Falcon','Harbor','Indigo','Jasmine','Lotus','Maple','Orchid','Pearl','River','Saffron','Tiger'];
-const newPassword=()=>`${WORDS[randomInt(WORDS.length)]}-${WORDS[randomInt(WORDS.length)]}-${randomInt(1000,9999)}`; // 14+ chars, letters and numbers
+const newPassword=()=>`${WORDS[randomInt(WORDS.length)]}-${WORDS[randomInt(WORDS.length)]}-${randomInt(1000,9999)}`;
 
 async function main(){
  const [staff]:any=await pool.query("SELECT payload FROM resource_records WHERE module_key='staff' AND status='active'");

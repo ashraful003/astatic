@@ -13,15 +13,14 @@ const readFile=(file:File):Promise<any>=>new Promise(res=>{
  const r=new FileReader();r.onload=()=>res({name:file.name,type:file.type,size:file.size,dataUrl:r.result});r.readAsDataURL(file);
 });
 const PRESET:Record<string,Record<string,any>>={doctor:{role:'doctor',designation:'Doctor'}};
-const NO_PLUS=['branch']; // one clinic branch: no adding branches from a form
+const NO_PLUS=['branch'];
 
-// Type-to-search lookup: shows matching records while you type, any text is still allowed (e.g. a new customer).
 function Combo({id,value,options,onChange,disabled,required,placeholder}:{id:string;value:string;options:string[];onChange:(v:string)=>void;disabled?:boolean;required?:boolean;placeholder?:string}){
  const [open,setOpen]=useState(false);const [cur,setCur]=useState(0);const ref=React.useRef<HTMLInputElement>(null);const box=React.useRef<HTMLDivElement>(null);const [pos,setPos]=useState<{left:number;top:number;width:number;up:boolean;max:number}|null>(null);
  const n=String(value||'').trim().toLowerCase();
  const shown=options.filter(o=>!n||o.toLowerCase().includes(n)).slice(0,60);
  const place=()=>{const r=ref.current?.getBoundingClientRect();if(!r)return;const below=window.innerHeight-r.bottom;const up=below<260&&r.top>below;setPos({left:r.left,width:Math.max(r.width,220),top:up?r.top-6:r.bottom+6,up,max:Math.max(140,Math.min(280,(up?r.top:below)-24))});};
- useEffect(()=>{if(!open)return;place();const h=()=>place();window.addEventListener('resize',h);window.addEventListener('scroll',h,true);const out=(e:MouseEvent)=>{if(!ref.current?.contains(e.target as Node)&&!box.current?.contains(e.target as Node))setOpen(false);};document.addEventListener('mousedown',out);return()=>{window.removeEventListener('resize',h);window.removeEventListener('scroll',h,true);document.removeEventListener('mousedown',out);};},[open]); // eslint-disable-line
+ useEffect(()=>{if(!open)return;place();const h=()=>place();window.addEventListener('resize',h);window.addEventListener('scroll',h,true);const out=(e:MouseEvent)=>{if(!ref.current?.contains(e.target as Node)&&!box.current?.contains(e.target as Node))setOpen(false);};document.addEventListener('mousedown',out);return()=>{window.removeEventListener('resize',h);window.removeEventListener('scroll',h,true);document.removeEventListener('mousedown',out);};},[open]);
  useEffect(()=>{setCur(0);},[value]);
  const pick=(o:string)=>{onChange(o);setOpen(false);ref.current?.focus();};
  return <div className='relative flex-1 min-w-0'>
@@ -37,7 +36,6 @@ function Combo({id,value,options,onChange,disabled,required,placeholder}:{id:str
  </div>;
 }
 
-// ───────── "+" next to a dropdown: add a value, rename it, delete it
 function OptionsManager({resource,field,label,onClose,onAdded,onRenamed}:{resource:string;field:string;label:string;onClose:()=>void;onAdded:(v:string)=>void;onRenamed:(from:string,to:string)=>void}){
  const meta=useMeta();const toast=useToast();
  const base=meta.resources[resource]?.fields.find(f=>f.key===field)?.options||meta.resources[resource]?.actions.flatMap(a=>a.inputs||[]).find(f=>f.key===field)?.options||[];
@@ -64,8 +62,6 @@ function OptionsManager({resource,field,label,onClose,onAdded,onRenamed}:{resour
   </div></Modal>;
 }
 
-// ───────── "+" next to a lookup dropdown (customer, doctor, service…): add / rename / delete the records themselves
-// Dropdown with checkboxes: pick several values; chips show what is selected.
 function MultiPick({id,options,value,onChange,disabled,placeholder}:{id:string;options:string[];value:string[];onChange:(v:string[])=>void;disabled?:boolean;placeholder?:string}){
  const [open,setOpen]=useState(false);const [q,setQ]=useState('');
  const all=[...options,...value.filter(v=>!options.includes(v))];
@@ -88,7 +84,7 @@ function LookupManager({resource,presetKey,onClose,onAdded,onRenamed,onChanged}:
  const [rows,setRows]=useState<Row[]|null>(null);const [vals,setVals]=useState<Record<string,any>>({});const [edit,setEdit]=useState<{id:string;from:string;to:string}|null>(null);const [busy,setBusy]=useState(false);const [err,setErr]=useState('');
  const preset=PRESET[presetKey]||{};const need=res?.fields.filter(f=>f.required&&!f.readOnly&&!f.hidden)||[];
  const load=()=>api<any>(`/modules/${resource}?limit=300&sort=${res?.titleField}&dir=ASC${preset.role?`&where=${encodeURIComponent(JSON.stringify({role:preset.role}))}`:''}`).then(r=>setRows(r.data.filter((x:Row)=>x.status!=='archived'))).catch(e=>setErr(e.message));
- useEffect(()=>{load()},[]); // eslint-disable-line
+ useEffect(()=>{load()},[]);
  if(!res)return null;
  const tf=res.titleField;const canAdd=meta.can(resource,'create'),canEdit=meta.can(resource,'edit'),canDelete=meta.can(resource,'archive');
  const run=async(fn:()=>Promise<void>)=>{setBusy(true);setErr('');try{await fn();}catch(e:any){setErr(e.message);}finally{setBusy(false);}};
@@ -113,7 +109,6 @@ function LookupManager({resource,presetKey,onClose,onAdded,onRenamed,onChanged}:
   </div></Modal>;
 }
 
-// schedule: when an appointment's doctor is known, its date/time field only offers the days and times that doctor is available
 export function FormFields({fields,values,onChange,disabled,lookups,resourceKey,lookupRes,onLookupChanged,schedule}:{fields:Field[];values:Record<string,any>;onChange:(k:string,v:any)=>void;disabled?:boolean;lookups?:Record<string,string[]>;resourceKey?:string;lookupRes?:Record<string,string>;onLookupChanged?:()=>void;schedule?:{doctor:string;duration?:number;exclude?:string}}){
  const meta=useMeta();const [mgr,setMgr]=useState<{kind:'opt'|'rec';f:Field}|null>(null);const QUICK_NUM:Record<string,number[]>=meta.lists.quickNumbers||{};
  const plusBtn=(f:Field,kind:'opt'|'rec')=><button type='button' disabled={disabled} className='shrink-0 w-10 h-10 rounded-[10px] border border-slate-200 bg-white text-teal grid place-items-center hover:border-gold hover:bg-cream/50' title={kind==='opt'?'Add, rename or delete options':'Add, rename or delete records'} aria-label={`Add or manage ${f.label||titleCase(f.key)}`} onClick={()=>setMgr({kind,f})}><Plus size={16}/></button>;
@@ -140,7 +135,6 @@ export function FormFields({fields,values,onChange,disabled,lookups,resourceKey,
    :<input {...common} type={f.type==='number'||f.type==='currency'?'number':f.type==='date'?'date':f.type==='datetime'?'datetime-local':f.type==='time'?'time':f.type==='email'?'email':f.type==='secret'?'password':f.type==='phone'?'tel':'text'} step={f.type==='currency'?'0.01':f.type==='number'?'any':undefined} autoComplete='off' value={v??''} onChange={e=>onChange(f.key,e.target.value)}/>}
    </>}
   </div>;})}</div>
-  {/* rendered in a portal: the manager has its own forms and must not sit inside the record form */}
   {typeof document!=='undefined'&&mgr?.kind==='opt'&&resourceKey&&createPortal(<OptionsManager resource={resourceKey} field={mgr.f.key} label={mgr.f.label||titleCase(mgr.f.key)} onClose={()=>setMgr(null)} onAdded={val=>onChange(mgr.f.key,val)} onRenamed={(from,to)=>{if(values[mgr.f.key]===from)onChange(mgr.f.key,to);}}/>,document.body)}
   {typeof document!=='undefined'&&mgr?.kind==='rec'&&lookupRes?.[mgr.f.key]&&createPortal(<LookupManager resource={lookupRes[mgr.f.key]} presetKey={mgr.f.key} onClose={()=>setMgr(null)} onAdded={name=>onChange(mgr.f.key,mgr.f.type==='list'?[...(Array.isArray(values[mgr.f.key])?values[mgr.f.key]:values[mgr.f.key]?String(values[mgr.f.key]).split(/[,;]/).map((x:string)=>x.trim()):[]),name]:name)} onRenamed={(from,to)=>{if(Array.isArray(values[mgr.f.key]))onChange(mgr.f.key,values[mgr.f.key].map((x:string)=>x===from?to:x));else if(values[mgr.f.key]===from)onChange(mgr.f.key,to);}} onChanged={()=>onLookupChanged?.()}/>,document.body)}
  </>;

@@ -4,7 +4,6 @@ import {Banknote,CreditCard,Smartphone,Landmark,Globe,Check} from 'lucide-react'
 import {money} from '@/lib/format';
 import {Row,useMeta} from '@/lib/meta';
 const ICON:Record<string,any>={Banknote,CreditCard,Smartphone,Landmark,Globe};
-/** "Select payment": method tiles on the left, the bill on the right. */
 export default function PayLayout({row,method,setMethod,children}:{row:Row;method?:string;setMethod:(m:string)=>void;children:React.ReactNode}){
  const METHODS:[string,string,any][]=((useMeta().lists.paymentMethods||[]) as [string,string,string][]).map(([k,l,i])=>[k,l,ICON[i]||Banknote]);
  const p=row.payload;const lines:any[]=Array.isArray(p.lines)?p.lines:[];const due=Number(p.balance??(Number(p.total||0)-Number(p.paid||0)));

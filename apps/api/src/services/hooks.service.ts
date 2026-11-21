@@ -1,7 +1,6 @@
-// Cross-cutting business rules: validation hooks, derived data, automation events and shared helpers.
 import {ResourceDef} from '../modules/registry';
-import {clinicToday,clinicNow} from './clock';
-import {Actor,Row,loadAll,saveRow,insertRow} from './store';
+import {clinicNow} from './clock';
+import {Actor,Row,loadAll,saveRow} from './store';
 import {createRecord,HttpError,normalizePhone,normalizeEmail,today,nowIso,money,addActivity} from './record.service';
 
 export const SYSTEM:Actor={id:'system',role:'super_admin',branchId:null,email:'system'};
@@ -40,7 +39,6 @@ export async function sendMessage(actor:Actor,o:{channel:string;to:string;name:s
  await logDelivery(actor,o.channel,o.to,o.subject||o.message.slice(0,60));return conv;
 }
 
-// ───────────── finance helpers
 export async function vatRate(){const s=await find('settings',r=>r.payload.key==='vat_rate');return Number(s?.payload.value)||0;}
 export async function recalcInvoice(p:Record<string,any>){
  const lines=Array.isArray(p.lines)?p.lines:[];
@@ -72,10 +70,12 @@ export async function syncOverdue(actor:Actor){
 export async function syncExpiry(actor:Actor){
  const rows=await findAll('customerpackages',r=>r.status==='active'&&!!r.payload.expiryDate,actor);
  for(const r of rows){const exp=String(r.payload.expiryDate);
-  if(exp<today()){ // sessions stay on the balance but cannot be used unless an admin extends validity or overrides
+  if(exp<today()){
    await patchRow(r,{},SYSTEM,['Expired','Validity ended — unused sessions locked until an admin extends validity'],'expired');}
   else if(Date.parse(exp)-Date.now()<7*864e5&&Number(r.payload.available)>0){
-   if(!r.payload.expiryNotified){await notify(SYSTEM,'receptionist','Package expiring soon',`${r.payload.customer}: ${r.payload.available} session(s) of ${r.payload.package} left, expires ${exp}`,'follow-up','high');await patchRow(r,{expiryNotified:true},SYSTEM);}
+   if(!r.payload.expiryNotified){await notify(SYSTEM,'receptionist','Package expiring soon',`${r.payload.customer}: ${r.payload.available} session(s) of ${r.payload.package} left, expires ${exp}`,'follow-up','high');
+    const who=await personOf(r.payload.customer);if(who.owner)await followTask(`Package expiring ${exp}: book remaining ${r.payload.available} session(s) of ${r.payload.package}`,r.payload.customer,who.owner,clinicNow(),SYSTEM,{priority:'high'});
+    await patchRow(r,{expiryNotified:true},SYSTEM);}
    await emit('package_expiring',r,SYSTEM);}}
 }
 export async function applyDuePrices(actor:Actor){
@@ -87,7 +87,6 @@ export async function beforeList(key:string,actor:Actor){
  if(key==='invoices')await syncOverdue(actor);else if(key==='customerpackages'||key==='notifications')await syncExpiry(actor);else if(key==='services')await applyDuePrices(actor);
 }
 
-// ───────────── automation runtime
 const TRIGGER_FIELDS=(r:Row):Record<string,any>=>({...r.payload,status:r.status});
 function condOk(conds:any,r:Row){
  const f=TRIGGER_FIELDS(r);
@@ -118,16 +117,14 @@ export async function emit(event:string,row:Row,actor:Actor){
  }catch(e){console.error('automation emit failed',e);}
 }
 
-// ───────────── per-resource hooks
 async function nextNumber(def:ResourceDef){
  const {field,prefix}=def.autoNumber!;const rows=await loadAll(def.key,SYSTEM);
  const max=rows.reduce((m,r)=>Math.max(m,Number(String(r.payload[field]||'').split('-').pop())||0),0);
  return `${prefix}-${String(max+1).padStart(5,'0')}`;
 }
+const deskSource=(dt:string)=>Date.parse(dt)<=Date.now()+60*6e4?'Walk-in':'CRM';
 async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ctx:{warnings:string[]}){
  const svc=await find('services',r=>same(r.payload.name,p.service));
- // Editing an appointment without moving it (notes, phone, status details…) must always save: the booking rules below were
- // met when it was booked, and the doctor's hours or the service may have changed since. Re-check only a new or moved booking.
  if(old&&['dateTime','doctor','service','customer','duration'].every(f=>String(old.payload[f]??'')===String(p[f]??''))){delete p.override;if(!p.duration)p.duration=Number(svc?.payload.duration)||30;return;}
  if(svc&&svc.status!=='active')throw new HttpError(400,`Service "${p.service}" is ${svc.status} and cannot be booked`);
  if(p.service&&!svc&&(!old||!same(old.payload.service,p.service)))throw new HttpError(400,`Service "${p.service}" is not in the service list. Pick one from the list or add it under Services first.`);
@@ -140,6 +137,11 @@ async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ct
  const override=p.override===true&&['super_admin','clinic_admin','branch_manager'].includes(actor.role);
  delete p.override;
  if(!override&&!old&&start<Date.now()-30*6e4&&p.source!=='Walk-in')throw new HttpError(409,'That date and time has already passed. Pick a time from now on (walk-ins can be booked for now).');
+ if(!override&&p.doctor&&svc&&(!old||!same(old.payload.doctor,p.doctor)||!same(old.payload.service,p.service))){
+  const dr=await find('staff',r=>same(r.payload.name,p.doctor));
+  const byService=(Array.isArray(svc.payload.doctors)?svc.payload.doctors:[]).map(lc),byDoctor=(Array.isArray(dr?.payload.services)?dr!.payload.services:[]).map(lc);
+  if((byService.length||byDoctor.length)&&!byService.includes(lc(p.doctor))&&!byDoctor.includes(lc(p.service)))
+   throw new HttpError(409,`${p.doctor} does not provide "${p.service}". Choose a doctor who offers this service (Services → ${p.service}).`);}
  if(!override&&p.customer){const mine=await findAll('appointments',r=>r.id!==old?.id&&ACTIVE_APPT.includes(r.status)&&same(r.payload.customer,p.customer));
   const clash=mine.find(o=>{const s0=Date.parse(o.payload.dateTime),e0=s0+(Number(o.payload.duration)||30)*6e4;return start<e0&&s0<end;});
   if(clash)throw new HttpError(409,`${p.customer} already has an appointment at ${String(clash.payload.dateTime).replace('T',' ')}${clash.payload.doctor?` with ${clash.payload.doctor}`:''}. One person cannot be in two places at once.`);}
@@ -162,33 +164,46 @@ async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ct
  if(old&&String(old.payload.dateTime)!==String(p.dateTime)&&old.status!=='pending')ctx.warnings.push('Date/time changed — use Reschedule to keep history.');
 }
 
-// ── call-center distribution: new leads go to the active call-center agent with the fewest open leads
-export async function pickAgent():Promise<string>{
- {const st=await find('settings',r=>r.payload.key==='lead_auto_assign');if(String(st?.payload.value||'on').toLowerCase()==='off')return '';}
- const all=await findAll('staff',r=>r.status==='active');
- const agents=all.filter(r=>r.payload.role==='call_center_agent');
- const pool=agents.length?agents:all.filter(r=>['marketing_executive','receptionist'].includes(r.payload.role));
- if(!pool.length)return '';
- const open=await findAll('leads',r=>!['archived','lost','converted'].includes(r.status));
- const load=(n:string)=>open.filter(l=>same(l.payload.owner,n)).length;
- return pool.map(s=>String(s.payload.name)).sort((a,b)=>load(a)-load(b)||a.localeCompare(b))[0];
+const LEAD_DONE=['archived','lost','converted','not_interested','no_response','cancelled'];
+export type AgentLoad={name:string;open:number;total:number;limit:number;paused:boolean;full:boolean};
+export async function leadDistSettings(){
+ const all=await findAll('settings',r=>['lead_auto_assign','lead_distribution_mode','lead_agent_limits'].includes(String(r.payload.key)));
+ const get=(k:string)=>all.find(r=>r.payload.key===k)?.payload.value;
+ let agents:Record<string,{limit?:number;paused?:boolean}>={};try{agents=JSON.parse(String(get('lead_agent_limits')||'{}'))||{};}catch{agents={};}
+ return {auto:String(get('lead_auto_assign')||'on').toLowerCase()!=='off',mode:String(get('lead_distribution_mode'))==='equal'?'equal':'least_open',agents};
+}
+export async function agentLoads():Promise<AgentLoad[]>{
+ const cfg=await leadDistSettings();
+ const [staff,leads]=await Promise.all([findAll('staff',r=>r.status==='active'&&r.payload.role==='call_center_agent'),findAll('leads',r=>r.status!=='archived')]);
+ return staff.map(s=>{const name=String(s.payload.name);const c=Object.entries(cfg.agents).find(([k])=>same(k,name))?.[1]||{};
+  const open=leads.filter(l=>!LEAD_DONE.includes(l.status)&&same(l.payload.owner,name)).length,limit=Math.max(0,Math.floor(Number(c.limit)||0));
+  return {name,open,total:leads.filter(l=>same(l.payload.owner,name)).length,limit,paused:!!c.paused,full:limit>0&&open>=limit};});
+}
+export async function pickAgent(force=false):Promise<string>{
+ const cfg=await leadDistSettings();if(!cfg.auto&&!force)return '';
+ const ok=(await agentLoads()).filter(a=>!a.paused&&!a.full);if(!ok.length)return '';
+ const k:'open'|'total'=cfg.mode==='equal'?'total':'open';
+ return ok.sort((a,b)=>a[k]-b[k]||a.open-b.open||a.name.localeCompare(b.name))[0].name;
+}
+export function assignPatch(lead:{payload:Record<string,any>}|null,to:string,actor:Actor,how:'auto'|'manual'|'handover'|'distribution'|'reassign'|'self'){
+ const prev=String(lead?.payload.owner||'');const hist=Array.isArray(lead?.payload.assignmentHistory)?lead!.payload.assignmentHistory:[];
+ return {owner:to,assignedAt:nowIso(),originalOwner:lead?.payload.originalOwner||prev||to,assignmentHistory:[...hist,{at:nowIso(),from:prev,to,by:actor.email||actor.name||'system',how}].slice(-50)};
 }
 export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|null,actor:Actor,ctx:{warnings:string[]},status:string):Promise<string|void>{
  const k=def.key;
  if(!old&&def.autoNumber&&!p[def.autoNumber.field])p[def.autoNumber.field]=await nextNumber(def);
  if(['leads','customers','patients','staff','suppliers','branches'].includes(k)&&p.phone)p.phone=normalizePhone(p.phone);
  if(p.email)p.email=normalizeEmail(p.email);
- // staff are registered from the Doctors page, so a new staff record without a role is a doctor
  if(k==='staff'&&!old){if(!String(p.role||'').trim())p.role='doctor';if(!String(p.accessRole||'').trim())p.accessRole=String(p.role);}
- if(k==='leads'&&!old&&!String(p.owner||'').trim()){const o=actor.role==='call_center_agent'&&actor.name?actor.name:await pickAgent();if(o)p.owner=o;}
+ if(k==='leads'&&!old){const typed=String(p.owner||'').trim();
+  if(typed){const ag=await find('staff',r=>r.status==='active'&&r.payload.role==='call_center_agent'&&same(r.payload.name,typed));if(!ag)throw new HttpError(400,`Leads can only be given to an active call-center agent. "${typed}" is not one.`);Object.assign(p,assignPatch(null,String(ag.payload.name),actor,'manual'));}
+  else{const self=actor.role==='call_center_agent'&&actor.name;const o=self?String(actor.name):await pickAgent();if(o)Object.assign(p,assignPatch(null,o,actor,self?'self':'auto'));}}
  if(k==='leads'||k==='customers'||k==='patients'){
   const others=await findAll(k,r=>r.id!==old?.id&&r.status!=='archived'&&r.status!=='merged'&&((p.phone&&normalizePhone(r.payload.phone)===p.phone)||(p.email&&normalizeEmail(r.payload.email)===p.email)));
   if(others.length)ctx.warnings.push(`Possible duplicate of "${others[0].payload.name}" (same phone/email). Use Duplicate Review to merge.`);
  }
  if(k==='services'&&p.discountPercent!==undefined&&(Number(p.discountPercent)<0||Number(p.discountPercent)>100))throw new HttpError(400,'Discount must be between 0 and 100%');
  if(k==='packages'){
-  // Days and months describe the same validity, and price follows list price and discount.
-  // On edit, the value the user changed wins and the linked one follows it, so an edit is never undone on save.
   const was=(f:string)=>old?Number(old.payload[f])||0:0,now=(f:string)=>Number(p[f])||0,moved=(f:string)=>!!old&&now(f)!==was(f);
   const m=now('validityMonths');
   if(moved('validityDays')){const dd=now('validityDays');if(dd%30===0&&dd)p.validityMonths=dd/30;else delete p.validityMonths;}
@@ -199,7 +214,6 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
    if(sum)p.listPrice=money(sum*Number(p.sessions||1)/p.services.length);
   }
   const lp=now('listPrice');
-  // the price was typed in (list price and discount untouched): work the discount out from it instead of overwriting it
   if(moved('price')&&!moved('listPrice')&&!moved('discountPercent')&&now('price')>0){
    d=lp>0&&now('price')<lp?Math.round((1-now('price')/lp)*10000)/100:0;p.discountPercent=d;
    if(lp>0&&now('price')>lp)p.listPrice=now('price');
@@ -208,9 +222,12 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
   if(!(Number(p.price)>0))throw new HttpError(400,'Package price is required (or add services/list price with a discount so it can be calculated)');
  }
  if(k==='leads'&&!old&&!p.phone&&!p.email&&!p.platformUserId)throw new HttpError(400,'Phone or email is required (social leads may carry a platform user id instead)');
+ if(k==='leads'&&old&&String(p.owner||'').trim()&&!same(old.payload.owner,p.owner)){
+  const ag=await find('staff',r=>r.status==='active'&&r.payload.role==='call_center_agent'&&same(r.payload.name,p.owner));if(!ag)throw new HttpError(400,`Leads can only be given to an active call-center agent. "${p.owner}" is not one.`);
+  Object.assign(p,assignPatch(old,String(ag.payload.name),actor,actor.role==='call_center_agent'?'handover':'reassign'));}
+ if(k==='leads'&&!old&&String(p.owner||'').trim()&&status==='new')return 'assigned';
  if(k==='campaigns'&&p.startDate&&p.endDate&&p.endDate<p.startDate)throw new HttpError(400,'End date cannot be before start date');
  if(k==='appointments')await checkAppointment(p,old,actor,ctx);
- // clinical records are linked to a patient by name, so two active patients may not share one name (otherwise histories and prescriptions would mix)
  if(k==='patients'&&p.name&&(!old||!same(old.payload.name,p.name))){const twin=await find('patients',r=>r.id!==old?.id&&r.status!=='archived'&&same(r.payload.name,p.name));if(twin)throw new HttpError(409,`A patient named "${twin.payload.name}" already exists (${twin.payload.patientCode||'no code'}). Add a middle name or initial so their records do not get mixed up.`);}
  if(k==='patients'&&old&&actor.role==='doctor')throw new HttpError(403,'Patient details are filled in by the clinic admin. You can add a note or write a visit instead.');
  if(k==='users'&&(p.role==='super_admin'||old?.payload.role==='super_admin')&&actor.role!=='super_admin'&&actor.id!=='system')throw new HttpError(403,'Only the Owner can create, promote or change an Owner login.');
@@ -227,14 +244,33 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
   if(!old){p.quantity=Number(p.quantity)||0;if(p.quantity<0)throw new HttpError(400,'Quantity cannot be negative');}
  }
  if(k==='patients'&&!old){
-  const phone=p.phone;const existing=await find('customers',r=>r.status!=='merged'&&(normalizePhone(r.payload.phone)===phone||(p.email&&normalizeEmail(r.payload.email)===p.email)));
+  const phone=p.phone;
+  const lead=await find('leads',r=>r.status!=='archived'&&!r.payload.patientId&&((!!phone&&normalizePhone(r.payload.phone)===phone)||(!!p.email&&normalizeEmail(r.payload.email)===p.email)||same(r.payload.name,p.name)));
+  if(lead){p.leadId=lead.id;p.leadCode=lead.payload.leadCode||'';if(!p.leadSource&&lead.payload.source)p.leadSource=lead.payload.source;
+   if(!(Array.isArray(p.interestedService)&&p.interestedService.length)&&lead.payload.interestedService)p.interestedService=Array.isArray(lead.payload.interestedService)?lead.payload.interestedService:[lead.payload.interestedService];
+   ctx.warnings.push(`Linked to lead ${lead.payload.leadCode||''} "${lead.payload.name}" (salesperson: ${lead.payload.owner||'none'}).`.replace('  ',' '));}
+  p.registeredAt=nowIso();
+  const existing=(lead?.payload.customerId?await find('customers',r=>r.id===lead.payload.customerId&&r.status!=='merged'):null)||await find('customers',r=>r.status!=='merged'&&(normalizePhone(r.payload.phone)===phone||(p.email&&normalizeEmail(r.payload.email)===p.email)));
   if(existing){p.customerId=existing.id;ctx.warnings.push(`Linked to existing customer "${existing.payload.name}".`);}
-  else{const c=await sys('customers',{name:p.name,phone,email:p.email||'',source:'Patient registration',tags:[],vip:false,lifetimeValue:0,marketingConsent:false,branchVisits:1},'active',actor);p.customerId=c.id;ctx.warnings.push('A linked CRM customer was created.');}
+  else{const c=await sys('customers',{name:p.name,phone,email:p.email||'',source:p.leadSource||lead?.payload.source||'Patient registration',tags:[],vip:false,lifetimeValue:0,marketingConsent:!!lead?.payload.consent,branchVisits:1},'active',actor);p.customerId=c.id;ctx.warnings.push('A linked CRM customer was created.');}
+  if(p.appointmentDate){
+   if(!String(p.assignedDoctor||'').trim())throw new HttpError(400,'Choose the doctor for this appointment.');
+   const svc=Array.isArray(p.interestedService)?p.interestedService[0]:p.interestedService;
+   if(!String(svc||'').trim())throw new HttpError(400,'Choose the service (Interested Service) for this appointment.');
+   await checkAppointment({customer:p.name,patient:p.name,doctor:p.assignedDoctor,service:svc,dateTime:p.appointmentDate,source:deskSource(p.appointmentDate)},null,actor,ctx);
+  }
+  if(p.assignedDoctor&&!(await find('staff',r=>r.payload.role==='doctor'&&r.status==='active'&&same(r.payload.name,p.assignedDoctor))))throw new HttpError(400,'Choose an active doctor from the list.');
  }
+ if(k==='treatmentplans'&&!old){
+  const pat=await find('patients',r=>r.status!=='archived'&&same(r.payload.name,p.patient));if(pat)p.patientCode=pat.payload.patientCode||'';
+  if(p.encounter&&!String(p.diagnosis||'').trim()){const e=await find('encounters',r=>r.id===p.encounter);if(e?.payload.diagnosis)p.diagnosis=e.payload.diagnosis;}
+  if(p.encounter){const rx=await findAll('prescriptions',r=>r.payload.encounter===p.encounter&&r.status!=='cancelled');if(rx.length)p.prescription=rx.map(r=>[r.payload.medicine,r.payload.dose,r.payload.frequency,r.payload.duration].filter(Boolean).join(' · ')).join('\n');}
+ }
+ if(k==='invoices'&&!old){const who=await personOf(p.patient||p.customer);if(!String(p.salesperson||'').trim()&&who.owner)p.salesperson=who.owner;if(who.patient)p.patientCode=who.patient.payload.patientCode||'';}
  if(k==='invoices'&&!old){p.lines=[];p.discount=0;p.paid=0;p.issueDate=p.issueDate||today();await recalcInvoice(p);return 'draft';}
  if(k==='encounters'&&!old){p.visitDate=p.visitDate||nowIso();return 'draft';}
  if(k==='payments'&&!old){
-  if(status==='refunded'){p.paidAt=p.paidAt||nowIso();return 'refunded';} // negative ledger row written by the refund workflow
+  if(status==='refunded'){p.paidAt=p.paidAt||nowIso();return 'refunded';}
   p.paidAt=p.paidAt||nowIso();if(Number(p.amount)<=0)throw new HttpError(400,'Amount must be greater than zero');
   if(['bkash','nagad','card','bank_transfer'].includes(p.method)){
    const ref=String(p.reference||'').trim();if(!ref)throw new HttpError(400,`Enter the ${String(p.method).replace('_',' ')} transaction ID or reference, so the payment can be matched with the statement`);
@@ -244,7 +280,7 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
    if(!inv)throw new HttpError(404,`Invoice ${p.invoiceNo} not found`);
    if(!['finalized','partially_paid','overdue'].includes(inv.status))throw new HttpError(409,`Invoice ${p.invoiceNo} is ${inv.status} and cannot take payments`);
    if(Number(p.amount)>inv.payload.balance+0.005)throw new HttpError(400,`Amount exceeds invoice balance (৳${inv.payload.balance})`);
-   p.customer=p.customer||inv.payload.customer;}
+   p.customer=inv.payload.customer||p.customer;}
   if(p.method==='online_gateway')return 'pending';
   p.verifiedBy=actor.email||actor.id;return 'verified';
  }
@@ -267,7 +303,6 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  if(k==='memberships'&&p.endDate&&p.startDate&&p.endDate<p.startDate)throw new HttpError(400,'End date cannot be before start date');
  if(k==='feedback'&&p.rating!==undefined&&(Number(p.rating)<1||Number(p.rating)>5))throw new HttpError(400,'Rating must be between 1 and 5');
 }
-// ── Cash drawer: what should be in it right now (float + cash in − cash out + cash sales − cash refunds since opening)
 export async function cashExpected(s:Row){
  const since=String(s.payload.openedAt||'');
  const sales=(await findAll('payments',r=>r.status==='verified'&&r.payload.method==='cash'&&Number(r.payload.amount)>0&&String(r.payload.paidAt)>=since)).reduce((a,r)=>a+Number(r.payload.amount),0);
@@ -276,10 +311,24 @@ export async function cashExpected(s:Row){
 }
 export async function refreshRegisters(actor:Actor){try{for(const s of await findAll('cashsessions',r=>r.status==='open'))await patchRow(s,{expected:await cashExpected(s)},actor);}catch(e){console.error('register refresh failed',e);}}
 
-// ── Keeps a lead's journey in step with what really happens: booking, visit, first payment.
-const LEAD_ORDER=['new','contacted','interested','consultation_requested','appointment_booked','visited'];
+const LEAD_ORDER=['new','assigned','contacted','interested','follow_up','appointment_booked','visited','consultation_completed','offered'];
 const leadOpen=(r:Row)=>!['archived','lost','converted'].includes(r.status);
 async function leadFor(name:any,phone?:any){const ph=normalizePhone(String(phone||''));return find('leads',r=>leadOpen(r)&&(same(r.payload.name,name)||(ph!==''&&normalizePhone(r.payload.phone)===ph)));}
+export async function personOf(name:any){
+ const pat=await find('patients',r=>r.status!=='archived'&&same(r.payload.name,name));
+ const byId=pat?.payload.leadId?await find('leads',r=>r.id===pat.payload.leadId):null;
+ const ph=normalizePhone(String(pat?.payload.phone||''));
+ const lead=byId||await find('leads',r=>r.status!=='archived'&&(same(r.payload.name,name)||(ph!==''&&normalizePhone(r.payload.phone)===ph)));
+ return {lead,owner:String(lead?.payload.owner||''),patient:pat};
+}
+export async function followTask(title:string,relatedTo:string,assignee:string,dueDate:string,actor:Actor,o:{type?:string;relatedType?:string;priority?:string}={}){
+ if(!assignee)return null;
+ const dupe=await find('tasks',r=>['pending','escalated'].includes(r.status)&&same(r.payload.title,title)&&same(r.payload.relatedTo,relatedTo));if(dupe)return dupe;
+ const t=await sys('tasks',{title,type:o.type||'Call',relatedType:o.relatedType||'Customer',relatedTo,assignee,dueDate,priority:o.priority||'medium'},'pending',actor);
+ await notify(actor,assignee,'New follow-up',`${title} — due ${String(dueDate).replace('T',' ')}`,'follow-up');
+ return t;
+}
+const at10=(d:string)=>`${String(d).slice(0,10)}T10:00`;
 async function advanceLead(l:Row,to:string,why:string,actor:Actor){if(LEAD_ORDER.indexOf(l.status)>=LEAD_ORDER.indexOf(to))return;await patchRow(l,{},actor,['Stage changed',`${l.status.replace(/_/g,' ')} → ${to.replace(/_/g,' ')} (${why})`],to);await emit('lead_stage_changed',{...l,status:to},actor);}
 export async function syncJourney(key:string,row:Row,before:string|null,actor:Actor){
  try{
@@ -287,6 +336,8 @@ export async function syncJourney(key:string,row:Row,before:string|null,actor:Ac
    if(before===null){const l=await leadFor(row.payload.customer);if(l)await advanceLead(l,'appointment_booked',`booked for ${String(row.payload.dateTime||'').replace('T',' ')}`,actor);}
    else if(row.status!==before&&['checked_in','in_progress','completed'].includes(row.status)){const l=await leadFor(row.payload.customer);if(l)await advanceLead(l,'visited','customer came to the clinic',actor);}
   }
+  if(key==='encounters'&&row.status==='finalized'&&before!=='finalized'){const l=await leadFor(row.payload.patient);if(l)await advanceLead(l,'consultation_completed',`consultation with ${row.payload.doctor||'the doctor'} completed`,actor);}
+  if(key==='invoices'&&row.status!=='draft'&&row.status!=='cancelled'&&(before===null||before==='draft')){const l=await leadFor(row.payload.customer);if(l)await advanceLead(l,'offered',`invoice ${row.payload.invoiceNo} issued`,actor);}
   if(key==='payments'&&row.status==='verified'&&before!=='verified'&&row.payload.invoiceNo){
    const inv=await find('invoices',r=>same(r.payload.invoiceNo,row.payload.invoiceNo));if(!inv)return;
    const l=await leadFor(inv.payload.customer);if(!l)return;
@@ -298,7 +349,24 @@ export async function syncJourney(key:string,row:Row,before:string|null,actor:Ac
 }
 export async function afterSave(def:ResourceDef,row:Row,old:Row|null,actor:Actor,ctx:{warnings:string[]}){
  const k=def.key;
- if(k==='leads'&&!old){await emit('lead_created',row,actor);if(row.payload.owner)await notify(actor,row.payload.owner,'New lead assigned',`${row.payload.name} (${row.payload.source||'manual'})`,'lead');}
+ if(k==='leads'&&!old){await emit('lead_created',row,actor);if(row.payload.owner)await notify(actor,row.payload.owner,'New lead assigned',`${row.payload.leadCode?row.payload.leadCode+' · ':''}${row.payload.name} (${row.payload.source||'manual'})`,'lead');
+  else{const cfg=await leadDistSettings();await notify(actor,'admin','Unassigned lead waiting',`${row.payload.leadCode||''} ${row.payload.name} (${row.payload.source||'manual'}) — ${cfg.auto?'no call-center agent is available (all paused, full or inactive)':'automatic distribution is off'}. Assign it from Leads → Distribute.`,'assignment','high');
+   ctx.warnings.push(cfg.auto?'No call-center agent is available, so this lead is Unassigned. Admins have been notified.':'Automatic distribution is off, so this lead is Unassigned until an admin distributes it.');}}
+ if(k==='leads'&&old&&row.payload.owner&&!same(old.payload.owner,row.payload.owner))await notify(actor,row.payload.owner,'New lead assigned',`${row.payload.leadCode?row.payload.leadCode+' · ':''}${row.payload.name} (${row.payload.source||'manual'})`,'lead');
+ if(k==='patients'&&!old){const p=row.payload;
+  if(p.leadId){const l=await find('leads',r=>r.id===p.leadId);
+   if(l){await patchRow(l,{patientId:row.id,customerId:l.payload.customerId||p.customerId},actor,['Registered as patient',`${p.patientCode} at the front desk`]);
+    if(!p.appointmentDate||String(p.appointmentDate).slice(0,10)<=today())await advanceLead({...l,status:l.status},'visited','registered as a patient at the clinic',actor);}}
+  if(p.appointmentDate&&p.assignedDoctor){const svc=Array.isArray(p.interestedService)?p.interestedService[0]:p.interestedService;
+   const a=await sys('appointments',{customer:p.name,patient:p.name,doctor:p.assignedDoctor,service:svc,dateTime:p.appointmentDate,branch:'',source:deskSource(p.appointmentDate),notes:`Booked at registration (${p.patientCode})`},'confirmed',actor);
+   ctx.warnings.push(`Appointment booked with ${p.assignedDoctor} on ${String(a.payload.dateTime).replace('T',' ')} — the patient now shows in the doctor's portal.`);}
+  else if(p.assignedDoctor){await notify(actor,p.assignedDoctor,'New patient assigned',`${p.name} (${p.patientCode})`,'appointment');ctx.warnings.push(`${p.name} now shows in ${p.assignedDoctor}'s portal.`);}
+ }
+ if(k==='treatmentplans'&&!old){const who=await personOf(row.payload.patient);const p=row.payload;
+  const what=`${p.procedure}${p.sessions?` ×${p.sessions}`:''}`;
+  if(who.owner)await followTask(`Offer recommended treatment: ${what}`,p.patient,who.owner,clinicNow(Date.now()+2*36e5),actor,{relatedType:'Customer',priority:'high'});
+  if(p.followUpDate)await followTask(`Treatment follow-up: ${p.procedure}`,p.patient,who.owner||String(p.doctor||''),at10(p.followUpDate),actor,{relatedType:'Customer'});
+ }
  if(k==='appointments'&&!old){await emit('appointment_created',row,actor);if(row.payload.doctor)await notify(actor,row.payload.doctor,'New appointment',`${row.payload.customer} – ${row.payload.service} at ${String(row.payload.dateTime).replace('T',' ')}`,'appointment');}
  if(k==='payments'&&!old&&row.status==='verified'&&row.payload.invoiceNo){const inv=await find('invoices',r=>same(r.payload.invoiceNo,row.payload.invoiceNo));if(inv)await applyPayment(inv,Number(row.payload.amount),actor,row.payload.receiptNo);}
  if(k==='schedules'&&['blocked','leave','holiday'].includes(row.payload.type)){
@@ -306,7 +374,7 @@ export async function afterSave(def:ResourceDef,row:Row,old:Row|null,actor:Actor
   const hits=await findAll('appointments',r=>ACTIVE_APPT.includes(r.status)&&same(r.payload.doctor,row.payload.doctor)&&String(r.payload.dateTime).slice(0,10)>=from&&String(r.payload.dateTime).slice(0,10)<=to);
   if(hits.length)ctx.warnings.push(`${hits.length} existing booking(s) fall in this period and need rescheduling: ${hits.slice(0,5).map(h=>`${h.payload.customer} (${String(h.payload.dateTime).replace('T',' ')})`).join(', ')}`);
  }
- if(!old&&(k==='appointments'||k==='payments'))await syncJourney(k,row,null,actor);
+ if(!old&&(k==='appointments'||k==='payments'||k==='invoices'))await syncJourney(k,row,null,actor);
  if(k==='payments'&&row.payload.method==='cash')await refreshRegisters(actor);
  if(k==='notifications'&&old===null)void 0;
 }

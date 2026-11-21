@@ -1,7 +1,3 @@
-// How many package sessions a customer can still use for an appointment's service.
-// Same match as the "Complete Session (Package)" action (appointments.redeem_package in action.service.ts):
-// an active, paid customer package with sessions left, whose package covers the appointment's service.
-// The list uses it so that button is offered only when it can actually deduct a session.
 import {loadAll,Row,Actor} from './store';
 
 const SYS:Actor={id:'system',role:'super_admin',branchId:null,email:'system'};

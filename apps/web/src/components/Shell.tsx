@@ -1,14 +1,12 @@
 'use client';
-import Link from 'next/link';import {usePathname,useRouter} from 'next/navigation';import React,{useEffect,useMemo,useState} from 'react';import {useAuth} from './AuthProvider';import {useOrg} from '@/lib/org';import {useMeta} from '@/lib/meta';import {api} from '@/lib/api';import {useToast,Modal} from './ui';
+import Link from 'next/link';import {usePathname,useRouter} from 'next/navigation';import React,{useEffect,useMemo,useState} from 'react';import {useAuth} from './AuthProvider';import {apiBase} from '@/lib/api';import {useOrg} from '@/lib/org';import {useMeta} from '@/lib/meta';import {api} from '@/lib/api';import {useToast,Modal} from './ui';
 import {Search,Bell,Menu,X,ChevronDown,Circle,LogOut,UserRound,LayoutDashboard,ListChecks,Stethoscope,BarChart3,Boxes,BriefcaseMedical,Building2,CalendarCheck,CalendarDays,ClipboardList,HeartPulse,Package,Receipt,Settings,ShieldCheck,Sparkles,Users} from 'lucide-react';
-// Only the icons the menu uses (module icons come from apps/api/src/modules/registry.ts). Importing all of lucide made every page compile thousands of extra files.
 const Icons:Record<string,React.ComponentType<{size?:number}>>={LayoutDashboard,ListChecks,Stethoscope,BarChart3,Boxes,BriefcaseMedical,Building2,CalendarCheck,CalendarDays,ClipboardList,HeartPulse,Package,Receipt,Settings,ShieldCheck,Sparkles,Users};
 function NavIcon({name,size=16}:{name:string;size?:number}){const I=Icons[name]||Circle;return <I size={size}/>;}
 function GlobalSearch(){
  const meta=useMeta();const router=useRouter();const [q,setQ]=useState('');const [hits,setHits]=useState<any[]>([]);const [open,setOpen]=useState(false);const [busy,setBusy]=useState(false);const [cur,setCur]=useState(0);
  const words=q.toLowerCase().split(/\s+/).filter(Boolean);
- // pages: every menu page whose name contains all the typed words
- const pages=useMemo(()=>words.length?meta.modules.flatMap(m=>m.submodules.filter(sb=>meta.can(sb.resource,'view')).map(sb=>({m,sb}))).filter(({m,sb})=>{const h=`${m.label} ${sb.label} ${sb.slug.replace(/-/g,' ')}`.toLowerCase();return words.every(w=>h.includes(w));}).slice(0,5):[],[q,meta.modules]); // eslint-disable-line
+ const pages=useMemo(()=>words.length?meta.modules.flatMap(m=>m.submodules.filter(sb=>meta.can(sb.resource,'view')).map(sb=>({m,sb}))).filter(({m,sb})=>{const h=`${m.label} ${sb.label} ${sb.slug.replace(/-/g,' ')}`.toLowerCase();return words.every(w=>h.includes(w));}).slice(0,5):[],[q,meta.modules]);
  useEffect(()=>{if(q.trim().length<2){setHits([]);setBusy(false);return;}setBusy(true);let live=true;const t=setTimeout(()=>{api<any>(`/system/search?q=${encodeURIComponent(q.trim())}`).then(d=>{if(live){setHits(d.hits||[]);setOpen(true);}}).catch(()=>{if(live)setHits([]);}).finally(()=>live&&setBusy(false));},250);return()=>{live=false;clearTimeout(t);};},[q]);
  const score=(h:any)=>{const t=String(h.title).toLowerCase();return (words.length&&words.every(w=>t.includes(w))?2:0)+(t.startsWith(words[0]||'~')?1:0);};
  const items:{key:string;title:string;sub:string;go:()=>void}[]=[
@@ -23,16 +21,14 @@ function GlobalSearch(){
    :items.map((it,i)=><button key={it.key} role='option' aria-selected={i===cur} className={`w-full text-left px-4 py-2.5 border-b border-slate-50 ${i===cur?'bg-cream/60':'hover:bg-cream/40'}`} onMouseEnter={()=>setCur(i)} onClick={()=>pickIt(i)}><p className='text-sm font-medium truncate'>{it.title}</p><p className='text-[11px] text-muted truncate'>{it.sub}</p></button>)}</div></>}</div>;
 }
 const ago=(v:any)=>{const m=Math.floor((Date.now()-new Date(v).getTime())/6e4);return m<1?'just now':m<60?`${m} min ago`:m<1440?`${Math.floor(m/60)} h ago`:`${Math.floor(m/1440)} d ago`;};
-// shows when the server cannot be reached (API or database down) and hides itself when it is back
 function ConnectionBanner(){
  const [off,setOff]=useState(false);
  useEffect(()=>{const on=()=>setOff(true);window.addEventListener('revere:offline',on);return()=>window.removeEventListener('revere:offline',on);},[]);
- useEffect(()=>{if(!off)return;const base=process.env.NEXT_PUBLIC_API_URL||'http://localhost:4000/api';
-  const t=setInterval(async()=>{try{const r=await fetch(`${base}/system/health`,{cache:'no-store'});if(r.ok){setOff(false);window.dispatchEvent(new Event('revere:online'));}}catch{/* still down */}},4000);return()=>clearInterval(t);},[off]);
+ useEffect(()=>{if(!off)return;const base=apiBase();
+  const t=setInterval(async()=>{try{const r=await fetch(`${base}/system/health`,{cache:'no-store'});if(r.ok){setOff(false);window.dispatchEvent(new Event('revere:online'));}}catch{}},4000);return()=>clearInterval(t);},[off]);
  if(!off)return null;
  return <div role='status' className='fixed top-3 left-1/2 -translate-x-1/2 z-[2000] bg-amber-500 text-white text-[13px] font-medium rounded-full px-5 py-2 shadow-lg flex items-center gap-2'><span className='w-2 h-2 rounded-full bg-white animate-pulse'/> Cannot reach the server — retrying. Your data is safe.</div>;
 }
-// Header account menu: Profile (the person's own page) and Logout (ends this person's session).
 function UserMenu(){
  const {user,logout}=useAuth();const router=useRouter();const [open,setOpen]=useState(false);const ref=React.useRef<HTMLDivElement>(null);
  useEffect(()=>{if(!open)return;const off=(e:MouseEvent)=>{if(ref.current&&!ref.current.contains(e.target as Node))setOpen(false);};const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};
@@ -80,16 +76,15 @@ export function ChangePassword({onClose,forced}:{onClose:()=>void;forced?:boolea
 }
 function Bell2(){
  const meta=useMeta();const NLINK:Record<string,string>=meta.lists.notificationLinks||{};const router=useRouter();const toast=useToast();const [n,setN]=useState(0);const [items,setItems]=useState<any[]>([]);const [open,setOpen]=useState(false);const seen=React.useRef<Set<string>|null>(null);const {user,savePrefs}=useAuth();const sound=user?.preferences?.bellSound!==false;const soundRef=React.useRef(sound);soundRef.current=sound;
- const beep=()=>{try{const A=(window as any).AudioContext||(window as any).webkitAudioContext;const c=new A();const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(.0001,c.currentTime);g.gain.exponentialRampToValueAtTime(.15,c.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+.4);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.45);}catch{/* blocked until the user clicks once */}};
+ const beep=()=>{try{const A=(window as any).AudioContext||(window as any).webkitAudioContext;const c=new A();const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(.0001,c.currentTime);g.gain.exponentialRampToValueAtTime(.15,c.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+.4);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.45);}catch{}};
  const load=()=>{if(!meta.can('notifications','view'))return;api<any>('/modules/notifications?status=unread&limit=8').then(d=>{setN(d.pagination.total);setItems(d.data);const ids=new Set<string>(d.data.map((x:any)=>x.id));
-  // a notification we have not seen before: pop the list open and chime
   if(seen.current&&d.data.some((x:any)=>!seen.current!.has(x.id))){setOpen(true);if(soundRef.current)beep();}
   seen.current=ids;}).catch(()=>{})};
- useEffect(()=>{if(!meta.loaded)return;load();const t=setInterval(load,15000);const f=()=>load();window.addEventListener('focus',f);return()=>{clearInterval(t);window.removeEventListener('focus',f)}},[meta.loaded]); // eslint-disable-line
+ useEffect(()=>{if(!meta.loaded)return;load();const t=setInterval(load,15000);const f=()=>load();window.addEventListener('focus',f);return()=>{clearInterval(t);window.removeEventListener('focus',f)}},[meta.loaded]);
  const readAll=async()=>{try{await api('/modules/notifications/actions/mark_all_read',{method:'POST',body:'{}'});toast.push('ok','All notifications marked read');load();}catch(e:any){toast.push('err',e.message)}};
- const readOne=async(e:React.MouseEvent,i:any)=>{e.stopPropagation();try{await api(`/modules/notifications/${i.id}/actions/mark_read`,{method:'POST',body:'{}'});}catch{/* ignore */}load();};
+ const readOne=async(e:React.MouseEvent,i:any)=>{e.stopPropagation();try{await api(`/modules/notifications/${i.id}/actions/mark_read`,{method:'POST',body:'{}'});}catch{}load();};
  const toggleSound=()=>{const v=!sound;savePrefs({bellSound:v});if(v)beep();};
- const openOne=async(i:any)=>{setOpen(false);const to=i.payload.link||NLINK[i.payload.type];try{await api(`/modules/notifications/${i.id}/actions/mark_read`,{method:'POST',body:'{}'});}catch{/* ignore */}load();if(to)router.push(to);};
+ const openOne=async(i:any)=>{setOpen(false);const to=i.payload.link||NLINK[i.payload.type];try{await api(`/modules/notifications/${i.id}/actions/mark_read`,{method:'POST',body:'{}'});}catch{}load();if(to)router.push(to);};
  return <div className='relative'><button aria-label={n>0?`${n} unread notifications`:'Notifications'} onClick={()=>{setOpen(o=>!o);load()}} className='relative p-2 rounded-xl hover:bg-slate-50'><Bell size={18} className={n>0?'bell-ring':''}/>
    {n>0&&<span className='absolute -top-0.5 -right-0.5 grid place-items-center'><span className='absolute inline-flex w-4 h-4 rounded-full bg-gold opacity-60 animate-ping'/><span className='relative min-w-[16px] h-4 px-1 bg-gold text-white rounded-full text-[10px] grid place-items-center'>{n>99?'99+':n}</span></span>}</button>
   {open&&<><div className='fixed inset-0 z-30' onClick={()=>setOpen(false)}/><div className='absolute right-0 mt-1 w-[340px] max-w-[92vw] bg-white border border-slate-200 rounded-2xl shadow-xl z-40 overflow-hidden'><div className='flex justify-between items-center px-4 py-3 border-b border-slate-100'><b className='text-sm'>Notifications{n>0&&<span className='ml-2 text-[11px] font-medium bg-gold/15 text-gold rounded-full px-2 py-0.5'>{n} new</span>}</b><span className='flex items-center gap-3'><button className='text-xs text-muted hover:text-teal' aria-pressed={sound} onClick={toggleSound} title='Play a sound when something new arrives'>{sound?'🔔 Sound on':'🔕 Sound off'}</button>{n>0&&<button className='text-xs text-teal hover:underline' onClick={readAll}>Mark all read</button>}</span></div>

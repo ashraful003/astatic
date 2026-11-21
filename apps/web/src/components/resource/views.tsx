@@ -3,7 +3,7 @@ import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {ChevronLeft,ChevronRight,Printer,Upload,GitMerge,Save,Download,Image as ImageIcon} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useMeta,Resource,Row,Sub} from '@/lib/meta';
-import {fmtValue,money,pretty,tone,titleCase,downloadCsv,fmtDate} from '@/lib/format';
+import {money,pretty,tone,titleCase,downloadCsv,fmtDate} from '@/lib/format';
 import {parseCsv} from '@/lib/csv';
 import {parseXlsx,downloadXlsx} from '@/lib/xlsx';
 import {useToast} from '../ui';
@@ -12,7 +12,6 @@ import {DayGrid} from './DayGrid';
 export const Status=({s}:{s:string})=><span className={`status ${tone(s)}`}>{pretty(s)}</span>;
 const titleOf=(res:Resource,r:Row)=>String(r.payload[res.titleField]??r.id.slice(0,8));
 
-// ───────────────── Kanban
 export function KanbanView({res,rows,onOpen,onMove,renderMenu}:{res:Resource;rows:Row[];onOpen:(r:Row)=>void;onMove:(r:Row,to:string)=>void;renderMenu:(r:Row)=>React.ReactNode}){
  const [over,setOver]=useState('');
  return <div className='flex gap-3 overflow-x-auto pb-3'>{res.statuses.filter(s=>s!=='archived').map(st=>{const list=rows.filter(r=>r.status===st);
@@ -25,7 +24,6 @@ export function KanbanView({res,rows,onOpen,onMove,renderMenu}:{res:Resource;row
     <div className='flex justify-end mt-1'>{renderMenu(r)}</div></div>)}</div></div>;})}</div>;
 }
 
-// ───────────────── Calendar (day / week / month)
 const iso=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const addDays=(d:Date,n:number)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x;};
 export function CalendarView({res,rows,dateField,onRange,onOpen,onSlot,filters,columns}:{res:Resource;rows:Row[];dateField:string;onRange:(from:string,to:string)=>void;onOpen:(r:Row)=>void;onSlot:(dt:string,doctor?:string)=>void;filters?:React.ReactNode;columns?:string[]}){
@@ -57,7 +55,6 @@ export function CalendarView({res,rows,dateField,onRange,onOpen,onSlot,filters,c
   </div>}</div>;
 }
 
-// ───────────────── Treatment package session tracker (ring + session dots + working one-tap buttons)
 export type CardAction='resume'|'renew'|'extend'|'invoice';
 export function SessionCard({row,big,isAdmin,canComplete,canUndo,onComplete,onUndo,onAction,onOpen}:{row:Row;big?:boolean;isAdmin:boolean;canComplete:boolean;canUndo:boolean;onComplete:(override:boolean)=>void|Promise<void>;onUndo:()=>void|Promise<void>;onAction:(a:CardAction)=>void|Promise<void>;onOpen?:()=>void}){
  const p=row.payload;const total=Number(p.purchased||0)+Number(p.adjustments||0);const used=Number(p.redeemed||0);
@@ -98,7 +95,6 @@ export function SessionGrid({rows,res,isAdmin,canComplete,canUndo,onComplete,onU
  return <div className='grid md:grid-cols-2 2xl:grid-cols-3 gap-4'>{rows.map(r=><SessionCard key={r.id} row={r} isAdmin={isAdmin} canComplete={canComplete} canUndo={canUndo} onComplete={o=>onComplete(r,o)} onUndo={()=>onUndo(r)} onAction={a=>onAction(r,a)} onOpen={()=>onOpen(r)}/>)}</div>;
 }
 
-// ───────────────── Today's appointment report (shown above the calendar)
 export function TodayReport({doctor,refreshKey}:{doctor:string;refreshKey:number}){
  const [rows,setRows]=useState<Row[]|null>(null);
  const day=new Date().toISOString().slice(0,10);
@@ -115,7 +111,6 @@ export function TodayReport({doctor,refreshKey}:{doctor:string;refreshKey:number
   <div className='grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3'>{items.map(([l,v,t])=><div key={l} className='stat'><span>{l}</span><b className={t==='good'?'text-green-700':t==='bad'?'text-red-600':t==='warn'?'text-amber-700':''}>{v}</b></div>)}</div></div>;
 }
 
-// ───────────────── Gallery (patient photos / files)
 export function GalleryView({res,rows,onOpen}:{res:Resource;rows:Row[];onOpen:(r:Row)=>void}){
  void res;
  if(!rows.length)return <div className='panel text-center text-muted py-14'>No photos yet. Use “Upload File” (a photo consent must be recorded for the patient).</div>;
@@ -124,7 +119,6 @@ export function GalleryView({res,rows,onOpen}:{res:Resource;rows:Row[];onOpen:(r
    <div className='p-3'><p className='text-xs font-semibold truncate'>{r.payload.fileName}</p><p className='text-[11px] text-muted truncate'>{r.payload.patient} · {r.payload.category}</p></div></button>;})}</div>;
 }
 
-// ───────────────── Analytics (group by)
 export function AnalyticsView({res,sub,refreshKey}:{res:Resource;sub:Sub;refreshKey:number}){
  const [d,setD]=useState<any>(null);const [err,setErr]=useState('');
  useEffect(()=>{setErr('');api(`/modules/${res.key}/stats?groupBy=${encodeURIComponent(sub.groupBy||'status')}${sub.filter?.status?`&statuses=${sub.filter.status.join(',')}`:''}`).then(setD).catch(e=>setErr(e.message))},[res.key,sub.groupBy,sub.filter,refreshKey]);
@@ -156,7 +150,6 @@ export function AnalyticsView({res,sub,refreshKey}:{res:Resource;sub:Sub;refresh
   </section></div>;
 }
 
-// ───────────────── Availability
 export function AvailabilityView({onPick}:{onPick:(p:{doctor:string;dateTime:string;service:string})=>void}){
  const pad=(n:number)=>String(n).padStart(2,'0');const iso=(d:Date)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
  const [docs,setDocs]=useState<string[]>([]);const [svcs,setSvcs]=useState<string[]>([]);const [doctor,setDoctor]=useState('');const [service,setService]=useState('');
@@ -164,7 +157,7 @@ export function AvailabilityView({onPick}:{onPick:(p:{doctor:string;dateTime:str
  const [freeOnly,setFreeOnly]=useState(false);const [part,setPart]=useState<''|'morning'|'afternoon'|'evening'>('');
  useEffect(()=>{api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>{const n=r.data.filter((x:Row)=>x.status==='active').map((x:Row)=>x.payload.name);setDocs(n);setDoctor(n[0]||'')});api<any>('/modules/services?limit=100&statuses=active').then(r=>setSvcs(r.data.map((x:Row)=>x.payload.name)))},[]);
  useEffect(()=>{if(!doctor)return;setErr('');setLoading(true);api(`/modules/appointments/availability?doctor=${encodeURIComponent(doctor)}&date=${date}&service=${encodeURIComponent(service)}`).then(setD).catch(e=>setErr(e.message)).finally(()=>setLoading(false));},[doctor,date,service]);
- const days=useMemo(()=>Array.from({length:7},(_,i)=>{const x=new Date();x.setDate(x.getDate()+i);return {v:iso(x),w:x.toLocaleDateString('en-GB',{weekday:'short'}),n:x.getDate(),m:x.toLocaleDateString('en-GB',{month:'short'}),label:i===0?'Today':i===1?'Tomorrow':''};}),[]);// eslint-disable-line
+ const days=useMemo(()=>Array.from({length:7},(_,i)=>{const x=new Date();x.setDate(x.getDate()+i);return {v:iso(x),w:x.toLocaleDateString('en-GB',{weekday:'short'}),n:x.getDate(),m:x.toLocaleDateString('en-GB',{month:'short'}),label:i===0?'Today':i===1?'Tomorrow':''};}),[]);
  const shift=(n:number)=>{const x=new Date(date+'T00:00');x.setDate(x.getDate()+n);setDate(iso(x));};
  const slots:{time:string;available:boolean;reason?:string}[]=d?.slots||[];
  const free=slots.filter(s=>s.available).length;const booked=slots.length-free;
@@ -208,10 +201,9 @@ export function AvailabilityView({onPick}:{onPick:(p:{doctor:string;dateTime:str
  </div>;
 }
 
-// ───────────────── Duplicates (review & merge)
 export function DuplicatesView({res,refreshKey,onChanged}:{res:Resource;refreshKey:number;onChanged:()=>void}){
  const [d,setD]=useState<any>(null);const [keep,setKeep]=useState<Record<number,string>>({});const [sel,setSel]=useState<Record<string,boolean>>({});const toast=useToast();
- useEffect(()=>{api(`/modules/${res.key}/duplicates`).then(setD).catch(e=>toast.push('err',e.message))},[res.key,refreshKey]); // eslint-disable-line
+ useEffect(()=>{api(`/modules/${res.key}/duplicates`).then(setD).catch(e=>toast.push('err',e.message))},[res.key,refreshKey]);
  const merge=async(gi:number,g:any)=>{const keepId=keep[gi]||g.members[0].id;const ids=g.members.filter((m:any)=>m.id!==keepId&&sel[m.id]!==false).map((m:any)=>m.id);if(!ids.length)return;
   if(!confirm(`Merge ${ids.length} record(s) into the selected one? This is audited.`))return;
   try{const r=await api<any>(`/modules/${res.key}/merge`,{method:'POST',body:JSON.stringify({keepId,mergeIds:ids})});toast.push('ok',r.message);onChanged();}catch(e:any){toast.push('err',e.message)}};
@@ -222,11 +214,10 @@ export function DuplicatesView({res,refreshKey,onChanged}:{res:Resource;refreshK
   <tbody>{g.members.map((m:any)=>{const keepId=keep[gi]||g.members[0].id;return <tr key={m.id}><td><input type='radio' name={`k${gi}`} checked={keepId===m.id} onChange={()=>setKeep(k=>({...k,[gi]:m.id}))}/></td><td><input type='checkbox' disabled={keepId===m.id} checked={keepId!==m.id&&sel[m.id]!==false} onChange={e=>setSel(s=>({...s,[m.id]:e.target.checked}))}/></td><td className='font-medium'>{m.name}</td><td>{m.phone}</td><td>{m.email||'—'}</td><td>{m.source||'—'}</td><td><Status s={m.status}/></td></tr>;})}</tbody></table></div>)}</div>;
 }
 
-// ───────────────── Roles & permissions matrix
 export function MatrixView(){
  const meta=useMeta();const toast=useToast();const [roles,setRoles]=useState<Row[]>([]);const [sel,setSel]=useState('');const [perm,setPerm]=useState<Record<string,string[]>>({});const [dirty,setDirty]=useState(false);
  const load=useCallback(()=>api<any>('/modules/roles?limit=100').then(r=>{setRoles(r.data);if(!sel&&r.data[0]){setSel(r.data[0].id);setPerm(r.data[0].payload.permissions||{});}}),[sel]);
- useEffect(()=>{load()},[]); // eslint-disable-line
+ useEffect(()=>{load()},[]);
  const role=roles.find(r=>r.id===sel);const locked=role?.payload.roleKey==='super_admin';
  const pick=(id:string)=>{if(dirty&&!confirm('Discard unsaved permission changes?'))return;setSel(id);setPerm(roles.find(r=>r.id===id)?.payload.permissions||{});setDirty(false);};
  const toggle=(a:string,x:string)=>{if(locked||!meta.can('roles','manage'))return;setPerm(p=>{const cur=new Set(p[a]||[]);cur.has(x)?cur.delete(x):cur.add(x);return {...p,[a]:[...cur]};});setDirty(true);};
@@ -239,7 +230,6 @@ export function MatrixView(){
   <p className='text-xs text-muted mt-3'>Permissions are enforced by the API on every request, not only in the UI. Users cannot grant more than they hold.</p></div>;
 }
 
-// ───────────────── Audit log
 export function AuditView(){
  const [q,setQ]=useState('');const [page,setPage]=useState(1);const [d,setD]=useState<any>(null);const [err,setErr]=useState('');
  useEffect(()=>{const t=setTimeout(()=>{setErr('');api(`/system/audit?q=${encodeURIComponent(q)}&page=${page}&limit=50`).then(setD).catch(e=>setErr(e.message))},200);return()=>clearTimeout(t)},[q,page]);
@@ -252,7 +242,6 @@ export function AuditView(){
   <div className='flex justify-between items-center pt-4 text-xs text-muted'><span>{d?.pagination.total??0} event(s) · append-only</span><div className='flex items-center gap-2'><button className='icon-btn' disabled={page<=1} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={16}/></button>Page {page}/{pages}<button className='icon-btn' disabled={page>=pages} onClick={()=>setPage(p=>p+1)}><ChevronRight size={16}/></button></div></div></div>;
 }
 
-// ───────────────── Organization overview
 export function OverviewView(){
  const [d,setD]=useState<any>(null);const [b,setB]=useState<Row[]>([]);
  useEffect(()=>{api('/system/dashboard?scope=org').then(setD).catch(()=>{});api<any>('/modules/branches?limit=50').then(r=>setB(r.data)).catch(()=>{})},[]);
@@ -262,9 +251,6 @@ export function OverviewView(){
   <p className='text-xs text-muted mt-3'>One organization, multiple branches. Customer identity is organization-wide; appointments, invoices, stock and cash sessions are branch-scoped. Deactivating a branch preserves history.</p></div></div>;
 }
 
-// ───────────────── CSV import (dialog body and full page)
-// Sample rows offered as a download so people see exactly how the file should look.
-// five tidy example rows for any other form, made from its own field types
 const autoSample=(fields:Resource['fields']):{keys:string[];rows:string[][]}=>{
  const use=fields.filter(f=>['text','number','currency','date','select','email','phone'].includes(f.type)).slice(0,8);
  const val=(f:any,i:number)=>f.type==='select'?(f.options?.[i%f.options.length]||''):f.type==='number'||f.type==='currency'?String((i+1)*10):f.type==='date'?`2026-11-${String(10+i).padStart(2,'0')}`:f.type==='email'?`example${i+1}@example.com`:f.type==='phone'?`0171100000${i+1}`:`${f.label} ${i+1}`;
@@ -278,7 +264,6 @@ export function ImportPanel({res,onDone}:{res:Resource;onDone:()=>void}){
  const onFile=async(f:File)=>{let rows:string[][];try{rows=/\.xlsx$/i.test(f.name)?await parseXlsx(await f.arrayBuffer()):parseCsv(await f.text());}catch(e:any){toast.push('err',e.message||'Could not read this file');return;}if(rows.length<2){toast.push('err','The file needs a header row and at least one data row');return;}
   const h=rows[0].map(x=>x.trim());setHeaders(h);setData(rows.slice(1));setPrev(null);
   const m:Record<string,string>={};for(const fl of fields){const hit=h.find(x=>x.toLowerCase().replace(/[^a-z]/g,'')===fl.key.toLowerCase()||x.toLowerCase().replace(/[^a-z]/g,'')===fl.label.toLowerCase().replace(/[^a-z]/g,''));if(hit)m[fl.key]=hit;}setMap(m);};
- // tidy what Excel does to cells: lost leading zero on phones, dates as serial numbers, any-case choices, Yes/No ticks
  const tidy=(f:any,v:string)=>{let x=String(v).trim();if(f.type==='phone'&&/^\d{10}$/.test(x))x='0'+x;
   if((f.type==='date'||f.type==='datetime')&&/^\d{5}(\.\d+)?$/.test(x)){const ms=Math.round((Number(x)-25569)*864e5);const d=new Date(ms);const iso=d.toISOString();x=f.type==='date'?iso.slice(0,10):iso.slice(0,16);}
   if(f.type==='select'&&f.options){const hit=f.options.find((o:string)=>o.toLowerCase().replace(/[^a-z0-9]/g,'')===x.toLowerCase().replace(/[^a-z0-9]/g,''));if(hit)x=hit;}
@@ -286,7 +271,6 @@ export function ImportPanel({res,onDone}:{res:Resource;onDone:()=>void}){
   return x;};
  const build=()=>data.map(r=>{const o:Record<string,any>={};for(const [k,h] of Object.entries(map)){const i=headers.indexOf(h);const f=fields.find(z=>z.key===k);if(i>=0&&r[i]!=='')o[k]=f?tidy(f,r[i]):r[i];}return o;});
  const [prog,setProg]=useState('');
- // Checking is one quick call. Saving goes in small batches, so a big file never freezes the clinic or times out, and the page shows progress.
  const run=async(preview:boolean)=>{setBusy(true);try{const all=build();
   if(preview){setPrev(await api<any>(`/modules/${res.key}/import`,{method:'POST',body:JSON.stringify({rows:all,preview:true})}));return;}
   const CH=25;let created=0,failed=0;const errors:any[]=[],warnings:string[]=[];
@@ -294,7 +278,6 @@ export function ImportPanel({res,onDone}:{res:Resource;onDone:()=>void}){
   toast.push(failed?'info':'ok',`${created} imported, ${failed} failed${warnings.length?`. Duplicates flagged: ${warnings.length}`:''}${errors[0]?`. First problem: row ${errors[0].row} — ${errors[0].message}`:''}`);onDone();setData([]);setHeaders([]);setPrev(null);
  }catch(e:any){toast.push('err',e.message)}finally{setBusy(false);setProg('');}};
  const sample=SAMPLES[res.key]||autoSample(fields);
- // a real Excel file: sheet 1 = the sheet to fill (headers match the form + 5 example rows), sheet 2 = how to fill each column
  const template=()=>{
   const cols=sample.keys.map(k=>fields.find(f=>f.key===k)).filter(Boolean) as any[];
   const head=cols.map(f=>f.label+(f.required?' *':''));
@@ -311,4 +294,3 @@ export function ImportPanel({res,onDone}:{res:Resource;onDone:()=>void}){
   {prev&&<div className='rounded-xl border border-slate-100 p-3 text-sm'><p><b>{prev.total}</b> rows · <span className='text-green-700'>{prev.valid} valid</span> · <span className='text-red-600'>{prev.invalid} invalid</span> (invalid rows are skipped on import)</p>{prev.errors.slice(0,8).map((e:any)=><p key={e.row} className='text-xs text-red-600 mt-1'>Row {e.row}: {e.message}</p>)}</div>}</>}</div>;
 }
 export function ImportPage({res,onDone}:{res:Resource;onDone:()=>void}){return <div className='panel !p-0'><ImportPanel res={res} onDone={onDone}/></div>;}
-export {fmtValue};

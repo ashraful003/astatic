@@ -12,7 +12,7 @@ test('CRUD, search, status filter and pagination work',async()=>{
  assert.equal((await listRecords('leads',actor,'','',1,1)).data.length,1);
  const r=await runAction('leads',a.id,'change_stage',{stage:'contacted'},actor);
  assert.equal(r.record?.status,'contacted');
- assert.equal(await deleteRecord('leads',a.id,actor),true); // archive, history kept
+ assert.equal(await deleteRecord('leads',a.id,actor),true);
  assert.equal((await getRecord('leads',a.id,actor))?.status,'archived');
 });
 test('validation rejects bad input and unknown module',async()=>{
@@ -23,6 +23,8 @@ test('validation rejects bad input and unknown module',async()=>{
 test('lost reason is required and converted leads cannot be lost',async()=>{
  const l=await createRecord('leads',{name:'Lead',phone:'01711111111',consent:true},actor);
  await assert.rejects(()=>runAction('leads',l.id,'mark_lost',{},actor),/Lost Reason is required/);
+ await assert.rejects(()=>runAction('leads',l.id,'convert',{},actor),/only after an invoice is paid/);
+ await createRecord('payments',{customer:'Lead',amount:1000,method:'cash'},actor);
  const c=await runAction('leads',l.id,'convert',{},actor);assert.equal(c.record?.status,'converted');
  assert.equal((await listRecords('customers',actor)).pagination.total,1);
  await assert.rejects(()=>runAction('leads',l.id,'mark_lost',{lostReason:'Price'},actor),/not available/);

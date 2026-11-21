@@ -1,6 +1,6 @@
 'use client';
 import {useMemo,useState,ReactNode} from 'react';
-import {Phone,Mail,Clock,Pencil,CalendarOff,Search,X as XIcon,Stethoscope,CalendarCheck,Users,CheckCircle2} from 'lucide-react';
+import {Phone,Mail,Clock,Pencil,CalendarOff,Search,X as XIcon,CalendarCheck,Users,CheckCircle2} from 'lucide-react';
 import {Modal} from '../ui';
 import type {Row} from '@/lib/meta';
 
@@ -13,7 +13,6 @@ const pad=(n:number)=>String(n).padStart(2,'0');
 const dShort=(d:any)=>d?new Date(String(d).slice(0,10)+'T00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'}):'';
 const dLong=(d:any)=>d?new Date(String(d).slice(0,10)+'T00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'}):'';
 
-// A doctor's whole profile in one place: details, weekly hours, time off and appointments.
 export default function DoctorProfile({doc,schedules,appts,canEdit,onClose,onEdit,onHours,onBlock,menu,onOpenAppt,money}:{doc:Row;schedules:Row[];appts:Row[];canEdit:boolean;onClose:()=>void;onEdit?:()=>void;onHours:()=>void;onBlock?:()=>void;menu:ReactNode;onOpenAppt:(customer:string)=>void;money:(n:number)=>string}){
  const p=doc.payload;const name=String(p.name||'');
  const now=new Date();const today=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;

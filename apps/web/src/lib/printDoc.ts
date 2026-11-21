@@ -1,10 +1,8 @@
 import {api} from './api';
 import {money,pretty} from './format';
 import type {Row} from './meta';
-// payment method names come from the server (MySQL list "paymentMethods")
 const methodNames=()=>api<any>('/system/lists').then(l=>Object.fromEntries(((l.paymentMethods||[]) as string[][]).map(x=>[x[0],x[1]])) as Record<string,string>).catch(()=>({} as Record<string,string>));
 
-// A proper invoice / receipt / refund slip, printed (or saved as PDF) from the browser.
 const esc=(v:any)=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const dmy=(v:any)=>{const s=String(v||'');if(!s)return '—';const d=new Date(s.length<=10?s+'T00:00':s);return isNaN(d.getTime())?s:d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});};
 const dmyT=(v:any)=>{const s=String(v||'');if(!s)return '—';const d=new Date(s);return isNaN(d.getTime())?s:d.toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});};

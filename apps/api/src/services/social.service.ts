@@ -1,8 +1,6 @@
-// Social media integration engine: Meta webhooks (Facebook Lead Ads, Messenger, Instagram DM, WhatsApp Cloud API)
-// → CRM leads + Unified Inbox conversations. One engine for all platforms.
 import crypto from 'crypto';
 import {Row} from './store';
-import {SYSTEM,sys,find,findAll,patchRow,notify,pickAgent} from './hooks.service';
+import {SYSTEM,sys,find,findAll,patchRow,notify} from './hooks.service';
 import {HttpError,normalizePhone,nowIso} from './record.service';
 
 export type Platform='facebook'|'messenger'|'instagram'|'whatsapp';
@@ -19,7 +17,6 @@ const DAY=864e5;
 export async function socialLog(platform:Platform|string,level:'info'|'warn'|'error',action:string,message:string,detail?:any){
  try{await sys('integrationlogs',{platform:(PLATFORM_LABEL as any)[platform]||platform,level,action,message,detail:detail?JSON.stringify(detail).slice(0,1500):'',at:nowIso()},'logged');}catch(e){console.error('integration log failed',e);}
 }
-// ── Meta Graph API (token travels in the Authorization header, never in the URL or logs)
 export async function graph(path:string,token:string,opts:{method?:'GET'|'POST';body?:any;query?:Record<string,string>}={}):Promise<any>{
  if(process.env.NODE_ENV==='test')throw new HttpError(503,'Network calls are disabled in test mode');
  const url=new URL(GRAPH+path);for(const [k,v] of Object.entries(opts.query||{}))url.searchParams.set(k,v);
@@ -45,15 +42,13 @@ export async function verifyTokens(platform:Platform){
 export const newVerifyToken=()=>'rv_'+crypto.randomBytes(12).toString('hex');
 export const findAccount=(platform:Platform,key:string)=>find('socialaccounts',r=>r.payload.platform===PLATFORM_LABEL[platform]&&r.status==='connected'&&[r.payload.accountId,r.payload.pageId].some(x=>x&&String(x)===String(key)));
 
-// ── event ledger (idempotency + audit trail)
 async function recordEvent(platform:Platform,eventType:string,eventKey:string,payload:any,signatureValid:boolean,status:'processed'|'failed'|'ignored'|'duplicate',detail:string){
  return sys('webhookevents',{platform:PLATFORM_LABEL[platform],eventType,eventKey,signatureValid,outcome:status,detail,payload:JSON.stringify(payload).slice(0,1800),receivedAt:nowIso()},status);
 }
 const seen=(key:string)=>find('webhookevents',r=>r.payload.eventKey===key&&['processed','duplicate'].includes(r.status));
 void seen;
 
-// ── lead capture + assignment
-const autoAssign=()=>pickAgent();
+
 type LeadIn={source:string;name?:string;phone?:string;email?:string;campaign?:string;adId?:string;adName?:string;formId?:string;externalId?:string;platformUserId?:string;note?:string;simulated?:boolean};
 export async function captureLead(o:LeadIn):Promise<{lead:Row;duplicate:boolean}>{
  const phone=o.phone?normalizePhone(o.phone):'';const email=lc(o.email);
@@ -63,9 +58,8 @@ export async function captureLead(o:LeadIn):Promise<{lead:Row;duplicate:boolean}
   if(existing.payload.owner)await notify(SYSTEM,existing.payload.owner,'Repeat inquiry',`${existing.payload.name} contacted again via ${o.source}`,'lead');
   return {lead:existing,duplicate:true};
  }
- const owner=await autoAssign();
  const lead=await sys('leads',{name:o.name||`${o.source} lead ${String(o.externalId||o.platformUserId||Date.now()).slice(-4)}`,phone,email,source:o.source,campaign:o.campaign||'',adId:o.adId||'',adName:o.adName||'',formId:o.formId||'',externalId:o.externalId||'',
-  platformUserId:o.platformUserId||(!phone&&!email?`lead:${o.externalId||Date.now()}`:''),priority:'medium',owner,consent:false,notes:o.simulated?'[TEST] Simulated event':(o.note||'')},'new');
+  platformUserId:o.platformUserId||(!phone&&!email?`lead:${o.externalId||Date.now()}`:''),priority:'medium',consent:false,notes:o.simulated?'[TEST] Simulated event':(o.note||'')},'new');
  return {lead,duplicate:false};
 }
 async function processLead(acct:Row|null,change:any,simulated:boolean){
@@ -74,7 +68,7 @@ async function processLead(acct:Row|null,change:any,simulated:boolean){
  const token=acct?.payload.accessToken;
  if(simulated&&v.__lead){fields=v.__lead.fields;adName=v.__lead.adName;campaign=v.__lead.campaignName;}
  else if(token){
-  try{ // never lose a lead: if Meta cannot be reached, keep the ids so staff can open it in Meta Lead Center
+  try{
    const l=await graph(`/${key}`,token,{query:{fields:'field_data,created_time,ad_id,ad_name,adset_name,campaign_name,form_id'}});
    for(const f of l.field_data||[])fields[f.name]=(f.values||[])[0];adName=l.ad_name||adName;campaign=l.campaign_name||campaign;
   }catch(e:any){note=`Lead details could not be fetched from Meta (${e.message}). Open lead ${key} in Meta Lead Center.`;await socialLog('facebook','error','leadgen',`Fetching lead ${key} failed: ${e.message}`);}
@@ -84,7 +78,6 @@ async function processLead(acct:Row|null,change:any,simulated:boolean){
  return {leadId:r.lead.id,duplicate:r.duplicate,id:key};
 }
 
-// ── inbound messages → conversation + lead
 type MsgIn={senderId:string;name?:string;username?:string;text:string;mid:string;ts?:number;phone?:string};
 async function resolveProfile(platform:Platform,acct:Row|null,m:MsgIn,simulated:boolean){
  if(m.name||platform==='whatsapp'||simulated)return m.name||'';
@@ -118,7 +111,6 @@ async function processWhatsAppStatus(s:any){
  return {id:`${s.id}:${s.status}`,updated:convs.length};
 }
 
-// ── webhook dispatcher (same code path for real Meta calls and "Send Test Event")
 export async function handleWebhook(platform:Platform,body:any,ctx:{signatureValid:boolean;simulated?:boolean}){
  const out={processed:0,duplicates:0,ignored:0,failed:0,created:[] as {type:string;id:string}[]};
  const run=async(type:string,key:string,acctKey:string,fn:(acct:Row|null)=>Promise<any>)=>{
@@ -138,7 +130,7 @@ export async function handleWebhook(platform:Platform,body:any,ctx:{signatureVal
    for(const ev of entry.messaging||[]){
     if(ev.message&&!ev.message.is_echo){const text=ev.message.text||(ev.message.attachments?.length?`[${ev.message.attachments[0].type||'attachment'}]`:'');
      await run('message',String(ev.message.mid),String(entry.id),a=>processInbound(platform,a,{senderId:String(ev.sender?.id),text,mid:String(ev.message.mid),ts:ev.timestamp,name:ev.__name},sim));}
-    else out.ignored++; // delivery / read / echo / postback receipts
+    else out.ignored++;
    }}
   else if(platform==='whatsapp'){
    for(const ch of entry.changes||[]){if(ch.field!=='messages')continue;const v=ch.value||{};const acctKey=String(v.metadata?.phone_number_id||entry.id);
@@ -150,7 +142,6 @@ export async function handleWebhook(platform:Platform,body:any,ctx:{signatureVal
  return out;
 }
 
-// ── outbound replies from the Unified Inbox
 export async function sendSocial(conv:Row,text:string,opts:{template?:{name:string;language?:string}}={}):Promise<{status:'sent'|'queued'|'failed'|'sent_simulated';providerId?:string;error?:string}>{
  const channel=conv.payload.channel;const platform=CHANNEL_PLATFORM[channel];
  const expires=conv.payload.windowExpiresAt?Date.parse(conv.payload.windowExpiresAt):0;
@@ -172,7 +163,6 @@ export async function sendSocial(conv:Row,text:string,opts:{template?:{name:stri
  }catch(e:any){await socialLog(platform,'error','send',`Reply to ${conv.payload.customer} failed: ${e.message}`);return {status:'failed',error:e.message};}
 }
 
-// ── account operations
 const REQUIRED:Record<Platform,string[]>={facebook:['leads_retrieval','pages_show_list','pages_read_engagement','pages_manage_metadata'],messenger:['pages_messaging','pages_manage_metadata','pages_show_list'],instagram:['instagram_basic','instagram_manage_messages','pages_show_list'],whatsapp:['whatsapp_business_messaging','whatsapp_business_management']};
 export async function checkPermissions(platform:Platform,token:string){
  const j=await graph('/me/permissions',token);const granted=(j.data||[]).filter((p:any)=>p.status==='granted').map((p:any)=>p.permission);
@@ -186,7 +176,6 @@ export async function subscribeAccount(platform:Platform,acct:{accountId?:string
 }
 export const platformOfLabel=(label:string):Platform=>(PLATFORMS.find(p=>PLATFORM_LABEL[p]===label)||'facebook');
 
-// ── realistic Meta-shaped payloads for "Send Test Event" (goes through the real pipeline, flagged simulated)
 export function buildTestPayload(platform:Platform,acct:Row){
  const id=String(acct.payload.accountId||acct.payload.pageId||'TEST_ACCOUNT');const t=Date.now();const rid=Math.random().toString(36).slice(2,10);
  if(platform==='facebook')return {object:'page',entry:[{id,time:t,changes:[{field:'leadgen',value:{leadgen_id:`test_${rid}`,page_id:id,form_id:'TEST_FORM_1',ad_id:'TEST_AD_1',created_time:Math.floor(t/1000),

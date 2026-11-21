@@ -23,8 +23,7 @@ export default function OrgSetupView({refreshKey}:{refreshKey:number}){
  useEffect(()=>{api<Org>('/system/org').then(r=>{const o={...r};setSaved(o);setV(o);}).catch(e=>setErr(e.message));},[refreshKey]);
  const dirty=useMemo(()=>!!saved&&Object.keys(v).some(k=>v[k]!==saved[k]),[v,saved]);
  const set=(k:string,val:string)=>setV(o=>({...o,[k]:val}));
- // preview colours straight away; go back to the saved ones if the person leaves without saving
- useEffect(()=>{if(saved)applyTheme(v);},[v.org_primary_color,v.org_accent_color]); // eslint-disable-line
+ useEffect(()=>{if(saved)applyTheme(v);},[v.org_primary_color,v.org_accent_color]);
  useEffect(()=>()=>{if(saved)applyTheme(saved);},[saved]);
 
  const pickLogo=(f?:File)=>{if(!f)return;if(f.size>250*1024){toast.push('err','Please choose an image under 250 KB');return;}

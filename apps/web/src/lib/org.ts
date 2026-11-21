@@ -2,13 +2,11 @@
 import {useEffect,useState} from 'react';
 import {api} from './api';
 
-// Organization name, logo, colours … always come from the server (GET /api/system/org); nothing is stored in the browser.
 export type Org=Record<string,string>;
 
 let cache:Org|null=null;const listeners=new Set<(o:Org)=>void>();
 const rgb=(hex:string)=>{const m=/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex||'');return m?`${parseInt(m[1],16)} ${parseInt(m[2],16)} ${parseInt(m[3],16)}`:null;};
 
-// Brand colours are CSS variables, so every "teal" / "gold" element in the app follows the chosen colours.
 export function applyTheme(o:Org){
  if(typeof document==='undefined')return;
  const p=rgb(o.org_primary_color),a=rgb(o.org_accent_color);const st=document.documentElement.style;
@@ -20,7 +18,7 @@ export function setOrg(o:Org){cache={...o};applyTheme(cache);listeners.forEach(l
 export function useOrg(enabled=true):Org{
  const [o,setO]=useState<Org>({});
  useEffect(()=>{if(!enabled)return;
-  if(cache)setO(cache); // already loaded in this page session (kept in memory only)
+  if(cache)setO(cache);
   const l=(x:Org)=>setO(x);listeners.add(l);
   api<Org>('/system/org').then(r=>setOrg(r)).catch(()=>{});return()=>{listeners.delete(l);};},[enabled]);
  return o;

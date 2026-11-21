@@ -1,5 +1,3 @@
-// Organization setup: name, logo, brand colours, contact and business details.
-// Stored as ordinary "settings" records so existing features (VAT, currency, invoice prefix) keep working.
 import {Actor} from './store';
 import {HttpError} from './record.service';
 import {sys,findAll,patchRow} from './hooks.service';
@@ -37,7 +35,7 @@ export async function saveOrg(input:Record<string,any>,actor:Actor){
   if(f.kind==='color'&&!/^#[0-9a-fA-F]{6}$/.test(v))throw new HttpError(400,'Colours must look like #17343B');
   if(f.kind==='number'){const n=Number(v||0);if(!isFinite(n)||n<0||n>100)throw new HttpError(400,'VAT must be between 0 and 100');v=String(n);}
   if(f.kind==='email'&&v&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))throw new HttpError(400,'That email address does not look right');
-  if(f.kind==='logo'&&!v)v=f.def; // an emptied logo goes back to the built-in one
+  if(f.kind==='logo'&&!v)v=f.def;
   if(f.kind==='logo'&&v!==f.def&&!/^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,/.test(v))throw new HttpError(400,'The logo must be a PNG, JPG, WebP or SVG image');
   if(f.key==='org_name'&&!v)throw new HttpError(400,'Organization name is required');
   if(v.length>f.max)throw new HttpError(400,f.kind==='logo'?'The logo is too large (max about 250 KB)':`${f.key.replace(/_/g,' ')} is too long`);

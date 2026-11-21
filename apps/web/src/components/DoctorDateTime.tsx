@@ -4,9 +4,6 @@ import {createPortal} from 'react-dom';
 import {CalendarDays,ChevronLeft,ChevronRight,Loader2} from 'lucide-react';
 import {api} from '@/lib/api';
 
-// Appointment date + time picker for one doctor. Only the days the doctor can be booked are active; the rest are
-// greyed out with the reason (not a working day, leave, holiday, blocked). Data: GET /api/system/doctor-availability,
-// which reads the doctor's schedules and appointments from MySQL using the same rules as the booking check.
 type Day={available:boolean;reason?:string;windows:[string,string][];booked:{start:string;minutes:number}[]};
 type Avail={slotMinutes:number;hoursSet:boolean;days:Record<string,Day>};
 
@@ -26,21 +23,19 @@ export default function DoctorDateTime({id,doctor,value,onChange,disabled,requir
  const btn=useRef<HTMLButtonElement>(null);const box=useRef<HTMLDivElement>(null);const [pos,setPos]=useState<{top:number;left:number}|null>(null);
  const today=ymd(new Date());const key=`${doctor}|${exclude||''}|${ymd(month)}`;const cur=data[key];
 
- // the 6-week grid shown for this month
  const grid=useMemo(()=>{const first=new Date(month);first.setDate(1-month.getDay());return Array.from({length:42},(_,i)=>{const d=new Date(first);d.setDate(first.getDate()+i);return d;});},[month]);
  useEffect(()=>{if(!open||!doctor||data[key])return;setErr('');
   api<Avail>(`/system/doctor-availability?doctor=${encodeURIComponent(doctor)}&from=${ymd(grid[0])}&to=${ymd(grid[41])}${exclude?`&exclude=${encodeURIComponent(exclude)}`:''}`)
    .then(r=>setData(x=>({...x,[key]:r}))).catch(e=>setErr(e.message));},[open,doctor,key,grid,exclude,data]);
- // place the panel under the field (or above it when there is no room), on top of everything
  const place=()=>{const r=btn.current?.getBoundingClientRect();const el=box.current;if(!r||!el)return;const h=el.offsetHeight,w=el.offsetWidth,pad=8;
   const top=r.bottom+6+h<=window.innerHeight-pad?r.bottom+6:Math.max(pad,r.top-6-h);setPos({top,left:Math.min(Math.max(pad,r.left),window.innerWidth-w-pad)});};
- React.useLayoutEffect(()=>{if(open)place();},[open,cur,pick]); // eslint-disable-line
+ React.useLayoutEffect(()=>{if(open)place();},[open,cur,pick]);
  useEffect(()=>{if(!open)return;const out=(e:MouseEvent)=>{if(!btn.current?.contains(e.target as Node)&&!box.current?.contains(e.target as Node))setOpen(false);};
   const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};const re=()=>place();
   document.addEventListener('mousedown',out);document.addEventListener('keydown',esc);window.addEventListener('resize',re);window.addEventListener('scroll',re,true);
-  return()=>{document.removeEventListener('mousedown',out);document.removeEventListener('keydown',esc);window.removeEventListener('resize',re);window.removeEventListener('scroll',re,true);};},[open]); // eslint-disable-line
+  return()=>{document.removeEventListener('mousedown',out);document.removeEventListener('keydown',esc);window.removeEventListener('resize',re);window.removeEventListener('scroll',re,true);};},[open]);
 
- const mine=Object.entries(data).filter(([k])=>k.startsWith(`${doctor}|${exclude||''}|`)).map(([,a])=>a); // months loaded for this doctor
+ const mine=Object.entries(data).filter(([k])=>k.startsWith(`${doctor}|${exclude||''}|`)).map(([,a])=>a);
  const dayOf=(d:string)=>mine.find(a=>a.days[d])?.days[d];
  const slotsFor=(d:string)=>{const info=dayOf(d);const a=mine.find(x=>x.days[d]);if(!info||!info.available||!a)return [];
   const step=a.slotMinutes||30;const now=new Date();const nowM=now.getHours()*60+now.getMinutes();const out:{t:string;why?:string}[]=[];
@@ -55,7 +50,6 @@ export default function DoctorDateTime({id,doctor,value,onChange,disabled,requir
   <button ref={btn} id={id} type='button' disabled={disabled} aria-haspopup='dialog' aria-expanded={open} onClick={()=>{if(!open){setPick(vDate);if(vDate)setMonth(new Date(+vDate.slice(0,4),+vDate.slice(5,7)-1,1));}setOpen(o=>!o);}}
    className={`field w-full flex items-center justify-between gap-2 text-left ${v?'':'text-slate-400'}`}>
    <span>{v?`${new Date(vDate+'T00:00').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'})} · ${ampm(vTime)}`:'Choose date and time'}</span><CalendarDays size={16} className='text-slate-500 shrink-0'/></button>
-  {/* keeps the browser's "required" check working */}
   <input tabIndex={-1} aria-hidden required={required} value={v} onChange={()=>{}} className='absolute inset-0 opacity-0 pointer-events-none'/>
   {v&&selInfo&&!selInfo.available&&<p className='text-[12px] text-red-600 mt-1'>{doctor} is not available on this day ({selInfo.reason}). Choose another day.</p>}
 

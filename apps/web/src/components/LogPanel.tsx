@@ -2,13 +2,10 @@
 import {useMeta} from '@/lib/meta';
 import {useState} from 'react';
 import {useRouter} from 'next/navigation';
-import {Check,CalendarPlus,ArrowRight} from 'lucide-react';
+import {CalendarPlus,ArrowRight} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useToast} from './ui';
 
-// Inline "call result" panel. Fewest clicks possible:
-//  • no luck (No answer / Busy / Switched off): ONE tap saves it and books the retry
-//  • they answered: tap the result → tap a ready phrase (or type) → Save   (3 taps)
 export type PLead={id:string;name:string;status:string};
 const pad=(n:number)=>String(n).padStart(2,'0');
 const at=(plusMin:number)=>{const d=new Date(Date.now()+plusMin*60000);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;};
@@ -48,7 +45,6 @@ export default function LogPanel({lead,taskId,taskTitle,onSaved,onCancel}:{lead:
    <p className={lbl}>HOW DID IT GO?{taskTitle&&<span className='ml-2 font-normal tracking-normal text-muted normal-case'>· {taskTitle}</span>}</p>
    <div className='inline-flex rounded-lg bg-slate-100 p-0.5' role='group' aria-label='Channel'>{(['Phone','WhatsApp'] as const).map(c=><button type='button' key={c} aria-pressed={channel===c} onClick={()=>{setChannel(c);setOutcome('');}} className={`px-2.5 py-1 rounded-md text-[12px] ${channel===c?'bg-white shadow-sm text-teal font-semibold':'text-muted'}`}>{c}</button>)}</div></div>
 
-  {/* 1 — result */}
   {chat?<div className='flex flex-wrap gap-2'>
     {chatOutcomes.map(([v,l,t])=><button type='button' key={v} disabled={busy} aria-pressed={outcome===v} onClick={()=>choose(v)} className={big(outcome===v,t)}>{l}</button>)}
     <button type='button' disabled={busy} onClick={()=>send('WhatsApp - No reply',{next:''})} className={big(false,'teal')}>No reply yet <span className='text-[11px] text-muted'>· saves</span></button></div>
@@ -58,7 +54,6 @@ export default function LogPanel({lead,taskId,taskTitle,onSaved,onCancel}:{lead:
     {MISSED.map(([v,l])=><button type='button' key={v} disabled={busy} onClick={()=>send(v,{next:''})} className={small(false)}>{l}</button>)}
     <button type='button' disabled={busy} onClick={()=>send('Wrong number')} className={small(false,'bad')}>Wrong number</button></div></>}
 
-  {/* 2 — what was said: ready phrases + free text */}
   {spoke&&<div className='space-y-3.5 rounded-2xl bg-slate-50/70 border border-slate-100 p-3.5'>
    <div><p className={`${lbl} mb-1.5`}>WHAT WAS SAID <span className='text-red-600'>*</span></p>
     <div className='flex flex-wrap gap-1.5 mb-2'>{(PHRASES[outcome]||[]).map(p=><button type='button' key={p} onClick={()=>addPhrase(p)} className={`px-2.5 py-1 rounded-full border text-[12.5px] transition ${note.includes(p)?'bg-teal/10 border-teal text-teal':'bg-white border-slate-200 text-ink/80 hover:border-gold'}`}>+ {p}</button>)}</div>

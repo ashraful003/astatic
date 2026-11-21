@@ -6,7 +6,6 @@ import {useAuth} from '@/components/AuthProvider';
 import {api} from '@/lib/api';
 import {money,pretty} from '@/lib/format';
 
-// "My profile": the signed-in person's own account and staff record, read from MySQL (GET /api/auth/profile).
 type Profile={account:{id:string;name:string;email:string;role:string;status:string;branch:string|null;lastLogin:string|null;createdAt:string|null;mfaEnabled:boolean};
  staff:null|Record<string,any>};
 const when=(iso?:string|null)=>iso?new Date(iso).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';

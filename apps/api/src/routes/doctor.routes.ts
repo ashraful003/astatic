@@ -1,30 +1,34 @@
 import {Router,Request,Response,NextFunction} from 'express';
 import {auth} from '../middleware/auth';
-import {allRecords,createRecord,HttpError} from '../services/record.service';
+import {allRecords,createRecord,getRecord,HttpError} from '../services/record.service';
+import {can} from '../services/permissions';
+import {patchRow} from '../services/hooks.service';
 import {runAction} from '../services/action.service';
 import {clinicToday,clinicNow} from '../services/clock';
 import {audit} from '../services/audit.service';
 import {Actor} from '../services/store';
 
-// Doctor portal: "my patients" and a one-screen visit (notes + treatment + prescription).
 const router=Router();router.use(auth);
 const wrap=(fn:(req:Request,res:Response)=>Promise<any>)=>(req:Request,res:Response,next:NextFunction)=>fn(req,res).catch((e:any)=>{
  if(e instanceof HttpError)return res.status(e.status).json({message:e.message});
- console.error(e);res.status(500).json({message:'Internal server error'});
+ next(e);
 });
 const lc=(v:any)=>String(v??'').trim().toLowerCase();
 const same=(a:any,b:any)=>lc(a)!==''&&lc(a)===lc(b);
-// the doctor themself; an admin may look at a doctor's portal with ?doctor=Name
 function who(req:Request):{actor:Actor;name:string}{
  const u=req.user!;
  if(u.role==='doctor')return {actor:u as any,name:String(u.name||'')};
  if(['super_admin','clinic_admin','branch_manager'].includes(u.role)){const n=String(req.query.doctor||req.body?.doctor||'');if(!n)throw new HttpError(400,'Choose a doctor');return {actor:u as any,name:n};}
  throw new HttpError(403,'This page is for doctors');
 }
-// "Consultant Dermatologist · MBBS, FCPS · BMDC 12345" printed under the signature
 async function docInfo(actor:Actor,name:string){
  const st=(await allRecords('staff',actor)).find(s=>s.payload.role==='doctor'&&same(s.payload.name,name));
  return st?[st.payload.designation,st.payload.qualifications,st.payload.licenseNo?`Reg. ${st.payload.licenseNo}`:''].filter(Boolean).join(' · '):'';
+}
+async function docProfile(actor:Actor,name:string){
+ const st=(await allRecords('staff',actor)).find(s=>s.payload.role==='doctor'&&same(s.payload.name,name));const p=st?.payload||{};
+ const clean=(v:any)=>{const s=String(v??'').trim();return /^(Qualifications|License No|Languages)\s*\d*$/i.test(s)?'':s;};
+ return {name:p.name||name,designation:clean(p.designation),qualifications:clean(p.qualifications),specialty:clean(p.specialty),licenseNo:clean(p.licenseNo),phone:clean(p.phone),email:clean(p.email)};
 }
 const age=(dob:any)=>{const d=String(dob||'').slice(0,10);if(!d)return null;const b=new Date(d+'T00:00');return isNaN(+b)?null:Math.floor((Date.now()-+b)/31557600000);};
 
@@ -39,19 +43,16 @@ router.get('/patients',wrap(async(req,res)=>{
   return {id:p.id,name:p.payload.name,code:p.payload.patientCode||'',age:age(p.payload.dateOfBirth),gender:p.payload.gender||'',phone:p.payload.phone||'',allergies:p.payload.allergies||'',alerts:p.payload.alerts||'',
    assignedDoctor:p.payload.assignedDoctor||'',today:t?{time:String(t.payload.dateTime||'').slice(11,16),service:t.payload.service||'',status:t.status}:null,visits:visits.length,lastVisit:visits[0]?String(visits[0].payload.visitDate||visits[0].created_at).slice(0,10):''};
  });
- // today's patients first (by time), then the rest by name
  list.sort((a,b)=>a.today&&b.today?a.today.time.localeCompare(b.today.time):a.today?-1:b.today?1:String(a.name).localeCompare(String(b.name)));
  res.json({doctor:name,date:today,patients:list});
 }));
 
-// every active doctor, for an admin previewing a doctor's portal (no list-size limit)
 router.get('/doctors',wrap(async(req,res)=>{
  if(!['super_admin','clinic_admin','branch_manager'].includes(req.user!.role))throw new HttpError(403,'Admins only');
  const staff=await allRecords('staff',req.user as any);
  res.json({doctors:[...new Set(staff.filter(s=>s.payload.role==='doctor'&&s.status==='active').map(s=>String(s.payload.name||'')).filter(Boolean))].sort((x,y)=>x.localeCompare(y))});
 }));
 
-// names only, for the medicine and treatment pick-lists
 router.get('/lookups',wrap(async(req,res)=>{
  const {actor}=who(req);
  const [prods,svcs]=await Promise.all([allRecords('products',actor),allRecords('services',actor)]);
@@ -66,11 +67,10 @@ router.get('/patients/:id',wrap(async(req,res)=>{
  const [enc,rx,plans,files,consents]=await Promise.all([allRecords('encounters',actor),allRecords('prescriptions',actor),allRecords('treatmentplans',actor),allRecords('patientfiles',actor),allRecords('consents',actor)]);
  const encounters=enc.filter(mineOf).sort((a,b)=>String(b.payload.visitDate||b.created_at).localeCompare(String(a.payload.visitDate||a.created_at))).map(e=>({id:e.id,status:e.status,...e.payload,activity:undefined}));
  const pres=rx.filter(mineOf).map(r=>({id:r.id,status:r.status,...r.payload,activity:undefined})).sort((x:any,y:any)=>(x.lineNo||0)-(y.lineNo||0));
- res.json({doctorInfo:await docInfo(actor,who(req).name),patient:{id:p.id,...p.payload,activity:undefined,age:age(p.payload.dateOfBirth)},encounters,prescriptions:pres,
+ res.json({doctorInfo:await docInfo(actor,who(req).name),doctorProfile:await docProfile(actor,who(req).name),patient:{id:p.id,...p.payload,activity:undefined,age:age(p.payload.dateOfBirth)},encounters,prescriptions:pres,
   plans:plans.filter(mineOf).map(r=>({id:r.id,status:r.status,...r.payload,activity:undefined})),files:files.filter(mineOf).length,consents:consents.filter(mineOf).map(r=>({id:r.id,status:r.status,...r.payload,activity:undefined}))});
 }));
 
-// One save = visit notes + treatment plan + prescription (one line per medicine), all linked to the same visit.
 router.post('/visit',wrap(async(req,res)=>{
  const {actor,name}=who(req);const b=req.body||{};
  const patients=await allRecords('patients',actor);const p=patients.find(x=>x.id===b.patientId);if(!p)throw new HttpError(404,'Patient not found');
@@ -80,17 +80,47 @@ router.post('/visit',wrap(async(req,res)=>{
  if(meds.length>20)throw new HttpError(400,'Too many medicines in one prescription (20 maximum).');
  if(p.status!=='active')throw new HttpError(409,'This patient record is not active.');
  for(const k of ['symptoms','diagnosis','observations','advice','notes','planNotes'])if(String(b[k]||'').length>4000)throw new HttpError(400,`The ${k} text is too long (4000 characters maximum).`);
- const patient=p.payload.name;const visitDate=clinicNow();
- const enc=await createRecord('encounters',{patient,doctor:name,visitDate,symptoms:String(b.symptoms||'').trim()||'Not recorded',diagnosis:String(b.diagnosis||'').trim()||'Not recorded',observations:String(b.observations||''),treatmentPlan:proc?`${proc}${b.sessions?` · ${b.sessions} session(s)`:''}`:'',notes:String(b.advice||b.notes||'')},actor,{system:true}); // system: lets the read-only advice/notes field be stored (every other field is built here, not taken from the request)
+ const patient=p.payload.name;let visitDate=clinicNow();let enc:any;
+ if(b.encounterId){
+  enc=await getRecord('encounters',String(b.encounterId),actor);if(!enc)throw new HttpError(404,'Visit not found');
+  if(!same(enc.payload.patient,patient))throw new HttpError(409,'This visit belongs to a different patient.');
+  visitDate=String(enc.payload.visitDate||visitDate);const adv=String(b.advice||b.notes||'').trim();
+  const patch:any={};const treat=proc?`${proc}${b.sessions?` · ${b.sessions} session(s)`:''}`:'';
+  if(enc.status==='draft'){if(String(b.symptoms||'').trim())patch.symptoms=String(b.symptoms).trim();if(String(b.diagnosis||'').trim())patch.diagnosis=String(b.diagnosis).trim();
+   if(!String(enc.payload.symptoms||'').trim()&&!patch.symptoms)patch.symptoms='Not recorded';if(!String(enc.payload.diagnosis||'').trim()&&!patch.diagnosis)patch.diagnosis='Not recorded';}
+  if(treat)patch.treatmentPlan=[enc.payload.treatmentPlan,treat].filter(Boolean).join('; ');
+  if(adv)patch.notes=[enc.payload.notes,adv].filter(Boolean).join(String.fromCharCode(10));
+  enc=await patchRow(enc,patch,actor,['Prescription added',`${meds.length} medicine(s)${proc?' + treatment':''}`]);
+ }
+ else enc=await createRecord('encounters',{patient,doctor:name,visitDate,symptoms:String(b.symptoms||'').trim()||'Not recorded',diagnosis:String(b.diagnosis||'').trim()||'Not recorded',observations:String(b.observations||''),treatmentPlan:proc?`${proc}${b.sessions?` · ${b.sessions} session(s)`:''}`:'',notes:String(b.advice||b.notes||'')},actor,{system:true});
+ const doctorName=String(enc.payload.doctor||name);
+ const startLine=b.encounterId?(await allRecords('prescriptions',actor)).filter(r=>String(r.payload.encounter||'')===enc.id).length:0;
  const rxRows:any[]=[];
- for(const [i,m] of meds.entries())rxRows.push(await createRecord('prescriptions',{patient,doctor:name,medicine:String(m.medicine).slice(0,120),dose:String(m.dose||'').slice(0,60),frequency:String(m.frequency||'').slice(0,60),duration:String(m.duration||'').slice(0,60),instructions:String(m.instructions||'').slice(0,300),encounter:enc.id,lineNo:i+1},actor,{system:true})); // lineNo keeps the order the doctor wrote them in
+ for(const [i,m] of meds.entries())rxRows.push(await createRecord('prescriptions',{patient,doctor:doctorName,medicine:String(m.medicine).slice(0,120),dose:String(m.dose||'').slice(0,60),frequency:String(m.frequency||'').slice(0,60),duration:String(m.duration||'').slice(0,60),instructions:String(m.instructions||'').slice(0,300),encounter:enc.id,lineNo:startLine+i+1},actor,{system:true}));
  let plan:any=null;
- if(proc)plan=await createRecord('treatmentplans',{patient,doctor:name,procedure:proc.slice(0,160),sessions:Number(b.sessions)||1,instructions:String(b.planNotes||'').slice(0,500),followUpDate:/^\d{4}-\d{2}-\d{2}$/.test(String(b.followUpDate||''))?b.followUpDate:undefined,encounter:enc.id},actor);
- // sign the visit so it is part of the medical record
- let finalized=false;try{await runAction('encounters',enc.id,'finalize',{},actor);finalized=true;}catch{/* stays a draft the doctor can finish from Clinical Records */}
+ if(proc)plan=await createRecord('treatmentplans',{patient,doctor:doctorName,procedure:proc.slice(0,160),sessions:Number(b.sessions)||1,instructions:String(b.planNotes||'').slice(0,500),followUpDate:/^\d{4}-\d{2}-\d{2}$/.test(String(b.followUpDate||''))?b.followUpDate:undefined,encounter:enc.id},actor);
+ let finalized=enc.status!=='draft';if(!finalized){try{await runAction('encounters',enc.id,'finalize',{},actor);finalized=true;}catch{}}
  await audit(actor.id,actor.branchId,'DOCTOR_VISIT','encounters',enc.id,{patient,medicines:meds.length,treatment:!!proc});
- res.status(201).json({ok:true,finalized,encounterId:enc.id,visitDate,doctor:name,doctorInfo:await docInfo(actor,name),patient:{id:p.id,name:patient,code:p.payload.patientCode||'',age:age(p.payload.dateOfBirth),gender:p.payload.gender||'',phone:p.payload.phone||''},
-  diagnosis:String(b.diagnosis||''),symptoms:String(b.symptoms||''),advice:String(b.advice||b.notes||''),followUpDate:b.followUpDate||'',treatment:proc?{procedure:proc,sessions:Number(b.sessions)||1}:null,
+ res.status(201).json({ok:true,finalized,encounterId:enc.id,visitDate,doctor:doctorName,doctorInfo:await docInfo(actor,doctorName),doctorProfile:await docProfile(actor,doctorName),patient:{id:p.id,name:patient,code:p.payload.patientCode||'',age:age(p.payload.dateOfBirth),gender:p.payload.gender||'',phone:p.payload.phone||'',address:p.payload.address||'',bloodGroup:p.payload.bloodGroup||'',allergies:p.payload.allergies||''},
+  diagnosis:String(enc.payload.diagnosis||b.diagnosis||''),symptoms:String(enc.payload.symptoms||b.symptoms||''),advice:String(enc.payload.notes||b.advice||b.notes||''),followUpDate:b.followUpDate||'',treatment:proc?{procedure:proc,sessions:Number(b.sessions)||1}:null,
   medicines:rxRows.map(r=>({id:r.id,medicine:r.payload.medicine,dose:r.payload.dose,frequency:r.payload.frequency,duration:r.payload.duration,instructions:r.payload.instructions})),planId:plan?.id||null});
+}));
+router.get('/rx/:kind/:id',wrap(async(req,res)=>{
+ const kind=String(req.params.kind);if(!['prescriptions','encounters'].includes(kind))throw new HttpError(404,'Unknown record type');
+ const actor=req.user! as Actor;if(!(await can(actor.role,kind,'view')))throw new HttpError(403,'Your role cannot open prescriptions');
+ const rec=await getRecord(kind,String(req.params.id),actor);if(!rec)throw new HttpError(404,'Record not found');
+ const encId=kind==='encounters'?rec.id:String(rec.payload.encounter||'');
+ const enc=encId?(kind==='encounters'?rec:await getRecord('encounters',encId,actor)):null;
+ const all=await allRecords('prescriptions',actor);
+ const meds=(encId?all.filter(r=>String(r.payload.encounter||'')===encId&&r.status!=='cancelled'):[rec]).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
+ const patientName=String(enc?.payload.patient||rec.payload.patient||'');const doctor=String(enc?.payload.doctor||rec.payload.doctor||'');
+ const pat=(await allRecords('patients',actor)).find(p=>same(p.payload.name,patientName));const pp=pat?.payload||{};
+ const plan=encId?(await allRecords('treatmentplans',actor)).find(t=>String(t.payload.encounter||'')===encId):null;
+ res.json({doctor,doctorInfo:await docInfo(actor,doctor),doctorProfile:await docProfile(actor,doctor),visitDate:String(enc?.payload.visitDate||rec.created_at),
+  patient:{name:patientName,code:pp.patientCode||'',age:age(pp.dateOfBirth),gender:pp.gender||'',phone:pp.phone||'',address:pp.address||'',bloodGroup:pp.bloodGroup||'',allergies:pp.allergies||''},
+  symptoms:String(enc?.payload.symptoms||''),diagnosis:String(enc?.payload.diagnosis||''),advice:String(enc?.payload.notes||''),
+  followUpDate:String(plan?.payload.followUpDate||''),treatment:plan?{procedure:plan.payload.procedure,sessions:Number(plan.payload.sessions)||1}:null,
+  medicines:(kind==='prescriptions'&&!meds.length?[rec]:meds).map(r=>({medicine:r.payload.medicine||'',dose:r.payload.dose||'',frequency:r.payload.frequency||'',duration:r.payload.duration||'',instructions:r.payload.instructions||''})),
+  rxNo:String(encId||rec.id).slice(0,8).toUpperCase()});
 }));
 export default router;

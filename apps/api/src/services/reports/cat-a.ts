@@ -1,12 +1,9 @@
-import {Row} from '../store';
-import {add,L,G,S,M,cnt,sumM,col,T,n,r2,pc,avg,lc,same,group,statusIs,isSocial,cdate,today,addDays,normPhone,Out} from './engine';
-import {IV,PAID,EXP,DONE,kv,invLines,visitsMap,slaMinutes,msgs,responses,median,minsBetween,nm,dateOf} from './helpers';
+import {add,L,G,S,M,cnt,sumM,col,T,n,r2,pc,avg,lc,same,group,statusIs,cdate,today,addDays,Out} from './engine';
+import {IV,PAID,EXP,DONE,kv,invLines,visitsMap,median,nm,dateOf} from './helpers';
 
-const NEXT=['appointment_booked','visited','converted'];
-const OPEN_LEAD=(r:Row)=>!['converted','lost','archived'].includes(r.status);
+const NEXT=['appointment_booked','visited','consultation_completed','offered','converted'];
 const sharePct=(res:string)=>M('share','Share %',(rs,c)=>pc(rs.length,c.rows(res).length),'pct','none');
 
-// ═════════ 1. Executive Dashboard
 add(
  {key:'exec-overall',cat:'executive',title:'Overall Business Performance Report',perm:'expenses',desc:'One-page view of revenue, cost, sales funnel and operations',run:async c=>{
   await c.need('invoices','payments','expenses','leads','customers','appointments','patients','customerpackages','packageledger');
@@ -29,18 +26,17 @@ add(
  S('exec-yoy','executive','Year-over-Year Growth Report','expenses','year',[{res:'payments',where:PAID,metrics:[sumM('revenue','Revenue (collected)','amount')]},{res:'expenses',where:EXP,metrics:[sumM('expense','Expenses','amount')]},{res:'leads',metrics:[cnt('Leads','leads')]},{res:'customers',metrics:[cnt('New customers','customers')]}],{growth:'revenue',chartY:['revenue','expense'],chartType:'bar',span:1100,desc:'Compares calendar years (default span: last 3 years)'}),
 );
 
-// ═════════ 2. Lead & CRM
 const leadCols=[col('name','Lead'),col('phone','Phone'),col('source','Source'),col('owner','Owner'),col('priority','Priority'),col('status','Status','status'),col('created','Created','date')];
 add(
  L('lead-new','lead-crm','New Leads Report','leads','leads',[...leadCols,col('campaign','Campaign')],{where:r=>r.status!=='archived',pie:'source',cards:[{label:'Today',f:rs=>rs.filter(r=>cdate(r)===today()).length,type:'num'}]}),
- G('lead-source','lead-crm','Source-wise Lead Report','leads','leads',{label:'Source',by:r=>nm(r.payload.source),metrics:[cnt('Leads'),M('contacted','Contacted',rs=>rs.filter(r=>r.status!=='new').length),M('booked','Appointment stage',rs=>rs.filter(r=>NEXT.includes(r.status)).length),M('converted','Converted',rs=>rs.filter(statusIs('converted')).length),M('lost','Lost',rs=>rs.filter(statusIs('lost')).length),M('rate','Conversion %',rs=>pc(rs.filter(statusIs('converted')).length,rs.length),'pct','avg')],chartY:['count','converted']}),
+ G('lead-source','lead-crm','Source-wise Lead Report','leads','leads',{label:'Source',by:r=>nm(r.payload.source),metrics:[cnt('Leads'),M('contacted','Contacted',rs=>rs.filter(r=>!['new','assigned'].includes(r.status)).length),M('booked','Appointment stage',rs=>rs.filter(r=>NEXT.includes(r.status)).length),M('converted','Converted',rs=>rs.filter(statusIs('converted')).length),M('lost','Lost',rs=>rs.filter(statusIs('lost')).length),M('rate','Conversion %',rs=>pc(rs.filter(statusIs('converted')).length,rs.length),'pct','avg')],chartY:['count','converted']}),
  G('lead-status','lead-crm','Lead Status Report','leads','leads',{label:'Status',by:r=>r.status,metrics:[cnt('Leads'),sharePct('leads')],chart:'pie',chartY:['count']}),
  {key:'lead-pipeline',cat:'lead-crm',title:'Lead Pipeline Report',perm:'leads',run:async c=>{
-  await c.need('leads');const stages=['new','contacted','interested','consultation_requested','appointment_booked','visited','converted'];const rs=c.rows('leads');const lost=rs.filter(statusIs('lost')).length;
+  await c.need('leads');const stages=['new','assigned','contacted','interested','follow_up','appointment_booked','visited','consultation_completed','offered','converted'];const rs=c.rows('leads');const lost=rs.filter(statusIs('lost')).length;
   const rows=stages.map((s,i)=>{const at=rs.filter(statusIs(s)).length;const reached=rs.filter(r=>stages.indexOf(r.status)>=i).length;return {stage:s.replace(/_/g,' '),at,reached,reachPct:pc(reached,rs.length),drop:i?pc(rs.filter(r=>stages.indexOf(r.status)>=i-1).length-reached,Math.max(1,rs.filter(r=>stages.indexOf(r.status)>=i-1).length)):0};});
   rows.push({stage:'lost',at:lost,reached:lost,reachPct:pc(lost,rs.length),drop:0});
   return {summary:[{label:'Leads',value:rs.length,type:'num'},{label:'Converted',value:rs.filter(statusIs('converted')).length,type:'num'},{label:'Lost',value:lost,type:'num'},{label:'Win rate',value:pc(rs.filter(statusIs('converted')).length,rs.length),type:'pct'}],columns:[col('stage','Stage'),col('at','Currently here','num'),col('reached','Reached this stage or later','num'),col('reachPct','% of all leads','pct'),col('drop','Drop-off from previous %','pct')],rows,chart:{type:'bar',x:'stage',y:['reached']}};}},
- G('lead-employee','lead-crm','Employee-wise Lead Performance','leads','leads',{label:'Employee',by:r=>T(r.payload.owner)||'Unassigned',uses:['tasks'],metrics:[cnt('Leads'),M('contacted','Contacted',rs=>rs.filter(r=>r.status!=='new').length),M('booked','Booked',rs=>rs.filter(r=>NEXT.includes(r.status)).length),M('converted','Converted',rs=>rs.filter(statusIs('converted')).length),M('rate','Conversion %',rs=>pc(rs.filter(statusIs('converted')).length,rs.length),'pct','avg'),M('tasks','Follow-ups done',(rs,c)=>c.live('tasks',t=>t.status==='completed'&&same(t.payload.assignee,rs[0].payload.owner)).length)],chartY:['count','converted']}),
+ G('lead-employee','lead-crm','Employee-wise Lead Performance','leads','leads',{label:'Employee',by:r=>T(r.payload.owner)||'Unassigned',uses:['tasks'],metrics:[cnt('Leads'),M('contacted','Contacted',rs=>rs.filter(r=>!['new','assigned'].includes(r.status)).length),M('booked','Booked',rs=>rs.filter(r=>NEXT.includes(r.status)).length),M('converted','Converted',rs=>rs.filter(statusIs('converted')).length),M('rate','Conversion %',rs=>pc(rs.filter(statusIs('converted')).length,rs.length),'pct','avg'),M('tasks','Follow-ups done',(rs,c)=>c.live('tasks',t=>t.status==='completed'&&same(t.payload.assignee,rs[0].payload.owner)).length)],chartY:['count','converted']}),
  L('lead-followup-overdue','lead-crm','Overdue Follow-up Report','leads','tasks',[col('title','Task'),col('relatedTo','Lead / customer'),col('assignee','Assignee'),col('dueDate','Was due'),col('daysLate','Days late','num'),col('priority','Priority')],{date:false,where:r=>r.status==='pending'&&T(r.payload.dueDate)<new Date().toISOString().slice(0,16),sort:(a,b)=>T(a.payload.dueDate).localeCompare(T(b.payload.dueDate)),extra:r=>({daysLate:Math.max(0,Math.floor((Date.now()-Date.parse(T(r.payload.dueDate)))/864e5))}),pie:'assignee'}),
  L('lead-lost','lead-crm','Lost Leads Report','leads','leads',[col('name','Lead'),col('source','Source'),col('owner','Owner'),col('lostReason','Lost reason'),col('created','Created','date')],{where:statusIs('lost'),pie:'lostReason'}),
  S('lead-conversion-rate','lead-crm','Lead Conversion Rate','leads','month',[{res:'leads',metrics:[cnt('Leads','leads'),M('converted','Converted',rs=>rs.filter(statusIs('converted')).length),M('lost','Lost',rs=>rs.filter(statusIs('lost')).length)]}],{derived:[{k:'rate',l:'Conversion %',t:'pct',f:r=>pc(n(r.converted),n(r.leads))}],chartY:['leads','converted'],chartType:'bar',span:365}),
@@ -51,7 +47,6 @@ add(
   return {summary:[{label:'Leads',value:rows.length,type:'num'},{label:'Leads with an appointment',value:w,type:'num'},{label:'Lead → appointment rate',value:pc(w,rows.length),type:'pct'}],columns:[col('name','Lead'),col('source','Source'),col('owner','Owner'),col('status','Lead status','status'),col('appointments','Appointments','num'),col('first','First appointment','date')],rows:rows.sort((a,b)=>b.appointments-a.appointments).slice(0,1000),chart:null,notes:['Matched on lead / linked customer name.']};}},
 );
 
-// ═════════ 4. Customer
 const custCols=[col('name','Customer'),col('phone','Phone'),col('email','Email'),col('source','Source'),col('vip','VIP'),col('lifetimeValue','Lifetime value','money'),col('status','Status','status')];
 add(
  L('cus-new','customer','New Customer Report','customers','customers',[...custCols,col('created','Joined','date')],{pie:'source',sort:(a,b)=>b.created_at.localeCompare(a.created_at)}),
@@ -78,6 +73,5 @@ add(
   rows.sort((a,b)=>a.birthday.localeCompare(b.birthday));
   return {summary:[{label:'Birthdays in range',value:rows.length,type:'num'},{label:'Today',value:rows.filter(r=>r.birthday===today()).length,type:'num'}],columns:[col('patient','Patient'),col('birthday','Birthday','date'),col('turns','Turning (age)','num'),col('dob','Date of birth','date'),col('phone','Phone')],rows,chart:null};}},
 );
-function segMatch(rule:string,c:Row){return T(rule).split('&').map(s=>s.trim()).filter(Boolean).every(part=>{const [k,...v]=part.split('=');const val=v.join('=').trim();const p=c.payload;switch(k.trim()){case 'tag':return (p.tags||[]).map(lc).includes(lc(val));case 'vip':return !!p.vip===(val==='true');case 'source':return same(p.source,val);case 'consent':return !!p.marketingConsent===(val==='true');case 'id':return c.id===val;default:return true;}});}
 void dateOf;void sumM;void kv;void median;
 export type {Out};

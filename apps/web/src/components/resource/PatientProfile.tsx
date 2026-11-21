@@ -6,7 +6,6 @@ import {Resource,Row} from '@/lib/meta';
 import LinkedRecord from './LinkedRecord';
 const ICON:Record<string,any>={Appointments:CalendarDays,Encounters:Stethoscope,Prescriptions:Pill,'Treatment plans':ClipboardList,Consents:FileCheck2,Files:ImageIcon,Invoices:Receipt};
 const Chip=({s}:{s:string})=><span className={`status ${tone(s)}`}>{pretty(s)}</span>;
-/** Patient profile: personal panel · section menu with counts · content (clinic EMR layout, Revere colours). */
 export default function PatientProfile({res,row,related,actions,onClose,onOpenRelated,onOpenCustomer,addNote}:{res:Resource;row:Row;related:any;actions:React.ReactNode;onClose:()=>void;onOpenCustomer?:()=>void;onOpenRelated:(resource:string,title:string)=>void;addNote?:React.ReactNode}){
  const SECTIONS:[string,string][]=[['Appointments','appointments'],['Encounters','encounters'],['Prescriptions','prescriptions'],['Treatment plans','treatmentplans'],['Consents','consents'],['Files','patientfiles'],['Invoices','invoices']];
  const got:any[]=related?.groups||[];const groups:any[]=SECTIONS.map(([label,resource])=>got.find(g=>g.label===label)||{label,resource,rows:[]});const [sel,setSel]=useState<string>('Overview');const [show,setShow]=useState<Record<string,boolean>>({});const [fo,setFo]=useState(false);

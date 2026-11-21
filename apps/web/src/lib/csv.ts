@@ -1,4 +1,3 @@
-// Minimal RFC-4180 CSV parser (quotes, commas, newlines inside quotes).
 export function parseCsv(text:string):string[][]{
  const rows:string[][]=[];let row:string[]=[];let cur='';let q=false;const s=text.replace(/^﻿/,'');
  for(let i=0;i<s.length;i++){const c=s[i];

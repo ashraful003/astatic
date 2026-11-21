@@ -1,23 +1,22 @@
-﻿import {Router} from 'express';import {auth} from '../middleware/auth';import {pool} from '../db/pool';
-import {getOrg,saveOrg} from '../services/orgsettings';import * as reorder from '../services/reorder.service';import {overview,distribute,setAutoAssign,agentReport} from '../services/distribution';import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
+﻿import {errorStatus} from '../db/errors';
+import {Router} from 'express';import {auth} from '../middleware/auth';import {pool} from '../db/pool';
+import {getOrg,saveOrg} from '../services/orgsettings';import * as reorder from '../services/reorder.service';import {overview,distribute,setAutoAssign,agentReport,saveSettings,reassign} from '../services/distribution';import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
 import {MODULES,resourceByKey} from '../modules/registry';import {listRecords} from '../services/record.service';
 const router=Router();
-// Search the whole workspace: every record type the user may view, any words in any order.
 router.get('/search',auth,async(req,res)=>{try{
  const q=String(req.query.q||'').trim();if(q.length<2)return res.json({hits:[]});
  const keys=[...new Set(MODULES.flatMap(m=>m.submodules.map(s=>s.resource)))];const hits:any[]=[];
  await Promise.all(keys.map(async k=>{try{const def=resourceByKey(k);if(!def||!(await can(req.user!.role,k,'view')))return;
-  const r=await listRecords(k,req.user!,q,'',1,4);for(const x of r.data)if(x.status!=='archived')hits.push({res:k,id:x.id,title:String(x.payload[def.titleField]??x.payload[def.columns[0]]??''),sub:String(x.payload[def.columns.find(c=>c!==def.titleField)||'']??''),status:x.status,type:def.singular});}catch{/* skip */}}));
- res.json({hits:hits.slice(0,40)});}catch(e:any){console.error(e);res.status(500).json({message:'Search failed'});}});
+  const r=await listRecords(k,req.user!,q,'',1,4);for(const x of r.data)if(x.status!=='archived')hits.push({res:k,id:x.id,title:String(x.payload[def.titleField]??x.payload[def.columns[0]]??''),sub:String(x.payload[def.columns.find(c=>c!==def.titleField)||'']??''),status:x.status,type:def.singular});}catch{}}));
+ res.json({hits:hits.slice(0,40)});}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Search failed'});}});
 router.get('/health',async(_req,res)=>{try{if(process.env.NODE_ENV!=='test')await pool.query('SELECT 1');res.json({status:'ok',service:'revere-api',database:process.env.NODE_ENV==='test'?'test-adapter':'connected'});}catch{res.status(503).json({status:'degraded',database:'unavailable'});}});
-router.get('/my-work',auth,async(req,res)=>{try{res.json(await myWork(req.user!,req.query.agent?String(req.query.agent):undefined));}catch(e:any){console.error(e);res.status(500).json({message:'Could not load your work'});}});
-router.get('/dashboard',auth,async(req,res)=>{try{res.json(await dashboard(req.user!,String(req.query.scope||'org')));}catch(e:any){console.error(e);res.status(500).json({message:'Could not build dashboard'});}});
-// Reports & Analytics: catalog (permission-aware), filter options, and the report runner
-router.get('/reports/catalog',auth,async(req,res)=>{try{res.json({categories:await reportCatalog(req.user!.role)});}catch(e:any){console.error(e);res.status(500).json({message:'Could not load reports'});}});
-router.get('/reports/options',auth,async(req,res)=>{try{res.json(await reportOptions(req.user!));}catch(e:any){console.error(e);res.status(500).json({message:'Could not load filter options'});}});
+router.get('/my-work',auth,async(req,res)=>{try{res.json(await myWork(req.user!,req.query.agent?String(req.query.agent):undefined));}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load your work'});}});
+router.get('/dashboard',auth,async(req,res)=>{try{res.json(await dashboard(req.user!,String(req.query.scope||'org')));}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not build dashboard'});}});
+router.get('/reports/catalog',auth,async(req,res)=>{try{res.json({categories:await reportCatalog(req.user!.role)});}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load reports'});}});
+router.get('/reports/options',auth,async(req,res)=>{try{res.json(await reportOptions(req.user!));}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load filter options'});}});
 router.get('/reports/run/:key',auth,async(req,res)=>{
  try{res.json(await runReport(String(req.params.key),req.query as any,req.user!));}
- catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(500).json({message:'Could not generate this report'});}
+ catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not generate this report'});}
 });
 router.get('/audit',auth,async(req,res)=>{
  if(!(await can(req.user!.role,'settings','view')))return res.status(403).json({message:'Not allowed'});
@@ -31,24 +30,22 @@ router.get('/integrations/status',auth,async(req,res)=>{
  const rows=await allRecords('integrations',req.user!);
  res.json({providers:rows.map(r=>({key:r.id,label:r.payload.name,configured:r.status==='configured',mode:r.status==='configured'?'credentials-saved':'adapter-ready'}))});
 });
-// Organization setup (everyone can read it to show the clinic name and colours; admins change it)
-// which days/times a doctor can be booked (used by the appointment date picker)
-router.get('/doctor-availability',auth,async(req,res)=>{try{const {doctorAvailability}=await import('../services/availability.service');res.json(await doctorAvailability(String(req.query.doctor||''),String(req.query.from||''),String(req.query.to||''),req.query.exclude?String(req.query.exclude):undefined));}catch(e:any){if(e?.status){res.status(e.status).json({message:e.message});return;}console.error(e);res.status(500).json({message:'Could not load the doctor availability'});}});
-router.get('/lists',auth,async(_req,res)=>{try{const {getLists}=await import('../services/applists.service');res.json(await getLists());}catch(e:any){console.error(e);res.status(500).json({message:'Could not load lists'});}});
-router.get('/org',auth,async(_req,res)=>{try{res.json(await getOrg());}catch(e:any){console.error(e);res.status(500).json({message:'Could not load organization settings'});}});
-router.put('/org',auth,async(req,res)=>{try{if(!['super_admin','clinic_admin'].includes(req.user!.role)){res.status(403).json({message:'Only admins can change the organization setup'});return;}res.json(await saveOrg(req.body||{},req.user!));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(500).json({message:'Could not save'});}});
-// Low-stock → supplier emails
+router.get('/doctor-availability',auth,async(req,res)=>{try{const {doctorAvailability}=await import('../services/availability.service');res.json(await doctorAvailability(String(req.query.doctor||''),String(req.query.from||''),String(req.query.to||''),req.query.exclude?String(req.query.exclude):undefined));}catch(e:any){if(e?.status){res.status(e.status).json({message:e.message});return;}console.error(e);res.status(errorStatus(e)).json({message:'Could not load the doctor availability'});}});
+router.get('/lists',auth,async(_req,res)=>{try{const {getLists}=await import('../services/applists.service');res.json(await getLists());}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load lists'});}});
+router.get('/org',auth,async(_req,res)=>{try{res.json(await getOrg());}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load organization settings'});}});
+router.put('/org',auth,async(req,res)=>{try{if(!['super_admin','clinic_admin'].includes(req.user!.role)){res.status(403).json({message:'Only admins can change the organization setup'});return;}res.json(await saveOrg(req.body||{},req.user!));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not save'});}});
 const STOCK_ROLES=['super_admin','clinic_admin','branch_manager','inventory_manager'];
 const needStock=(req:any,res:any)=>{if(!STOCK_ROLES.includes(req.user.role)){res.status(403).json({message:'Only inventory managers and admins can email suppliers'});return false;}return true;};
-router.get('/reorder',auth,async(req,res)=>{try{res.json({...(await reorder.overview()),canAct:STOCK_ROLES.includes(req.user!.role)});}catch(e:any){console.error(e);res.status(500).json({message:'Could not load low-stock data'});}});
-router.post('/reorder/send',auth,async(req,res)=>{try{if(!needStock(req,res))return;const b=req.body||{};res.json({results:b.supplier?[await reorder.sendToSupplier(String(b.supplier),req.user!,'manual',!!b.force)]:await reorder.sendAll(req.user!,'manual',!!b.force)});}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(500).json({message:'Could not send the request'});}});
-router.post('/reorder/auto',auth,async(req,res)=>{try{if(!needStock(req,res))return;await reorder.setAutoEmail(!!req.body?.on,req.user!);res.json({autoEmail:!!req.body?.on});}catch(e:any){console.error(e);res.status(500).json({message:'Could not save the setting'});}});
-// Lead distribution (admin splits the day's leads between call-center agents)
+router.get('/reorder',auth,async(req,res)=>{try{res.json({...(await reorder.overview()),canAct:STOCK_ROLES.includes(req.user!.role)});}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load low-stock data'});}});
+router.post('/reorder/send',auth,async(req,res)=>{try{if(!needStock(req,res))return;const b=req.body||{};res.json({results:b.supplier?[await reorder.sendToSupplier(String(b.supplier),req.user!,'manual',!!b.force)]:await reorder.sendAll(req.user!,'manual',!!b.force)});}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not send the request'});}});
+router.post('/reorder/auto',auth,async(req,res)=>{try{if(!needStock(req,res))return;await reorder.setAutoEmail(!!req.body?.on,req.user!);res.json({autoEmail:!!req.body?.on});}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not save the setting'});}});
 const MANAGERS=['super_admin','clinic_admin','branch_manager','marketing_manager'];
 const needManager=(req:any,res:any)=>{if(!MANAGERS.includes(req.user.role)){res.status(403).json({message:'Only managers can distribute leads'});return false;}return true;};
-router.get('/distribution',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await overview(req.user!));}catch(e:any){console.error(e);res.status(500).json({message:'Could not load distribution'});}});
-router.post('/distribution',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await distribute(req.user!,Array.isArray(req.body?.plan)?req.body.plan:[],!!req.body?.includeUncontacted,String(req.body?.source||'')));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(500).json({message:'Could not distribute leads'});}});
-router.get('/agent-report',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await agentReport(req.user!,String(req.query.from||''),String(req.query.to||''),String(req.query.agent||'')));}catch(e:any){console.error(e);res.status(500).json({message:'Could not build the agent report'});}});
-router.post('/distribution/auto',auth,async(req,res)=>{try{if(!needManager(req,res))return;await setAutoAssign(!!req.body?.on,req.user!);res.json({autoAssign:!!req.body?.on});}catch(e:any){console.error(e);res.status(500).json({message:'Could not save the setting'});}});
+router.get('/distribution',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await overview());}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load distribution'});}});
+router.post('/distribution',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await distribute(req.user!,Array.isArray(req.body?.plan)?req.body.plan:[],!!req.body?.includeUncontacted,String(req.body?.source||'')));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not distribute leads'});}});
+router.get('/agent-report',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await agentReport(String(req.query.from||''),String(req.query.to||''),String(req.query.agent||'')));}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not build the agent report'});}});
+router.post('/distribution/auto',auth,async(req,res)=>{try{if(!needManager(req,res))return;await setAutoAssign(!!req.body?.on,req.user!);res.json({autoAssign:!!req.body?.on});}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not save the setting'});}});
+router.post('/distribution/settings',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await saveSettings(req.user!,req.body||{}));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not save the distribution settings'});}});
+router.post('/distribution/reassign',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await reassign(req.user!,String(req.body?.from||''),String(req.body?.to||''),!!req.body?.onlyUntouched));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not reassign the leads'});}});
 export default router;
 

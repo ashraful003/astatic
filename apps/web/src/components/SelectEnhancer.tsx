@@ -3,9 +3,6 @@ import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Search,Check} from 'lucide-react';
 
-// Every drop-down in the app gets a search box on top — one place, no page changes.
-// It takes over native <select> elements when they are opened and writes the chosen value back,
-// so existing forms and filters keep working exactly as before.
 type Opt={value:string;label:string;disabled:boolean;group:string};
 type State={el:HTMLSelectElement;rect:DOMRect;seed:string}|null;
 
@@ -30,7 +27,6 @@ export default function SelectEnhancer(){
  const open=useCallback((el:HTMLSelectElement,seed='')=>{setQ(seed);setSt({el,rect:el.getBoundingClientRect(),seed});},[]);
  const close=useCallback((refocus=true)=>{setSt(s=>{if(s&&refocus)s.el.focus({preventScroll:true});return null;});},[]);
 
- // take over the native menu
  useEffect(()=>{
   const down=(e:MouseEvent)=>{if(e.button!==0)return;const el=eligible(e.target);if(!el)return;e.preventDefault();e.stopPropagation();el.focus({preventScroll:true});open(el);};
   const key=(e:KeyboardEvent)=>{
@@ -44,11 +40,10 @@ export default function SelectEnhancer(){
 
  const opts=useMemo(()=>st?readOptions(st.el):[],[st]);
  const shown=useMemo(()=>{const n=q.trim().toLowerCase();return opts.filter(o=>!n||o.label.toLowerCase().includes(n));},[opts,q]);
- useEffect(()=>{setCur(()=>{if(!st)return 0;const i=shown.findIndex(o=>o.value===st.el.value&&!q);return i>=0?i:0;});},[st,q,shown.length]); // eslint-disable-line
+ useEffect(()=>{setCur(()=>{if(!st)return 0;const i=shown.findIndex(o=>o.value===st.el.value&&!q);return i>=0?i:0;});},[st,q,shown.length]);
  useEffect(()=>{if(st){inp.current?.focus();if(st.seed)inp.current?.setSelectionRange(st.seed.length,st.seed.length);}},[st]);
  useEffect(()=>{list.current?.querySelector('[data-cur="1"]')?.scrollIntoView({block:'nearest'});},[cur,st]);
 
- // close on outside click / scroll / resize
  useEffect(()=>{
   if(!st)return;
   const out=(e:MouseEvent)=>{if(box.current&&!box.current.contains(e.target as Node)&&e.target!==st.el)close(false);};

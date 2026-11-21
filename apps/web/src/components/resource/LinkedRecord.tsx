@@ -3,7 +3,6 @@ import React from 'react';
 import {ArrowRight,UserPlus,Stethoscope,Megaphone} from 'lucide-react';
 import {pretty,tone} from '@/lib/format';
 export type Linked={resource:string;id:string;title:string;status:string;details:{label:string;value:string}[]};
-/** The same person seen from the other side: a Customer (sales, marketing) is linked to a Patient (clinical record). */
 export default function LinkedRecord({kind,link,linkable,onOpen,onCreate}:{kind:'patient'|'customer';link?:Linked|null;linkable?:boolean;onOpen:()=>void;onCreate?:()=>void}){
  const P=kind==='patient';const I=P?Stethoscope:Megaphone;
  const title=P?'Patient record':'Sales & marketing';

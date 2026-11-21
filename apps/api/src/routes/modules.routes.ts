@@ -1,5 +1,5 @@
 import {Router,Request,Response,NextFunction} from 'express';
-import {MODULES,RESOURCES,ROLES,resourceByKey,EDITABLE_OPTIONS} from '../modules/registry';
+import {MODULES,ROLES,resourceByKey,EDITABLE_OPTIONS} from '../modules/registry';
 import {getLists} from '../services/applists.service';
 import {resourcesForUi,overridesForUi,effectiveOptions,addOption,renameOption,removeOption} from '../services/options.service';
 import {auth} from '../middleware/auth';
@@ -13,9 +13,9 @@ import {audit} from '../services/audit.service';
 const router=Router();router.use(auth);
 const wrap=(fn:(req:Request,res:Response)=>Promise<any>)=>(req:Request,res:Response,next:NextFunction)=>fn(req,res).catch((e:any)=>{
  if(e instanceof HttpError)return res.status(e.status).json({message:e.message});
- console.error(e);res.status(500).json({message:'Internal server error'});
+ next(e);
 });
-const need=(action:string)=>wrap(async(req,_res)=>{void req;});void need;
+const need=()=>wrap(async(req,_res)=>{void req;});void need;
 async function guard(req:Request,key:string,action:string){
  if(!resourceByKey(key))throw new HttpError(404,'Module not found');
  if(!(await can(req.user!.role,key,action)))throw new HttpError(403,`Your role (${req.user!.role}) does not have "${action}" permission on ${key}`);
@@ -24,14 +24,12 @@ const parseJson=(v:any)=>{try{return v?JSON.parse(String(v)):undefined}catch{ret
 
 router.get('/',wrap(async(req,res)=>{res.json({modules:MODULES,resources:await resourcesForUi(),roles:ROLES,permissions:await permissionsFor(req.user!.role),areas:AREAS,actions:ACTIONS,optionOverrides:await overridesForUi(),editableOptions:EDITABLE_OPTIONS,lists:await getLists()});}));
 
-// ── clinic-managed dropdown options: add / rename / remove (see options.service.ts)
 const optGuard=async(req:Request,action:string)=>{const r=String(req.params.resource);if(!resourceByKey(r))throw new HttpError(404,'Unknown module');await guard(req,r,action);return {resource:r,field:String(req.params.field)};};
 router.get('/_options/:resource/:field',wrap(async(req,res)=>{const {resource,field}=await optGuard(req,'view');const e=await effectiveOptions(resource,field);res.json({list:e.list,editable:EDITABLE_OPTIONS.includes(`${resource}.${field}`)});}));
 router.post('/_options/:resource/:field',wrap(async(req,res)=>{const {resource,field}=await optGuard(req,'create');res.status(201).json(await addOption(resource,field,req.body?.value,req.user!));}));
 router.patch('/_options/:resource/:field',wrap(async(req,res)=>{const {resource,field}=await optGuard(req,'edit');res.json(await renameOption(resource,field,req.body?.from,req.body?.to,req.user!));}));
 router.delete('/_options/:resource/:field',wrap(async(req,res)=>{const {resource,field}=await optGuard(req,'archive');res.json(await removeOption(resource,field,String(req.query.value||''),req.user!));}));
 
-// ── availability (doctor slots)
 router.get('/appointments/availability',wrap(async(req,res)=>{
  await guard(req,'appointments','view');
  const doctor=String(req.query.doctor||''),date=String(req.query.date||today()),svcName=String(req.query.service||'');
@@ -43,11 +41,9 @@ router.get('/appointments/availability',wrap(async(req,res)=>{
  if(blocked)return res.json({slots:[],source:'blocked',message:`${doctor} is unavailable (${blocked.payload.type}${blocked.payload.reason?': '+blocked.payload.reason:''})`});
  const availableRows=sched.filter(s=>s.payload.type==='available');
  const dayRows=availableRows.filter(s=>!s.payload.day||s.payload.day===dow);
- // a doctor who has working hours set but none for this weekday is simply not working that day
  if(doctor&&availableRows.length&&!dayRows.length)return res.json({slots:[],source:'schedule',step:Number(availableRows[0].payload.slotMinutes)||30,message:`${doctor} does not work on ${dow}. See their working hours on the Doctors page.`});
  const windows=dayRows.map(s=>[s.payload.startTime||'10:00',s.payload.endTime||'18:00']);
  const source=windows.length?'schedule':'default';if(!windows.length)windows.push(['10:00','19:00']);
- // visit length: the service's duration if one was chosen, otherwise the doctor's own slot length, otherwise 30 minutes
  const step=requestedStep||Number(dayRows.find(s=>Number(s.payload.slotMinutes)>0)?.payload.slotMinutes)||30;
  const booked=doctor?await findAll('appointments',r=>ACTIVE_APPT.includes(r.status)&&String(r.payload.doctor).toLowerCase()===doctor.toLowerCase()&&String(r.payload.dateTime).slice(0,10)===date):[];
  const toMin=(t:string)=>+t.slice(0,2)*60+ +t.slice(3,5);const slots:any[]=[];
@@ -70,7 +66,6 @@ router.put('/roles/:id/permissions',wrap(async(req,res)=>{
  res.json({ok:true});
 }));
 
-// ── list (supports sub-module filters, calendar ranges, sorting)
 router.get('/:key',wrap(async(req,res)=>{
  const key=String(req.params.key);await guard(req,key,'view');
  const q=req.query;const page=Math.max(1,Number(q.page)||1),limit=Math.min(1000,Math.max(1,Number(q.limit)||20));
@@ -80,7 +75,6 @@ router.get('/:key',wrap(async(req,res)=>{
  res.json(result);
 }));
 
-// ── analytics / grouping
 router.get('/:key/stats',wrap(async(req,res)=>{
  const key=String(req.params.key);await guard(req,key,'view');const def=resDef(key);
  const groupBy=String(req.query.groupBy||'status');const statuses=req.query.statuses?String(req.query.statuses).split(','):null;
@@ -95,7 +89,6 @@ router.get('/:key/stats',wrap(async(req,res)=>{
  res.json({groupBy,total:rows.length,groups:[...groups.values()].sort((a,b)=>b.count-a.count),numeric:key==='products'?[...numeric,'stockValue']:numeric});
 }));
 
-// ── duplicates & merge
 router.get('/:key/duplicates',wrap(async(req,res)=>{
  const key=String(req.params.key);await guard(req,key,'view');
  const rows=(await allRecords(key,req.user!)).filter(r=>!['archived','merged'].includes(r.status));
@@ -118,7 +111,6 @@ router.post('/:key/merge',wrap(async(req,res)=>{
  res.json({ok:true,message:`${n} duplicate(s) merged into "${keep.payload.name}"`});
 }));
 
-// ── CSV/XLSX import (rows parsed by the browser). preview=true validates only.
 router.post('/:key/import',wrap(async(req,res)=>{
  const key=String(req.params.key);await guard(req,key,'create');const def=resDef(key);
  const rows:any[]=Array.isArray(req.body?.rows)?req.body.rows.slice(0,2000):[];const preview=!!req.body?.preview;
@@ -126,7 +118,6 @@ router.post('/:key/import',wrap(async(req,res)=>{
  for(let i=0;i<rows.length;i++){try{validate(def,rows[i]);valid.push(rows[i]);}catch(e:any){errors.push({row:i+2,message:e.message});}}
  if(preview)return res.json({total:rows.length,valid:valid.length,invalid:errors.length,errors:errors.slice(0,50)});
  let created=0;const warnings:string[]=[];
- // a file imported twice must not double the customers: skip anyone whose phone or email is already on file
  const known=(key==='customers'||key==='patients')?(await allRecords(key,req.user!)).filter(x=>x.status!=='merged'&&x.status!=='archived'):[];
  const seen=new Set<string>();for(const x of known){const ph=normalizePhone(x.payload.phone),em=normalizeEmail(x.payload.email);if(ph)seen.add('p:'+ph);if(em)seen.add('e:'+em);}
  for(const r of valid){try{if(known.length||key==='customers'||key==='patients'){const ph=normalizePhone(r.phone),em=normalizeEmail(r.email);if((ph&&seen.has('p:'+ph))||(em&&seen.has('e:'+em)))throw new HttpError(409,`${r.name||'This person'} is already on file (same ${ph&&seen.has('p:'+ph)?'phone':'email'}), so the row was skipped.`);if(ph)seen.add('p:'+ph);if(em)seen.add('e:'+em);}
@@ -136,10 +127,9 @@ router.post('/:key/import',wrap(async(req,res)=>{
 }));
 router.post('/:key/export-log',wrap(async(req,res)=>{await guard(req,String(req.params.key),'export');await audit(req.user!.id,req.user!.branchId,'EXPORT',String(req.params.key),null,{rows:Number(req.body?.rows)||0,filter:req.body?.filter||''});res.json({ok:true});}));
 
-// ── actions
 async function actionGuard(req:Request,key:string,actionKey:string){
  const def=resourceByKey(key)?.actions.find(a=>a.key===actionKey);if(!def)throw new HttpError(404,`Unknown action "${actionKey}"`);
- if(def.roles?.includes(req.user!.role))return guard(req,key,'view'); // explicitly granted authorised staff (e.g. doctor completing a package session)
+ if(def.roles?.includes(req.user!.role))return guard(req,key,'view');
  await guard(req,key,permissionFor(def));
 }
 router.post('/:key/bulk',wrap(async(req,res)=>{
@@ -149,7 +139,6 @@ router.post('/:key/bulk',wrap(async(req,res)=>{
 router.post('/:key/actions/:action',wrap(async(req,res)=>{await actionGuard(req,String(req.params.key),String(req.params.action));res.json(await runAction(String(req.params.key),null,String(req.params.action),req.body,req.user!));}));
 router.post('/:key/:id/actions/:action',wrap(async(req,res)=>{await actionGuard(req,String(req.params.key),String(req.params.action));res.json(await runAction(String(req.params.key),String(req.params.id),String(req.params.action),req.body,req.user!));}));
 
-// ── related records (Customer 360, Patient history, ledgers…)
 const RELATED:Record<string,[string,string,(r:any,n:any)=>boolean][]>={
  customers:[['Leads','leads',(r,c)=>r.payload.customerId===c.id||r.payload.name===c.payload.name],['Appointments','appointments',(r,c)=>r.payload.customer===c.payload.name],['Invoices','invoices',(r,c)=>r.payload.customer===c.payload.name],['Packages','customerpackages',(r,c)=>r.payload.customer===c.payload.name],['Conversations','conversations',(r,c)=>r.payload.customer===c.payload.name||r.payload.linkedCustomer===c.payload.name],['Feedback','feedback',(r,c)=>r.payload.customer===c.payload.name]],
  patients:[['Appointments','appointments',(r,p)=>r.payload.patient===p.payload.name||r.payload.customer===p.payload.name],['Encounters','encounters',(r,p)=>r.payload.patient===p.payload.name],['Prescriptions','prescriptions',(r,p)=>r.payload.patient===p.payload.name],['Treatment plans','treatmentplans',(r,p)=>r.payload.patient===p.payload.name],['Consents','consents',(r,p)=>r.payload.patient===p.payload.name],['Files','patientfiles',(r,p)=>r.payload.patient===p.payload.name],['Invoices','invoices',(r,p)=>r.payload.customer===p.payload.name||r.payload.patient===p.payload.name]],
@@ -170,7 +159,6 @@ router.get('/:key/:id/related',wrap(async(req,res)=>{
  for(const [label,rk,fn] of RELATED[key]||[]){if(!(await can(req.user!.role,rk,'view')))continue;const d=resDef(rk);
   const rows=(await allRecords(rk,req.user!)).filter(r=>fn(r,rec)).slice(0,25);
   groups.push({label,resource:rk,rows:rows.map(r=>({id:r.id,title:String(r.payload[d.titleField]??r.id),status:r.status,summary:d.columns.slice(1,4).map(c=>r.payload[c]).filter(v=>v!==undefined&&v!=='').map(v=>Array.isArray(v)?v.join(', '):String(v)).join(' · ')}))});}
- // the same person as the other kind of record: a Customer (sales, marketing) and a Patient (clinical) are linked by customerId, or by phone
  let link:any=null;
  if(key==='customers'||key==='patients'){
   const other=key==='customers'?'patients':'customers';
@@ -184,7 +172,6 @@ router.get('/:key/:id/related',wrap(async(req,res)=>{
  res.json({groups,link,linkable:key==='customers'&&!link&&(await can(req.user!.role,'patients','create'))});
 }));
 
-// ── CRUD
 router.get('/:key/:id',wrap(async(req,res)=>{await guard(req,String(req.params.key),'view');const row=await getRecord(String(req.params.key),String(req.params.id),req.user!);if(!row)throw new HttpError(404,'Record not found');res.json(row);}));
 router.post('/:key',wrap(async(req,res)=>{
  const key=String(req.params.key);await guard(req,key,'create');const d=resDef(key);if(d.noCreate)throw new HttpError(405,`${d.label} cannot be created directly. Use the page buttons.`);

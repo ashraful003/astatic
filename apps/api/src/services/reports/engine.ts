@@ -1,8 +1,5 @@
-// Report engine: every report is computed from live module records (never hard-coded numbers).
-// Builders: L = detail list, G = grouped summary, S = time series. Custom reports return an Out directly.
 import {Actor,Row,loadAll} from '../store';
-import {clinicToday,clinicNow,clinicDay} from '../clock';
-import {normalizePhone} from '../record.service';
+import {clinicToday,clinicDay} from '../clock';
 
 export type ColType='text'|'money'|'num'|'pct'|'date'|'status';
 export type Col={key:string;label:string;type?:ColType};
@@ -12,7 +9,6 @@ export type Filters={from:string;to:string;branch?:string;employee?:string;docto
 export type Rep={key:string;cat:string;title:string;perm:string;desc?:string;span?:number;run:(c:Ctx)=>Promise<Out>|Out};
 export const CATS:[string,string][]=[];
 
-// ── tiny helpers
 export const T=(v:any)=>String(v??'');
 export const lc=(v:any)=>T(v).trim().toLowerCase();
 export const same=(a:any,b:any)=>lc(a)!==''&&lc(a)===lc(b);
@@ -29,9 +25,8 @@ export const pdate=(k:string)=>(r:Row)=>T(r.payload[k]).slice(0,10)||cdate(r);
 export const DATE:Record<string,(r:Row)=>string>={appointments:pdate('dateTime'),invoices:pdate('issueDate'),payments:pdate('paidAt'),expenses:pdate('date'),tasks:pdate('dueDate'),encounters:pdate('visitDate'),treatmentsessions:pdate('sessionDate'),
  consents:pdate('signedAt'),customerpackages:pdate('purchaseDate'),packageledger:pdate('entryDate'),stockmovements:pdate('movedAt'),purchaseorders:pdate('orderDate'),goodsreceipts:pdate('receivedAt'),cashsessions:pdate('openedAt'),
  deliverylog:pdate('sentAt'),automationruns:pdate('ranAt'),memberships:pdate('startDate'),attendance:pdate('date'),batches:pdate('receivedDate'),reconciliations:pdate('statementDate'),treatmentplans:pdate('followUpDate'),campaigns:pdate('startDate')};
-export const week=(d:string)=>{const t=Date.parse(d+'T00:00:00Z');const day=(new Date(t).getUTCDay()+6)%7;return addDays(d,-day);}; // Monday of that week
+export const week=(d:string)=>{const t=Date.parse(d+'T00:00:00Z');const day=(new Date(t).getUTCDay()+6)%7;return addDays(d,-day);};
 export const gran=(d:string,g:'day'|'week'|'month'|'year')=>g==='day'?d:g==='week'?week(d):g==='month'?d.slice(0,7):d.slice(0,4);
-export const normPhone=(p:any)=>T(p)?normalizePhone(p):'';
 const EMP=['owner','assignee','assignedTo','doctor','therapist','openedBy','requestedBy','verifiedBy','respondedBy','manager','staff'];
 const SVC=['service','procedure','interestedService'];
 
@@ -39,7 +34,6 @@ export class Ctx{
  data:Record<string,Row[]>={};
  constructor(public f:Filters,public actor:Actor){}
  async need(...keys:string[]){for(const k of keys)if(!this.data[k]){let rs=await loadAll(k,this.actor);if(this.f.branch)rs=rs.filter(r=>r.branch_id===this.f.branch);this.data[k]=rs;}}
- /** all rows of a resource, no date/filters (for look-ups such as price lists) */
  all(res:string){return this.data[res]||[];}
  inRange(d:string){return (!this.f.from||d>=this.f.from)&&(!this.f.to||d<=this.f.to);}
  pass(r:Row){
@@ -51,17 +45,14 @@ export class Ctx{
   if(f.q&&!JSON.stringify(p).toLowerCase().includes(lc(f.q))&&!r.status.includes(lc(f.q)))return false;
   return true;
  }
- /** rows of a resource within the selected period and filters */
  rows(res:string,o:{date?:((r:Row)=>string)|false;where?:(r:Row)=>boolean}={}){
   const dfn=o.date===false?null:(o.date||DATE[res]||cdate);
   return (this.data[res]||[]).filter(r=>(!dfn||this.inRange(dfn(r)))&&this.pass(r)&&(!o.where||o.where(r)));
  }
- /** like rows() but ignores the date range (current state reports) */
  live(res:string,where?:(r:Row)=>boolean){return this.rows(res,{date:false,where});}
- /** period buckets between from and to */
  periods(g:'day'|'week'|'month'|'year'){
   const out:string[]=[];const end=this.f.to;
-  if(g==='day'){let d=this.f.from<addDays(end,-399)?addDays(end,-399):this.f.from;for(;d<=end;d=addDays(d,1))out.push(d);return out;} // daily view is limited to the last 400 days of the range
+  if(g==='day'){let d=this.f.from<addDays(end,-399)?addDays(end,-399):this.f.from;for(;d<=end;d=addDays(d,1))out.push(d);return out;}
   if(g==='week'){for(let d=week(this.f.from);d<=end&&out.length<600;d=addDays(d,7))out.push(d);return out;}
   let y=+this.f.from.slice(0,4),m=+this.f.from.slice(5,7);const ey=+end.slice(0,4),em=+end.slice(5,7);
   while((y<ey||(y===ey&&m<=em))&&out.length<600){out.push(g==='year'?String(y):`${y}-${String(m).padStart(2,'0')}`);if(g==='year')y++;else{m++;if(m>12){m=1;y++;}}}
@@ -70,13 +61,11 @@ export class Ctx{
 }
 export const group=(rows:Row[],key:(r:Row)=>string)=>{const m=new Map<string,Row[]>();for(const r of rows){const k=key(r)||'—';(m.get(k)||m.set(k,[]).get(k)!).push(r);}return m;};
 
-// ── builders
 export type Metric={k:string;l:string;t?:ColType;f:(rs:Row[],c:Ctx)=>number;total?:'sum'|'avg'|'none'};
 export const M=(k:string,l:string,f:(rs:Row[],c:Ctx)=>number,t:ColType='num',total:'sum'|'avg'|'none'='sum'):Metric=>({k,l,t,f,total});
 export const cnt=(l='Count',k='count')=>M(k,l,rs=>rs.length);
 export const sumM=(k:string,l:string,field:string,t:ColType='money')=>M(k,l,rs=>sum(rs,field),t);
 
-/** L: detail list. cols map to payload keys (or special: status, created, id). */
 export function L(key:string,cat:string,title:string,perm:string,res:string,cols:Col[],o:{where?:(r:Row)=>boolean;date?:((r:Row)=>string)|false;sort?:(a:Row,b:Row)=>number;cards?:{label:string;f:(rs:Row[],c:Ctx)=>any;type?:ColType}[];pie?:string;extra?:(r:Row,c:Ctx)=>Record<string,any>;desc?:string;uses?:string[];span?:number}={}):Rep{
  return {key,cat,title,perm,desc:o.desc,span:o.span,run:async c=>{
   await c.need(res,...(o.uses||[]));
@@ -88,7 +77,6 @@ export function L(key:string,cat:string,title:string,perm:string,res:string,cols
   return {summary:cards,columns:cols,rows,chart:null};
  }};
 }
-/** G: grouped summary. */
 export function G(key:string,cat:string,title:string,perm:string,res:string,o:{by:(r:Row,c:Ctx)=>string;label:string;metrics:Metric[];where?:(r:Row)=>boolean;date?:((r:Row)=>string)|false;sort?:string;dir?:'asc'|'desc';top?:number;chart?:'bar'|'pie'|'line'|null;chartY?:string[];desc?:string;uses?:string[];labels?:(k:string,c:Ctx)=>string;span?:number}):Rep{
  return {key,cat,title,perm,desc:o.desc,span:o.span,run:async c=>{
   await c.need(res,...(o.uses||[]));
@@ -101,7 +89,6 @@ export function G(key:string,cat:string,title:string,perm:string,res:string,o:{b
   return {summary,columns:[col('key',o.label),...o.metrics.map(m=>col(m.k,m.l,m.t))],rows:rows.map(({__k,...r})=>r),chart:o.chart===null?null:{type:o.chart||'bar',x:'key',y:o.chartY||[o.metrics[0].k]}};
  }};
 }
-/** S: time series (day / week / month / year) combining metrics from one or several resources. */
 export function S(key:string,cat:string,title:string,perm:string,g:'day'|'week'|'month'|'year',sources:{res:string;date?:(r:Row)=>string;where?:(r:Row)=>boolean;metrics:Metric[]}[],o:{derived?:{k:string;l:string;t?:ColType;f:(row:Record<string,any>)=>number}[];growth?:string;desc?:string;chartY?:string[];chartType?:'bar'|'line';span?:number}={}):Rep{
  return {key,cat,title,perm,desc:o.desc,span:o.span,run:async c=>{
   await c.need(...sources.map(s=>s.res));
@@ -120,9 +107,3 @@ export function S(key:string,cat:string,title:string,perm:string,g:'day'|'week'|
 export const REPORTS:Rep[]=[];
 export const add=(...r:Rep[])=>{REPORTS.push(...r);};
 export const statusIs=(...s:string[])=>(r:Row)=>s.includes(r.status);
-export const isSocial=(r:Row)=>['Facebook','Messenger','Instagram','WhatsApp'].includes(T(r.payload.source));
-/** segment rule parser shared with the Customers module (tag=, vip=, source=, consent=, id=) */
-export function segmentMatch(rule:string,c:Row){
- return T(rule).split('&').map(s=>s.trim()).filter(Boolean).every(part=>{const [k,...v]=part.split('=');const val=v.join('=').trim();const p=c.payload;
-  switch(k.trim()){case 'tag':return (p.tags||[]).map(lc).includes(lc(val));case 'vip':return !!p.vip===(val==='true');case 'source':return same(p.source,val);case 'consent':return !!p.marketingConsent===(val==='true');case 'id':return c.id===val;default:return true;}});
-}

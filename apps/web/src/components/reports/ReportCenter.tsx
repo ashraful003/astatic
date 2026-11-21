@@ -18,9 +18,7 @@ const PRESETS:[string,string,()=>[string,string]][]=[
  ['week','This week',()=>{const t=new Date();return [ymd(addD(t,-((t.getDay()+6)%7))),ymd(t)]}],['month','This month',()=>{const t=new Date();return [ymd(new Date(t.getFullYear(),t.getMonth(),1)),ymd(t)]}],
  ['lastmonth','Last month',()=>{const t=new Date();return [ymd(new Date(t.getFullYear(),t.getMonth()-1,1)),ymd(new Date(t.getFullYear(),t.getMonth(),0))]}],['30d','Last 30 days',()=>{const t=new Date();return [ymd(addD(t,-30)),ymd(t)]}],
  ['90d','Last 90 days',()=>{const t=new Date();return [ymd(addD(t,-90)),ymd(t)]}],['year','This year',()=>{const t=new Date();return [ymd(new Date(t.getFullYear(),0,1)),ymd(t)]}],['all','Last 3 years',()=>{const t=new Date();return [ymd(addD(t,-1095)),ymd(t)]}]];
-const QUICK=['today','week','month','30d','year'];
 const DAYS_REPORTS=['cus-inactive'];
-const ICON:Record<string,string>={overview:'📊',leads:'📞',customers:'👥',appointments:'📅',patients:'🩺',doctors:'👩‍⚕️',catalog:'✨',stock:'📦',money:'💰'};
 const NUM=['money','num','pct'];
 const cell=(c:Col,v:any)=>{
  if(v===null||v===undefined||v==='')return '—';
@@ -39,7 +37,6 @@ let catalogCache:Cat[]|null=null;let optionsCache:any=null;
 const Skeleton=({h}:{h:number})=><div className='rounded-2xl bg-white border border-slate-100 animate-pulse' style={{height:h}}/>;
 function Card({title,children,right}:{title?:string;children:React.ReactNode;right?:React.ReactNode}){return <section className='bg-white rounded-2xl border border-slate-100 p-5'>{(title||right)&&<div className='flex items-center justify-between mb-4'><h3 className='font-semibold text-[15px]'>{title}</h3>{right}</div>}{children}</section>;}
 
-/** KPI / statement style reports (Metric | Value | Note): section headers, totals and clean alignment */
 function Statement({rows}:{rows:Record<string,any>[]}){
  return <div className='divide-y divide-slate-100'>{rows.map((r,i)=>{
   const section=r.value===''||r.value==='—'&&!r.note&&String(r.metric)===String(r.metric).toUpperCase();const total=!section&&/^[A-Z0-9 &'()\-]{4,}$/.test(String(r.metric));
@@ -60,8 +57,7 @@ export default function ReportCenter(_:{category?:string}){
  useEffect(()=>{if(catalogCache)return;api<any>('/system/reports/catalog').then(r=>{catalogCache=r.categories;setCats(r.categories)}).catch(e=>setErr(e.message));},[]);
  useEffect(()=>{if(optionsCache)return;api<any>('/system/reports/options').then(r=>{optionsCache=r;setOpts(r)}).catch(()=>{});},[]);
  useEffect(()=>{if(!cats||!cats.length)return;const want=new URLSearchParams(window.location.search).get('r');const hit=cats.find(c=>c.reports.some(r=>r.key===want))||cats[0];setCatKey(hit.key);setSel(hit.reports.some(r=>r.key===want)?want!:hit.reports[0]?.key||'');},[cats]);
- // default period follows the chosen report's natural span (e.g. 12 months for yearly reports)
- useEffect(()=>{if(!rep)return;const span=rep.span;const t=new Date();const [f,tt]=span>=1000?PRESETS.find(p=>p[0]==='all')![2]():span>=300?[ymd(addD(t,-365)),ymd(t)]:span>=80?PRESETS.find(p=>p[0]==='90d')![2]():span<=14?[ymd(addD(t,-14)),ymd(t)]:PRESETS.find(p=>p[0]==='30d')![2]();setPreset('auto');setFrom(f);setTo(tt);},[rep?.key]); // eslint-disable-line
+ useEffect(()=>{if(!rep)return;const span=rep.span;const t=new Date();const [f,tt]=span>=1000?PRESETS.find(p=>p[0]==='all')![2]():span>=300?[ymd(addD(t,-365)),ymd(t)]:span>=80?PRESETS.find(p=>p[0]==='90d')![2]():span<=14?[ymd(addD(t,-14)),ymd(t)]:PRESETS.find(p=>p[0]==='30d')![2]();setPreset('auto');setFrom(f);setTo(tt);},[rep?.key]);
  const choose=(p:string)=>{setPreset(p);const pr=PRESETS.find(x=>x[0]===p);if(pr){const [f,t]=pr[2]();setFrom(f);setTo(t);}};
  const run=useCallback(async()=>{
   if(!sel||!from||!to)return;setLoading(true);setErr('');
@@ -79,8 +75,6 @@ export default function ReportCenter(_:{category?:string}){
  const rows=useMemo(()=>{if(!data)return [];if(!sort)return data.rows;const c=data.columns.find(x=>x.key===sort.k);const num=!!c&&NUM.includes(c.type||'');
   return [...data.rows].sort((a,b)=>sort.dir*(num?(Number(a[sort.k])||0)-(Number(b[sort.k])||0):String(a[sort.k]??'').localeCompare(String(b[sort.k]??''),undefined,{numeric:true})));},[data,sort]);
  const PAGE=50,pages=Math.max(1,Math.ceil(rows.length/PAGE));const shown=rows.slice((page-1)*PAGE,page*PAGE);
- const series:Series[]=data?.chart?data.chart.y.map(k=>{const c=data.columns.find(x=>x.key===k);return {key:k,label:c?.label||pretty(k),money:c?.type==='money'};}):[];
- const chartRows=data?.chartData||data?.rows||[];
  const isStatement=!!data&&data.columns.length===3&&data.columns[0].key==='metric'&&data.columns[1].key==='value';
  useEffect(()=>{setCtype('');},[sel]);
  const plot=useMemo(()=>{
@@ -103,7 +97,6 @@ export default function ReportCenter(_:{category?:string}){
  if(!cats)return <div className='grid gap-4'><Skeleton h={60}/><Skeleton h={300}/></div>;
  if(!cat)return <div className='panel'>No reports are available for your role.</div>;
  return <div>
-  {/* header: search + categories + reports */}
   <div className='no-print mb-5'>
    <div className='flex flex-wrap items-center justify-between gap-3 mb-4'>
     <div><h2 className='text-[22px] font-semibold leading-tight'>Reports</h2><p className='text-[13px] text-muted'>Pick a topic, then a report. Everything updates with the period and filters.</p></div>
@@ -115,7 +108,6 @@ export default function ReportCenter(_:{category?:string}){
   </div>
 
   <section className='flex-1 min-w-0'>
-   {/* title + export */}
    <div className='flex flex-wrap items-start justify-between gap-4 mb-4 no-print'>
     <div className='min-w-0'><h3 className='text-[20px] leading-tight font-semibold'>{rep?.title||'Report'}</h3>{rep?.desc&&<p className='text-[13px] text-muted mt-1 max-w-2xl'>{rep.desc}</p>}</div>
     <div className='flex items-center gap-2'>
@@ -126,7 +118,6 @@ export default function ReportCenter(_:{category?:string}){
     </div>
    </div>
 
-   {/* one compact toolbar: period + filters */}
    <div className='bg-white rounded-2xl border border-slate-100 p-3 mb-5 no-print'>
     <div className='flex flex-wrap items-center gap-2'>
      <CalendarRange size={16} className='text-muted ml-1'/>

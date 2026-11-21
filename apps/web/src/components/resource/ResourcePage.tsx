@@ -15,6 +15,8 @@ import {fmtValue,money,pretty,printRecord,downloadCsv,fmtDate,titleCase} from '@
 import {printInvoice,printReceipt} from '@/lib/printDoc';
 import {Modal,FormFields,missingRequired,useToast} from '../ui';
 import {useAuth} from '../AuthProvider';
+import RxModal from '../RxModal';
+import NewRxModal,{RX_FORM_ROLES} from '../NewRxModal';
 import {PlatformsView,InboxView} from './social';
 import DistributeView from './DistributeView';
 import DayBookView from './DayBookView';
@@ -29,26 +31,28 @@ import {KanbanView,CalendarView,TodayReport,SessionCard,SessionGrid,GalleryView,
 const sub$=(s:string,r:Row,input:any={})=>s.replace(/\$(\w+)/g,(_,k)=>String(input[k]??r.payload[k]??''));
 function LeadJourney({lead}:{lead:Row}){
  const JOURNEY:[string,string][]=useMeta().lists.leadJourney||[];
- const lost=lead.status==='lost';const idx=Math.max(0,JOURNEY.findIndex(j=>j[0]===lead.status));const calls=Number(lead.payload.callCount)||0;
+ const CLOSED:Record<string,string>={lost:'Lost',not_interested:'Not interested',no_response:'No response',cancelled:'Cancelled'};
+ const lost=lead.status in CLOSED;const idx=Math.max(0,JOURNEY.findIndex(j=>j[0]===lead.status));const calls=Number(lead.payload.callCount)||0;
  return <div className='mb-5 rounded-2xl border border-slate-100 bg-slate-50/60 p-4'>
-  <div className='flex flex-wrap items-center justify-between gap-2 mb-3'><p className='text-[12px] text-muted'>Journey · owner <b className='text-ink'>{lead.payload.owner||'Unassigned'}</b></p><p className='text-[12px] text-muted'>{calls} call{calls===1?'':'s'}{lead.payload.lastContactedAt?` · last ${fmtDate(lead.payload.lastContactedAt)}`:''}</p></div>
-  {lost?<div className='rounded-xl bg-red-50 text-red-700 text-sm px-3 py-2'>Lost{lead.payload.lostReason?` — ${lead.payload.lostReason}`:''}</div>:
+  <div className='flex flex-wrap items-center justify-between gap-2 mb-3'><p className='text-[12px] text-muted'>{lead.payload.leadCode?<b className='text-ink mr-1'>{lead.payload.leadCode}</b>:null}Journey · salesperson <b className='text-ink'>{lead.payload.owner||'Unassigned'}</b>{lead.payload.offeredPackage?<> · offered <b className='text-ink'>{lead.payload.offeredPackage}</b></>:null}</p><p className='text-[12px] text-muted'>{calls} call{calls===1?'':'s'}{lead.payload.lastContactedAt?` · last ${fmtDate(lead.payload.lastContactedAt)}`:''}</p></div>
+  {lost?<div className='rounded-xl bg-red-50 text-red-700 text-sm px-3 py-2'>{CLOSED[lead.status]}{lead.payload.lostReason?` — ${lead.payload.lostReason}`:''}{lead.status!=='lost'?' · it can be re-opened with Change Stage':''}</div>:
   <ol className='flex items-center'>{JOURNEY.map(([k,l],i)=>{const done=i<=idx;return <li key={k} className='flex-1 flex flex-col items-center relative'>
    {i>0&&<span className={`absolute top-[11px] right-1/2 w-full h-0.5 ${i<=idx?'bg-teal':'bg-slate-200'}`}/>}
    <span className={`relative z-[1] w-6 h-6 rounded-full grid place-items-center text-[11px] font-semibold ${done?'bg-teal text-white':'bg-white border border-slate-300 text-muted'} ${i===idx?'ring-4 ring-teal/15':''}`}>{done&&i<idx?'✓':i+1}</span>
    <span className={`mt-1.5 text-[10.5px] text-center leading-tight ${i===idx?'font-semibold text-ink':'text-muted'}`}>{l}</span></li>;})}</ol>}
+  {Array.isArray(lead.payload.assignmentHistory)&&lead.payload.assignmentHistory.length>0&&<details className='mt-3 text-[12px]'>
+   <summary className='cursor-pointer text-muted'>Assignment history · first owner <b className='text-ink'>{lead.payload.originalOwner||lead.payload.assignmentHistory[0].to}</b> · {lead.payload.assignmentHistory.length} change{lead.payload.assignmentHistory.length===1?'':'s'}</summary>
+   <ol className='mt-2 space-y-1'>{[...lead.payload.assignmentHistory].reverse().map((h:any,i:number)=><li key={i} className='flex flex-wrap gap-x-2'><span className='text-muted'>{fmtDate(h.at)}</span><span>{h.from?<>{h.from} → </>:null}<b>{h.to}</b></span><span className='text-muted'>· {String(h.how||'').replace(/_/g,' ')} by {h.by}</span></li>)}</ol></details>}
  </div>;
 }
 
-/** Row "⋯" menu drawn above the page (portal + fixed position), so a card or list with hidden overflow can never cut it off.
- *  It opens right under the button, right-aligned, as before; only when there is no room below does it open above the button. */
 function FloatingMenu({at,onClose,children}:{at:DOMRect;onClose:()=>void;children:React.ReactNode}){
  const box=useRef<HTMLDivElement>(null);const [pos,setPos]=useState<{top:number;left:number}|null>(null);
  React.useLayoutEffect(()=>{const el=box.current;if(!el)return;const h=el.offsetHeight,w=el.offsetWidth,gap=4,pad=8;
   const below=at.bottom+gap;const top=below+h<=window.innerHeight-pad?below:Math.max(pad,at.top-gap-h);
   setPos({top,left:Math.min(Math.max(pad,at.right-w),window.innerWidth-w-pad)});},[at]);
  useEffect(()=>{
-  const scroll=(e:Event)=>{if(box.current&&e.target instanceof Node&&box.current.contains(e.target))return;onClose();}; // the page moved: the button is elsewhere now
+  const scroll=(e:Event)=>{if(box.current&&e.target instanceof Node&&box.current.contains(e.target))return;onClose();};
   const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};
   window.addEventListener('scroll',scroll,true);window.addEventListener('resize',onClose);window.addEventListener('keydown',esc);
   return()=>{window.removeEventListener('scroll',scroll,true);window.removeEventListener('resize',onClose);window.removeEventListener('keydown',esc);};},[onClose]);
@@ -63,26 +67,26 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const view=sub.view||'table';const isWS=view==='workspace';const isFU=view==='followups';const isCL=view==='calllog';const isPR=view==='productlist';const isHUB=view==='hub';const isAP=view==='applist';const isDS=view==='docschedule';const isQU=view==='queue';const isPT=view==='patientlist';const isCR=view==='clinical';const isDC=view==='doctors';const isSV=view==='servicelist';const isPK=view==='packagelist';const isBT=view==='batchlist';const isSU=view==='supplierlist';const isIV=view==='invlist';const isPY=view==='paylist';const isRF=view==='reflist';const isUS=view==='userlist';const isDB=view==='daybook';const isPO=view==='polist';const isGR=view==='goodsrecv';const isMV=view==='movelist';const isTR=view==='translist';const isLG=view==='ledger';const isMB=view==='memberlist';const isSC=view==='svccats';const isPH=view==='pricehist';const isSP=view==='svcperf';const isCust=sub.resource==='customers';
  const [rowsRaw,setRows]=useState<Row[]>([]);const [totalRaw,setTotal]=useState(0);const [loading,setLoading]=useState(true);const [error,setError]=useState('');
  const [q,setQ]=useState(sp.get('q')||'');const [status,setStatus]=useState('');const [page,setPage]=useState(1);const [sort,setSort]=useState('created_at');const [dir,setDir]=useState<'ASC'|'DESC'>('DESC');
- const [ivStat,setIvStat]=useState('');const [ivWhen,setIvWhen]=useState('');const [ivDue,setIvDue]=useState(false);const [ivShow,setIvShow]=useState(40);const [pyStat,setPyStat]=useState('');const [pyWhen,setPyWhen]=useState('');const [pyMethod,setPyMethod]=useState('');const [pyShow,setPyShow]=useState(40);const [rfStat,setRfStat]=useState('');const [rfWhen,setRfWhen]=useState('');const [rfShow,setRfShow]=useState(24);
+ const [ivStat,setIvStat]=useState('');const [ivWhen,setIvWhen]=useState('');const [ivDue,setIvDue]=useState(false);const [ivShow,setIvShow]=useState(40);const [pyStat,setPyStat]=useState('');const [pyWhen,setPyWhen]=useState('');const [pyMethod,setPyMethod]=useState('');const [pyShow,setPyShow]=useState(40);const [rfStat,setRfStat]=useState('');const [rfWhen,setRfWhen]=useState('');const rfShow=24;
  const [usRole,setUsRole]=useState('');const [usStat,setUsStat]=useState('');const [usSeen,setUsSeen]=useState('');const [usShow,setUsShow]=useState(30);
  useEffect(()=>{setUsRole('');setUsStat('');setUsSeen('');},[sub.slug]);
  useEffect(()=>{setIvStat('');setIvWhen('');setIvDue(false);setPyStat('');setPyWhen('');setPyMethod('');setRfStat('');setRfWhen('');},[sub.slug]);
  const [poStat,setPoStat]=useState('');const [poSup,setPoSup]=useState('');const [poWhen,setPoWhen]=useState('');const [poLateOnly,setPoLateOnly]=useState(false);const [poShow,setPoShow]=useState(24);const [grSup,setGrSup]=useState('');const [grProd,setGrProd]=useState('');const [grWhen,setGrWhen]=useState('');const [grShow,setGrShow]=useState(40);const [suStat,setSuStat]=useState('');const [suOpen,setSuOpen]=useState(false);const [poAll,setPoAll]=useState<Row[]>([]);const [rcvFor,setRcvFor]=useState<Row|null>(null);
  useEffect(()=>{setPoStat('');setPoSup('');setPoWhen('');setPoLateOnly(false);setGrSup('');setGrProd('');setGrWhen('');setSuStat('');setSuOpen(false);},[sub.slug]);
- const loadPo=useCallback(()=>{if((isSU||isGR)&&meta.can('purchaseorders','view'))api<any>('/modules/purchaseorders?limit=1000').then(r=>setPoAll(r.data)).catch(()=>{});},[isSU,isGR,meta.loaded]); // eslint-disable-line
+ const loadPo=useCallback(()=>{if((isSU||isGR)&&meta.can('purchaseorders','view'))api<any>('/modules/purchaseorders?limit=1000').then(r=>setPoAll(r.data)).catch(()=>{});},[isSU,isGR,meta.loaded]);
  const [btStat,setBtStat]=useState('');const [btProd,setBtProd]=useState('');const [btSup,setBtSup]=useState('');const [btWhen,setBtWhen]=useState<'all'|'expired'|'30'|'60'|'90'>('all');const [btShow,setBtShow]=useState(40);
  const [mvType,setMvType]=useState('');const [mvProd,setMvProd]=useState('');const [mvWhen,setMvWhen]=useState<'all'|'7'|'30'|'90'>('all');const [mvShow,setMvShow]=useState(40);
- const [trStat,setTrStat]=useState('');const [trBr,setTrBr]=useState('');const [trProd,setTrProd]=useState('');const [trWhen,setTrWhen]=useState<'all'|'30'|'90'>('all');const [trShow,setTrShow]=useState(24);
+ const [trStat,setTrStat]=useState('');const [trBr,setTrBr]=useState('');const [trProd,setTrProd]=useState('');const [trWhen,setTrWhen]=useState<'all'|'30'|'90'>('all');const trShow=24;
  useEffect(()=>{setBtStat('');setBtProd('');setBtSup('');setBtWhen('all');setMvType('');setMvProd('');setMvWhen('all');setTrStat('');setTrBr('');setTrProd('');setTrWhen('all');},[sub.slug]);
  const [pkStat,setPkStat]=useState('');const [pkSvc,setPkSvc]=useState('');const [pkBand,setPkBand]=useState('');const [lgType,setLgType]=useState('');const [lgWhen,setLgWhen]=useState<'all'|'7'|'30'|'90'>('all');const [lgShow,setLgShow]=useState(40);const [mbTier,setMbTier]=useState('');const [mbStat,setMbStat]=useState('');const [mbSoon,setMbSoon]=useState(false);
  useEffect(()=>{setPkStat('');setPkSvc('');setPkBand('');setLgType('');setLgWhen('all');setMbTier('');setMbStat('');setMbSoon(false);},[sub.slug]);
  const [svCat,setSvCat]=useState('');const [svStat,setSvStat]=useState('');const [svDoc,setSvDoc]=useState('');const [svBr,setSvBr]=useState('');const [svBand,setSvBand]=useState('');const [svCons,setSvCons]=useState<''|'yes'|'no'>('');const [svShow,setSvShow]=useState(24);const [scStat,setScStat]=useState('');
  const [phSvc,setPhSvc]=useState('');const [phDir,setPhDir]=useState<''|'up'|'down'>('');const [phStat,setPhStat]=useState('');const [phWhen,setPhWhen]=useState<'all'|'30'|'90'|'365'>('all');const [phShow,setPhShow]=useState(40);
  const [spDoc,setSpDoc]=useState('');const [spWhen,setSpWhen]=useState<'all'|'30'|'90'|'365'>('all');const [svcAll,setSvcAll]=useState<Row[]>([]);
- useEffect(()=>{if((isSC||isSP)&&meta.can('services','view'))api<any>('/modules/services?limit=1000').then(r=>setSvcAll(r.data)).catch(()=>{});},[isSC,isSP,meta.loaded]); // eslint-disable-line
+ useEffect(()=>{if((isSC||isSP)&&meta.can('services','view'))api<any>('/modules/services?limit=1000').then(r=>setSvcAll(r.data)).catch(()=>{});},[isSC,isSP,meta.loaded]);
  useEffect(()=>{setSvCat('');setSvStat('');setSvDoc('');setSvBr('');setSvBand('');setSvCons('');setScStat('');setPhSvc('');setPhDir('');setPhStat('');setPhWhen('all');setSpDoc('');setSpWhen('all');setSvShow(24);},[sub.slug]);
  const [dcSpec,setDcSpec]=useState('');const [dcSvc,setDcSvc]=useState('');const [dcDay,setDcDay]=useState('');const [dcStat,setDcStat]=useState('');const [dcFlag,setDcFlag]=useState<''|'today'|'away'|'nohours'>('');const [dcHoursFor,setDcHours]=useState<Row|null>(null);const [dcSched,setDcSched]=useState<Row[]>([]);const [dcAppt,setDcAppt]=useState<Row[]>([]);
- const loadDc=useCallback(()=>{if(!isDC)return;if(meta.can('schedules','view'))api<any>('/modules/schedules?limit=1000').then(r=>setDcSched(r.data)).catch(()=>{});if(meta.can('appointments','view'))api<any>('/modules/appointments?limit=1000').then(r=>setDcAppt(r.data)).catch(()=>{});},[isDC,meta.loaded]); // eslint-disable-line
+ const loadDc=useCallback(()=>{if(!isDC)return;if(meta.can('schedules','view'))api<any>('/modules/schedules?limit=1000').then(r=>setDcSched(r.data)).catch(()=>{});if(meta.can('appointments','view'))api<any>('/modules/appointments?limit=1000').then(r=>setDcAppt(r.data)).catch(()=>{});},[isDC,meta.loaded]);
  const [crPersonF,setCrPersonF]=useState('');const [crStat,setCrStat]=useState('');const [crWhen,setCrWhen]=useState<'all'|'today'|'7'|'30'>('all');const [crShow,setCrShow]=useState(30);
  useEffect(()=>{setCrStat('');setCrPersonF('');setCrWhen('all');setCrShow(30);},[sub.slug]);
  const [ptGender,setPtGender]=useState('');const [ptBloodF,setPtBloodF]=useState('');const [ptStat,setPtStat]=useState('');const [ptAgeF,setPtAgeF]=useState('');const [ptFlag,setPtFlag]=useState<''|'allergy'|'alert'|'history'>('');const [ptShow,setPtShow]=useState(24);
@@ -98,17 +102,19 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   if(isCust){if(fVip)r=r.filter(x=>(fVip==='yes')===!!x.payload.vip);if(fConsent)r=r.filter(x=>(fConsent==='yes')===!!x.payload.marketingConsent);}return r;},[rowsRaw,isWS,status,isCust,fVip,fConsent,fUnassigned]);const total=isWS?rows.length:totalRaw;
  const [sel,setSel]=useState<Record<string,boolean>>({});const [tick,setTick]=useState(0);const [range,setRange]=useState<[string,string]>(['','']);const [calDoctor,setCalDoctor]=useState('');
  const [form,setForm]=useState<{mode:'create'|'edit';row?:Row;values:Record<string,any>;dirty:boolean}|null>(null);
- const [detail,setDetail]=useState<Row|null>(null);const [related,setRelated]=useState<any>(null);const [tab,setTab]=useState<'details'|'related'|'activity'>('details');
+ const [detail,setDetail]=useState<Row|null>(null);
+ const [rxView,setRxView]=useState<{kind:'prescriptions'|'encounters';id:string}|null>(null);
+ const [newRx,setNewRx]=useState<{encounter:Row|null}|null>(null);const rxForm=RX_FORM_ROLES.includes(String(user?.role));const RXK=['prescriptions','encounters'];const [related,setRelated]=useState<any>(null);const [tab,setTab]=useState<'details'|'related'|'activity'>('details');
  const [act,setAct]=useState<{action:Action;row:Row|null;ids?:string[];values:Record<string,any>}|null>(null);const [result,setResult]=useState<any>(null);const [importOpen,setImportOpen]=useState(false);
  const [menu,setMenu]=useState('');const [menuAt,setMenuAt]=useState<DOMRect|null>(null);const [busy,setBusy]=useState(false);const [formErr,setFormErr]=useState('');const [note,setNote]=useState('');
  const [doctors,setDoctors]=useState<string[]>([]);
- useEffect(()=>{if(sub.resource==='appointments'&&view==='calendar'&&meta.can('staff','view'))api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>setDoctors(r.data.map((x:Row)=>x.payload.name))).catch(()=>{});},[sub.resource,view,meta.loaded]); // eslint-disable-line
- useEffect(()=>{if(isDS&&meta.can('staff','view'))api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>setDsNames(r.data.filter((x:Row)=>x.status==='active').map((x:Row)=>String(x.payload.name)))).catch(()=>{});},[isDS,meta.loaded]); // eslint-disable-line
+ useEffect(()=>{if(sub.resource==='appointments'&&view==='calendar'&&meta.can('staff','view'))api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>setDoctors(r.data.map((x:Row)=>x.payload.name))).catch(()=>{});},[sub.resource,view,meta.loaded]);
+ useEffect(()=>{if(isDS&&meta.can('staff','view'))api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>setDsNames(r.data.filter((x:Row)=>x.status==='active').map((x:Row)=>String(x.payload.name)))).catch(()=>{});},[isDS,meta.loaded]);
  const [layout,setLayout]=useState<'cards'|'table'>('cards');
  const [lookups,setLookups]=useState<Record<string,string[]>>({});
  const lookupCache=useRef<Record<string,string[]>>({});
  const LOOKUP:Record<string,[string,Record<string,string>|null]>={customer:['customers',null],interestedService:['services',null],services:['services',null],patient:['patients',null],doctor:['staff',{role:'doctor'}],assignedDoctor:['staff',{role:'doctor'}],service:['services',null],supplier:['suppliers',null],product:['products',null],package:['packages',null],branch:['branches',null]};
- const lookupRes=useMemo(()=>Object.fromEntries(Object.entries(LOOKUP).map(([k,v])=>[k,v[0]])) as Record<string,string>,[]); // eslint-disable-line
+ const lookupRes=useMemo(()=>Object.fromEntries(Object.entries(LOOKUP).map(([k,v])=>[k,v[0]])) as Record<string,string>,[]);
  const needLookups=useCallback(async(fields:Field[])=>{
   const out:Record<string,string[]>={};
   for(const f of fields){const L=LOOKUP[f.key];if(!L||(f.type!=='text'&&f.type!=='list')||!meta.can(L[0],'view'))continue;
@@ -116,15 +122,14 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    if(!lookupCache.current[ck]){try{const r=await api<any>(`/modules/${L[0]}?limit=500${L[1]?`&where=${encodeURIComponent(JSON.stringify(L[1]))}`:''}`);const tf=meta.resources[L[0]]?.titleField||'name';lookupCache.current[ck]=r.data.filter((x:Row)=>x.status!=='archived').map((x:Row)=>String(x.payload[tf]));}catch{lookupCache.current[ck]=[];}}
    out[f.key]=lookupCache.current[ck];}
   setLookups(out);
- },[meta]); // eslint-disable-line
+ },[meta]);
  const refreshLookups=()=>{lookupCache.current={};needLookups(form&&res?res.fields:(act?.action.inputs||[]));};
  const limit=isWS||isFU||isCL||isPR||isHUB||isAP||isDS||isQU||isPT||isCR||isDC||isSV||isSC||isPH||isSP||isPK||isLG||isMB||isBT||isMV||isTR||isSU||isPO||isGR||isIV||isPY||isRF||isUS?1000:view==='table'?20:view==='gallery'?60:1000;
  const bump=()=>setTick(t=>t+1);
- useLive(()=>{if(!form&&!act&&!detail&&!importOpen)bump();},30000); // new leads, payments and changes by colleagues appear on their own
+ useLive(()=>{if(!form&&!act&&!detail&&!importOpen)bump();},30000);
  useEffect(()=>{loadDc()},[loadDc,tick]);
- useEffect(()=>{loadPo()},[loadPo,tick]); // eslint-disable-line
- const formFields=form&&res?res.fields.filter(f=>!f.readOnly&&!f.hidden&&(!res.formFields||res.formFields.includes(f.key))):[];
- useEffect(()=>{if(form&&res)needLookups(res.fields.filter(f=>!f.readOnly&&!f.hidden));else if(act?.action.inputs)needLookups(act.action.inputs);},[!!form,act?.action.key]); // eslint-disable-line
+ useEffect(()=>{loadPo()},[loadPo,tick]);
+ useEffect(()=>{if(form&&res)needLookups(res.fields.filter(f=>!f.readOnly&&!f.hidden));else if(act?.action.inputs)needLookups(act.action.inputs);},[!!form,act?.action.key]);
 
  const query=useCallback((p:number,lim:number,extra:Record<string,string>={})=>{
   const u=new URLSearchParams({q,status:isWS?'':status,page:String(p),limit:String(lim),sort,dir});
@@ -145,17 +150,15 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  useEffect(()=>{if(!isWS)return;Promise.all([api<any>(`/modules/${sub.resource}/stats?groupBy=source`),isCust?Promise.resolve({groups:[]}):api<any>(`/modules/${sub.resource}/stats?groupBy=owner`)]).then(([a,b])=>setWsOpts({sources:a.groups.map((g:any)=>g.key).filter((k:string)=>k&&k!=='—'),owners:b.groups.map((g:any)=>g.key).filter((k:string)=>k&&k!=='—')})).catch(()=>{});},[isWS,isCust,sub.resource,tick]);
 
  const canDo=(a:string)=>!!res&&meta.can(res.key,a);
- // 'Complete Session (Package)' only when the customer has a paid package with sessions left for this service (server hint)
  const rowActions=useCallback((r:Row)=>(res?.actions||[]).filter(a=>a.scope==='row'&&meta.allowed(res!.key,a)&&(!a.from||a.from.includes(r.status))&&!(a.key==='redeem_package'&&!(Number(r.hints?.packageSessions)>0))),[res,meta]);
  const pageActions=useMemo(()=>(res?.actions||[]).filter(a=>a.scope==='page'&&meta.allowed(res!.key,a)),[res,meta]);
  const editable=(r:Row)=>!!res&&!res.immutable&&canDo('edit')&&!(res.lockedStatuses?.includes(r.status)&&!res.lockedAllow?.length&&false);
 
- // open create from query/openCreate once
  const opened=useRef(false);
  useEffect(()=>{if(!res||opened.current||!meta.loaded)return;
   if((sp.get('new')==='1'||sub.openCreate)&&canDo('create')&&!res.noCreate){opened.current=true;let pre:any={};try{pre=JSON.parse(sp.get('prefill')||'{}')}catch{}setForm({mode:'create',values:pre,dirty:false});}
- },[res,meta.loaded]); // eslint-disable-line
- useEffect(()=>{if(!detail||!res){setRelated(null);return;}setTab('details');api(`/modules/${res.key}/${detail.id}/related`).then(setRelated).catch(()=>setRelated({groups:[]}))},[detail?.id]); // eslint-disable-line
+ },[res,meta.loaded]);
+ useEffect(()=>{if(!detail||!res){setRelated(null);return;}setTab('details');api(`/modules/${res.key}/${detail.id}/related`).then(setRelated).catch(()=>setRelated({groups:[]}))},[detail?.id]);
 
  if(!meta.loaded)return <div className='panel text-muted'>Loading workspace…</div>;
  if(!res)return <div className='panel'>This sub-module is not configured.</div>;
@@ -166,13 +169,11 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const formList=(fs:Field[])=>writable(fs).filter(f=>!res?.formFields||res.formFields.includes(f.key));
  const titleOf=(r:Row)=>String(r.payload[res.titleField]??r.id.slice(0,8));
 
- // ─── core calls
  const finishAction=(r:any)=>{
   toast.push('ok',r.message);
   if(r.created?.length)toast.push('info',`Created: ${r.created.map((c:any)=>meta.resources[c.resource]?.singular||c.resource).join(', ')}`);
-  // a sale just happened: offer the paper straight away (one click)
   const pay=r.created?.find((c:any)=>c.resource==='payments'),invc=r.created?.find((c:any)=>c.resource==='invoices');
-  if(pay||invc)setTimeout(async()=>{try{if(pay){const row=await api<any>(`/modules/payments/${pay.id}`);if(row.status==='verified'&&window.confirm('Payment recorded. Print the receipt now?'))printReceipt(row);}else if(invc){const row=await api<any>(`/modules/invoices/${invc.id}`);if(window.confirm(`Invoice ${row.payload.invoiceNo} is ready. Print it now?`))printInvoice(row);}}catch{/* printing is optional */}},400);
+  if(pay||invc)setTimeout(async()=>{try{if(pay){const row=await api<any>(`/modules/payments/${pay.id}`);if(row.status==='verified'&&window.confirm('Payment recorded. Print the receipt now?'))printReceipt(row);}else if(invc){const row=await api<any>(`/modules/invoices/${invc.id}`);if(window.confirm(`Invoice ${row.payload.invoiceNo} is ready. Print it now?`))printInvoice(row);}}catch{}},400);
   if(r.data?.url)window.open(r.data.url,'_blank','noopener');
   if(r.data?.view)setResult(r.data.view);
   setAct(null);setDetail(d=>d&&r.record&&r.record.id===d.id?r.record:d);bump();
@@ -208,9 +209,11 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const openForm=(mode:'create'|'edit',row?:Row,preset:Record<string,any>={})=>{setFormErr('');setForm({mode,row,values:mode==='edit'&&row?{...row.payload}:{...preset},dirty:false});};
  const startAction=(a:Action,row:Row|null,ids?:string[])=>{
   setMenu('');setFormErr('');
+  if(a.client==='create'&&res.key==='prescriptions'&&rxForm){setNewRx({encounter:null});return;}
+  if(res.key==='encounters'&&a.key==='add_prescription'&&row&&rxForm){setNewRx({encounter:row});return;}
   if(a.client==='create'){openForm('create',undefined,a.preset||{});return;}
   if(a.client==='export'){exportAll(`revere-${res.key}${a.key==='export_stock'?'-stock':''}.csv`);return;}
-  if(a.client==='print'){if(row&&res.key==='invoices')printInvoice(row);else if(row&&(res.key==='payments'))printReceipt(row);else if(row)printRecord(res,row,user?.email);else window.print();return;}
+  if(a.client==='print'){if(row&&RXK.includes(res.key)){setRxView({kind:res.key as any,id:row.id});return;}if(row&&res.key==='invoices')printInvoice(row);else if(row&&(res.key==='payments'))printReceipt(row);else if(row)printRecord(res,row,user?.email);else window.print();return;}
   if(a.client==='import'){setImportOpen(true);return;}
   if(a.client==='link'){navigateLink(a,row);return;}
   if(a.client==='detail'){if(row){if(a.key==='save_draft')openForm('edit',row);else setDetail(row);}return;}
@@ -218,7 +221,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   if((a.inputs&&a.inputs.length)||a.confirm){setAct({action:a,row,ids,values:a.key==='collect_payment'&&row&&res.key==='invoices'?{method:'cash',amount:Number(row.payload.balance??0)||undefined}:{}});return;}
   directAction(a,row);
  };
- // ── treatment-package session tracker: one-tap complete with an Undo toast
  const isAdmin=['super_admin','clinic_admin','branch_manager'].includes(user?.role||'');
  const redeemDef=res.actions.find(a=>a.key==='redeem'),undoDef=res.actions.find(a=>a.key==='undo_session');
  const canComplete=!!redeemDef&&meta.allowed(res.key,redeemDef),canUndo=!!undoDef&&meta.allowed(res.key,undoDef);
@@ -230,7 +232,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    setDetail(d=>d&&x.record&&d.id===x.record.id?x.record:d);bump();
   }catch(e:any){toast.push('err',e.message)}
  };
- // card buttons: Resume / Renew / Extend validity / Collect payment
  const cardAction=async(r:Row,a:'resume'|'renew'|'extend'|'invoice')=>{
   if(a==='invoice'){router.push(`/module/invoices/invoice-list?q=${encodeURIComponent(String(r.payload.invoiceNo||r.payload.customer))}`);return;}
   const def=res.actions.find(x=>x.key===(a==='extend'?'extend':a==='renew'?'renew':'resume'));
@@ -249,14 +250,16 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   e.preventDefault();if(!form)return;const fs=formList(res.fields);const miss=missingRequired(fs,form.values);if(miss.length){setFormErr(`Required: ${miss.join(', ')}`);return;}
   if(form.mode==='edit'&&res.confirmEdit&&!confirm('This is a high-risk configuration change and will be audited. Save?'))return;
   setBusy(true);setFormErr('');
-  try{const body=Object.fromEntries(Object.entries(form.values).filter(([k])=>fs.some(f=>f.key===k)));
-   const r:any=await api(form.mode==='create'?`/modules/${res.key}`:`/modules/${res.key}/${form.row!.id}`,{method:form.mode==='create'?'POST':'PATCH',body:JSON.stringify(body)});
+  try{const body:any=Object.fromEntries(Object.entries(form.values).filter(([k])=>fs.some(f=>f.key===k)));
+   const send=()=>api(form.mode==='create'?`/modules/${res.key}`:`/modules/${res.key}/${form.row!.id}`,{method:form.mode==='create'?'POST':'PATCH',body:JSON.stringify(body)});
+   let r:any;
+   try{r=await send();}catch(err:any){
+    if(res.key==='appointments'&&err?.status===409&&['super_admin','clinic_admin','branch_manager'].includes(String(user?.role))&&confirm(`${err.message}\n\nBook anyway as an admin override?`)){body.override=true;r=await send();}else throw err;}
    toast.push('ok',`${res.singular} ${form.mode==='create'?'created':'saved'}`);(r.warnings||[]).forEach((w:string)=>toast.push('info',w));
    setForm(null);setDetail(d=>d&&d.id===r.id?r:d);bump();
   }catch(e:any){setFormErr(e.message)}finally{setBusy(false)}
  };
  const closeForm=()=>{if(form?.dirty&&!confirm('Discard unsaved changes?'))return;setForm(null);};
- const archive=(r:Row)=>{const a=res.actions.find(x=>x.key==='archive');if(a)startAction(a,r);else if(confirm('Delete this record? This is audited.'))api(`/modules/${res.key}/${r.id}`,{method:'DELETE'}).then(()=>{toast.push('ok','Deleted');bump()}).catch(e=>toast.push('err',e.message));};
  const addNote=async()=>{if(!detail||!note.trim())return;const a=res.actions.find(x=>x.key==='add_note');if(!a)return;try{const r:any=await api(`/modules/${res.key}/${detail.id}/actions/add_note`,{method:'POST',body:JSON.stringify({note})});setNote('');setDetail(r.record);toast.push('ok','Note added');}catch(e:any){toast.push('err',e.message)}};
 
  const selIds=Object.keys(sel).filter(k=>sel[k]);
@@ -273,7 +276,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    {isWS&&sub.resource==='leads'&&mod.submodules.some(x=>x.slug==='distribute'&&(!x.roles||user?.role==='super_admin'||x.roles.includes(user?.role||'')))&&<button className='btn-outline' onClick={()=>router.push(`/module/${mod.key}/distribute`)}><Users size={14}/> Distribute</button>}
    {view!=='orgsetup'&&<button className='btn-outline' onClick={bump}><RefreshCw size={14}/> Refresh</button>}</div></div>;
 
- // ─── non-table views
  const extra=view==='analytics'?<AnalyticsView res={res} sub={sub} refreshKey={tick}/>
   :view==='availability'?<AvailabilityView onPick={p=>{const a=meta.resources.appointments;if(!meta.can('appointments','create')){toast.push('err','No permission to create appointments');return;}void a;openForm('create',undefined,{doctor:p.doctor,dateTime:p.dateTime,service:p.service});}}/>
   :view==='duplicates'?<DuplicatesView res={res} refreshKey={tick} onChanged={bump}/>
@@ -359,7 +361,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    <div className='flex flex-wrap gap-1.5'>{[['','All',cBase.length] as [string,string,number],...['active','inactive','merged','archived'].map(st=>[st,pretty(st),cScoped.filter(r=>r.status===st).length] as [string,string,number])].map(([k,l,n])=><button key={k||'all'} onClick={()=>setStatus(k)} className={`px-3 py-1 rounded-full text-[12.5px] border transition capitalize ${status===k?'bg-teal text-white border-teal':'bg-white border-slate-200 text-muted hover:text-ink hover:border-slate-300'}`}>{l} <b className={status===k?'text-white':'text-ink'}>{n}</b></button>)}</div>
   </div></div>;
 
- // ─── Follow-ups board: today's work per person, grouped by urgency
  const pad2=(n:number)=>String(n).padStart(2,'0');const nowD=new Date();const todayS=`${nowD.getFullYear()}-${pad2(nowD.getMonth()+1)}-${pad2(nowD.getDate())}`;const nowS=`${todayS}T${pad2(nowD.getHours())}:${pad2(nowD.getMinutes())}`;
  const fuOnlyOverdue=isFU&&sub.filter?.special==='overdue';
  const fuDone=(r:Row)=>['completed','unreachable'].includes(r.status);
@@ -369,7 +370,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const fuBase=isFU?rowsRaw.filter(r=>r.status!=='archived'):[];
  const fuAgents=useMemo(()=>{const m=new Map<string,{name:string;overdue:number;today:number;done:number}>();
   fuBase.forEach(r=>{const n=String(r.payload.assignee||'Unassigned');const e=m.get(n)||{name:n,overdue:0,today:0,done:0};const b=fuBucket(r);if(b==='overdue')e.overdue++;else if(b==='today')e.today++;else if(b==='done'&&doneToday(r))e.done++;m.set(n,e);});
-  return [...m.values()].filter(e=>e.overdue+e.today+e.done>0).sort((a,b)=>(b.overdue+b.today)-(a.overdue+a.today)||a.name.localeCompare(b.name));},[fuBase,todayS]); // eslint-disable-line
+  return [...m.values()].filter(e=>e.overdue+e.today+e.done>0).sort((a,b)=>(b.overdue+b.today)-(a.overdue+a.today)||a.name.localeCompare(b.name));},[fuBase,todayS]);
  const fuScope=fuBase.filter(r=>!fuAgent||String(r.payload.assignee||'Unassigned')===fuAgent).filter(r=>!fuType||r.payload.type===fuType).filter(r=>!fuPrio||r.payload.priority===fuPrio).filter(r=>!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase()));
  const fuCounts={overdue:fuScope.filter(r=>fuBucket(r)==='overdue').length,today:fuScope.filter(r=>fuBucket(r)==='today').length,upcoming:fuScope.filter(r=>fuBucket(r)==='upcoming').length,done:fuScope.filter(doneToday).length};
  const fuTotals={due:fuAgents.reduce((s,a)=>s+a.overdue+a.today,0),overdue:fuAgents.reduce((s,a)=>s+a.overdue,0),done:fuAgents.reduce((s,a)=>s+a.done,0)};
@@ -429,7 +430,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   {!loading&&fuTab==='all'&&SEC.every(([,,,b])=>fuRows(b).length===0)&&<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-muted text-sm'>No follow-ups match. 🎉</div>}
  </div>;
 
- // ─── Call log: day-by-day feed with filters
  const clAll=isCL?rowsRaw.filter(r=>r.status!=='archived'):[];
  const clDay=(r:Row)=>String(r.payload.calledAt||r.created_at||'').slice(0,10);
  const clMs=(k:string)=>{const d=new Date();const iso2=(x:Date)=>`${x.getFullYear()}-${pad2(x.getMonth()+1)}-${pad2(x.getDate())}`;if(k==='today')return [iso2(d),iso2(d)];const f=new Date(d);if(k==='7')f.setDate(d.getDate()-6);else if(k==='30')f.setDate(d.getDate()-29);else return ['',''];return [iso2(f),iso2(d)];};
@@ -486,7 +486,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    {clRows.length>clShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setClShow(n=>n+30)}>Show more ({clRows.length-clShow} left)</button></div>}</div>}
  </div>;
 
- // ─── Product list: summary, charts, filters and a friendlier list
  const prAll=isPR?rowsRaw.filter(r=>r.status!=='archived'):[];
  const qty=(r:Row)=>Number(r.payload.quantity)||0;const lvl=(r:Row)=>Number(r.payload.reorderLevel)||0;
  const prLevel=(r:Row):'out'|'low'|'ok'=>qty(r)<=0?'out':lvl(r)>0&&qty(r)<=lvl(r)?'low':'ok';
@@ -545,7 +544,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   </section>}
  </div>;
 
- // ─── Integration hub: simple cards for outside services
  const hubAll=isHUB?rowsRaw.filter(r=>r.status!=='archived'):[];
  const HUB_ICON:Record<string,any>={'Messaging':MessageCircle,'Lead capture':Target,'Advertising':Megaphone,'Analytics':BarChart3,'Payments':CreditCard,'Storage':Cloud};
  const HUB_COL:Record<string,string>={'Messaging':'#25A06B','Lead capture':'#17343B','Advertising':'#D08A3C','Analytics':'#6B8E9B','Payments':'#B89A63','Storage':'#8A6F3E'};
@@ -581,7 +579,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
      <span className='ml-auto no-print'><ActionMenu r={r} compact/></span></footer></article>;})}</div>}
  </div>;
 
- // ─── Appointment list: day-by-day schedule with quick actions and filters
  const apAll=isAP?rowsRaw.filter(r=>r.status!=='archived'):[];
  const apDay=(r:Row)=>String(r.payload.dateTime||'').slice(0,10);
  const apTime=(r:Row)=>String(r.payload.dateTime||'').slice(11,16);
@@ -636,7 +633,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    {apRows.length>apShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setApShow(n=>n+40)}>Show more ({apRows.length-apShow} left)</button></div>}</div>}
  </div>;
 
- // ─── Doctor schedule: one card per doctor with a weekly grid and time off
  const dsAll=isDS?rowsRaw.filter(r=>r.status!=='archived'):[];
  const DAYS=['Sat','Sun','Mon','Tue','Wed','Thu','Fri'];
  const dsMin=(t:any)=>{const m=/^(\d{1,2}):(\d{2})/.exec(String(t||''));return m?Number(m[1])*60+Number(m[2]):0;};
@@ -685,7 +681,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    </article>;})}</div>}
  </div>;
 
- // ─── Check-in queue: three lanes (expected → waiting → with doctor)
  const quAll=isQU?rowsRaw.filter(r=>['confirmed','checked_in','in_progress'].includes(r.status)):[];
  const quDay=(r:Row)=>String(r.payload.dateTime||'').slice(0,10);
  const quTimeOf=(r:Row)=>String(r.payload.dateTime||'').slice(11,16);
@@ -735,7 +730,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    </section>;})}</div>}
  </div>;
 
- // ─── Patients: cards with medical info up front, plus registration and history in one place
  const ptAll=isPT?rowsRaw.filter(r=>r.status!=='archived'):[];
  const ptAge=(r:Row):number|null=>{const d=Date.parse(String(r.payload.dateOfBirth||''));if(isNaN(d))return null;const a=new Date(d);let y=nowD.getFullYear()-a.getFullYear();const m=nowD.getMonth()-a.getMonth();if(m<0||(m===0&&nowD.getDate()<a.getDate()))y--;return y>=0?y:null;};
  const ptList=(v:any)=>String(v||'').split(/[,;\n]/).map(x=>x.trim()).filter(x=>x&&!/^(none|no|nil|n\/a|nka|-)(?![a-z])/i.test(x));
@@ -789,7 +783,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   {ptRows.length>ptShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setPtShow(n=>n+24)}>Show more ({ptRows.length-ptShow} left)</button></div>}
  </div>;
 
- // ─── Clinical records (encounters, diagnoses, plans, prescriptions, sessions): one feed, shaped per page
  const crKind=sub.slug==='diagnosis'?'diagnosis':sub.slug==='consultation'?'consultation':sub.resource;
  const crAll=isCR?rowsRaw.filter(r=>r.status!=='archived'&&(crKind!=='diagnosis'||String(r.payload.diagnosis||'').trim())):[];
  const crDateKey:Record<string,string>={encounters:'visitDate',consultation:'visitDate',diagnosis:'visitDate',treatmentsessions:'sessionDate'};
@@ -806,7 +799,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const crToday=crScope.filter(r=>crDay(r)===todayS).length;
  const crStatuses=crKind==='treatmentplans'?['planned','in_progress','completed','cancelled']:crKind==='prescriptions'?['active','dispensed','cancelled']:crKind==='treatmentsessions'?['scheduled','completed','cancelled']:crKind==='consultation'?['draft']:['draft','finalized','amended'];
  const crTop=(()=>{const m=new Map<string,number>();crScope.forEach(r=>{const k=String(r.payload.diagnosis||'').split(/\n|;/)[0].trim();if(k)m.set(k,(m.get(k)||0)+1);});return [...m.entries()].sort((a,b)=>b[1]-a[1])[0];})();
- const crDone=crScope.filter(r=>crKind==='treatmentplans').reduce((s,r)=>s+(Number(r.payload.completedSessions)||0),0);const crPlanned=crScope.filter(r=>crKind==='treatmentplans').reduce((s,r)=>s+(Number(r.payload.sessions)||0),0);
+ const crDone=crScope.filter(()=>crKind==='treatmentplans').reduce((s,r)=>s+(Number(r.payload.completedSessions)||0),0);const crPlanned=crScope.filter(()=>crKind==='treatmentplans').reduce((s,r)=>s+(Number(r.payload.sessions)||0),0);
  const crCards:[any,string,any,string,string][]=(()=>{const [Ic,col]=CRI[crKind]||CRI.encounters;
   if(crKind==='treatmentplans')return [[Ic,'Plans',crScope.length,`${crToday} added today`,col],[Activity,'In progress',crCnt('in_progress'),'treatments running','#2B6CB0'],[CheckCircle2,'Completed',crCnt('completed'),'finished plans','#2F855A'],[Syringe,'Sessions done',`${crDone}/${crPlanned||0}`,crPlanned?`${Math.round(crDone/crPlanned*100)}% of planned`:'—','#B5547A']];
   if(crKind==='prescriptions')return [[Ic,'Prescriptions',crScope.length,`${crToday} today`,col],[Clock2,'To hand over',crCnt('active'),'still active','#2B6CB0'],[CheckCircle2,'Dispensed',crCnt('dispensed'),'given to patients','#2F855A'],[Users,'Patients',new Set(crScope.map(r=>r.payload.patient)).size,'with a prescription','#B7791F']];
@@ -848,11 +841,10 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
       <div className='flex flex-wrap items-center gap-x-3 gap-y-1'><button className='font-semibold text-sm hover:underline text-left' onClick={()=>setDetail(r)}>{r.payload.patient||'Unknown patient'}</button><span className='text-[12px] font-medium rounded-full px-2.5 py-0.5' style={{background:st[2],color:st[1]}}>{st[0]}</span><span className='ml-auto text-[12px] text-muted tabular-nums'>{t}</span></div>
       <div className='mt-1.5 space-y-0.5'>{crBody(r)}</div>
       <p className='text-[12px] text-muted mt-2'>{who||'—'}</p></div>
-     <span className='flex items-start gap-1.5 no-print shrink-0'>{act&&nx&&<button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>startAction(act,r)}>{nx[1]}</button>}{crKind==='consultation'&&editable(r)&&<button className='btn-primary !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>openForm('edit',r)}>Continue</button>}{editable(r)&&crKind!=='consultation'&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></li>;})}</ul></section>)}
+     <span className='flex items-start gap-1.5 no-print shrink-0'>{RXK.includes(res.key)&&<button title='View / print prescription' aria-label='View prescription' className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px] inline-flex items-center gap-1' onClick={()=>setRxView({kind:res.key as any,id:r.id})}><Printer size={13}/> Rx</button>}{act&&nx&&<button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>startAction(act,r)}>{nx[1]}</button>}{crKind==='consultation'&&editable(r)&&<button className='btn-primary !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>openForm('edit',r)}>Continue</button>}{editable(r)&&crKind!=='consultation'&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></li>;})}</ul></section>)}
    {crRows.length>crShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setCrShow(n=>n+30)}>Show more ({crRows.length-crShow} left)</button></div>}</div>}
  </div>;
 
- // ─── Doctors: profile cards with working hours, workload and credentials
  const dcAll=isDC?rowsRaw.filter(r=>r.status!=='archived'):[];
  const DCD=['Sat','Sun','Mon','Tue','Wed','Thu','Fri'];
  const dcMin=(t:any)=>{const m=/^(\d{1,2}):(\d{2})/.exec(String(t||''));return m?Number(m[1])*60+Number(m[2]):0;};
@@ -923,8 +915,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   {dcHoursFor&&<DoctorHours doctor={dcName(dcHoursFor)} branch={String(dcHoursFor.payload.branch||'')} defaultSlot={Number(dcHoursFor.payload.consultationMinutes)||30} schedules={dcSched} onClose={()=>setDcHours(null)} onSaved={()=>{loadDc();bump();}}/>}
  </div>;
 
- // ─── Services: cards (list / detail / branches), categories, price history, performance
- const isTopMoney=(n:number)=>money(n);
  const svAll=isSV?rowsRaw.filter(r=>r.status!=='archived'):[];
  const svVar=sub.slug==='service-detail'?'detail':sub.slug==='branch-availability'?'branch':'list';
  const svNum=(v:any)=>Number(v)||0;
@@ -974,7 +964,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   {svRows.length>svShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setSvShow(n=>n+24)}>Show more ({svRows.length-svShow} left)</button></div>}
  </div>;
 
- // categories
  const scAll=isSC?rowsRaw.filter(r=>r.status!=='archived'):[];
  const scStats=(n:string)=>{const m=svcAll.filter(s=>s.status!=='archived'&&String(s.payload.category||'').toLowerCase()===n.toLowerCase());return {count:m.length,avg:m.length?Math.round(m.reduce((a,s)=>a+svNum(s.payload.price),0)/m.length):0};};
  const scRows=scAll.filter(r=>(!scStat||r.status===scStat)&&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>String(a.payload.name).localeCompare(String(b.payload.name)));
@@ -995,7 +984,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
     <footer className='flex items-center gap-2 mt-4 pt-4 border-t border-slate-100'><button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>router.push(`/module/services/service-list?q=${encodeURIComponent(String(r.payload.name))}`)}>View services</button><span className='ml-auto flex items-center gap-1 no-print'>{editable(r)&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></footer></article>;})}</div>}
  </div>;
 
- // price history
  const phAll=isPH?rowsRaw:[];
  const phDelta=(r:Row)=>svNum(r.payload.newPrice)-svNum(r.payload.oldPrice);
  const phSvcs=[...new Set(phAll.map(r=>String(r.payload.service||'')).filter(Boolean))].sort();
@@ -1028,7 +1016,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    {phRows.length>phShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setPhShow(n=>n+40)}>Show more ({phRows.length-phShow} left)</button></div>}</div>}
  </div>;
 
- // service performance (from appointments)
  const spAll=isSP?rowsRaw.filter(r=>r.status!=='archived'):[];
  const spCut=(()=>{if(spWhen==='all')return '';const d=new Date();d.setDate(d.getDate()-Number(spWhen));return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;})();
  const spDocs=[...new Set(spAll.map(r=>String(r.payload.doctor||'')).filter(Boolean))].sort();
@@ -1054,7 +1041,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
     <div className='h-3 rounded-full bg-slate-100 overflow-hidden flex' style={{width:`${Math.max(8,e.total/spMax*100)}%`}}><i style={{width:`${e.done/e.total*100}%`}} className='bg-green-500'/><i style={{width:`${e.upcoming/e.total*100}%`}} className='bg-blue-400'/><i style={{width:`${e.missed/e.total*100}%`}} className='bg-red-400'/></div></li>)}</ul></section>}
  </div>;
 
- // ─── Packages: cards with price, sessions and actions (replaces list + builder)
  const pkAll=isPK?rowsRaw.filter(r=>r.status!=='archived'):[];
  const pkNum=(v:any)=>Number(v)||0;const pkArr=(v:any):string[]=>Array.isArray(v)?v.map(String):String(v||'').split(/[,;]/).map(x=>x.trim()).filter(Boolean);
  const pkSvcs=[...new Set(pkAll.flatMap(r=>pkArr(r.payload.services)))].sort();
@@ -1079,7 +1065,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   {loading&&!rowsRaw.length?<div className='grid md:grid-cols-2 gap-4'>{[0,1].map(i=><div key={i} className='h-64 rounded-3xl bg-white border border-slate-100 animate-pulse'/>)}</div>
   :pkRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{pkAny?'No packages match these filters.':'No packages yet. Use “Create Package” to build the first one.'}</div>
   :<div className='grid md:grid-cols-2 gap-4'>{pkRows.map((r,i)=>{const p=r.payload;const st=PKST[r.status]||[r.status,'#66757A','#EEF1F2'];const svcs=pkArr(p.services);const save=pkSave(r);const lp=pkNum(p.listPrice);const days=pkNum(p.validityDays)||pkNum(p.validityMonths)*30;const col=['#17343B','#B89A63','#3F8F6B','#D08A3C','#6B8E9B'][i%5];
-   const pub=pkAct(r,'publish'),sell=pkAct(r,'sell'),cust=pkAct(r,'customize'),prev=pkAct(r,'preview');
+   const pub=pkAct(r,'publish'),sell=pkAct(r,'sell'),prev=pkAct(r,'preview');
    return <article key={r.id} className='bg-white rounded-3xl border border-slate-100 p-5 flex flex-col hover:shadow-md transition'>
     <header className='flex items-start gap-3'>
      <span className='w-11 h-11 rounded-2xl grid place-items-center text-white shrink-0' style={{background:col}}><Layers size={19}/></span>
@@ -1094,7 +1080,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
      <span className='ml-auto flex items-center gap-1 no-print'>{editable(r)&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></footer></article>;})}</div>}
  </div>;
 
- // ─── Session history: day-by-day feed
  const lgAll=isLG?rowsRaw:[];
  const lgDay=(r:Row)=>String(r.payload.entryDate||r.created_at||'').slice(0,10);
  const lgCut=(()=>{if(lgWhen==='all')return '';const d=new Date();d.setDate(d.getDate()-Number(lgWhen));return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;})();
@@ -1127,7 +1112,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    {lgRows.length>lgShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setLgShow(n=>n+40)}>Show more ({lgRows.length-lgShow} left)</button></div>}</div>}
  </div>;
 
- // ─── Memberships: member cards
  const mbAll=isMB?rowsRaw.filter(r=>r.status!=='archived'):[];
  const mbDays=(r:Row)=>{const e=String(r.payload.endDate||'').slice(0,10);return e?Math.round((Date.parse(e)-Date.parse(todayS))/864e5):null;};
  const TIER:Record<string,[string,string]>={Silver:['#66757A','#EEF1F2'],Gold:['#B7791F','#FDF3DC'],Platinum:['#6B46C1','#EEE8FA']};
@@ -1159,7 +1143,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
      <span className='ml-auto flex items-center gap-1 no-print'>{editable(r)&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></footer></article>;})}</div>}
  </div>;
 
- // ─── Batches and expiry (also used for Expiry Alerts)
  const btAll=isBT?rowsRaw.filter(r=>r.status!=='archived'):[];
  const btLeft=(r:Row):number|null=>{const e=String(r.payload.expiryDate||'').slice(0,10);return e?Math.round((Date.parse(e)-Date.parse(todayS))/864e5):null;};
  const btQty=(r:Row)=>Number(r.payload.quantity)||0;
@@ -1196,7 +1179,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    {btRows.length>btShow&&<div className='text-center py-4 border-t border-slate-100'><button className='btn-outline !rounded-full' onClick={()=>setBtShow(n=>n+40)}>Show more ({btRows.length-btShow} left)</button></div>}</section>}
  </div>;
 
- // ─── Stock movement feed
  const mvAll=isMV?rowsRaw:[];
  const MVT:Record<string,[string,string,string,any,number]>={receipt:['Received','#2F855A','#E4F4EA',Plus,1],return:['Returned','#2F855A','#E4F4EA',RefreshCw,1],transfer_in:['Transfer in','#2B6CB0','#E3EEFB',ArrowRight,1],adjustment:['Adjusted','#B7791F','#FDF3DC',Pencil,0],dispense:['Dispensed','#6B46C1','#EEE8FA',Pill,-1],sale:['Sold','#6B46C1','#EEE8FA',Banknote,-1],transfer_out:['Transfer out','#2B6CB0','#E3EEFB',ArrowRight,-1],damage:['Damaged','#C53030','#FCE8E8',AlertTriangle,-1],expiry:['Expired','#C53030','#FCE8E8',ClockIcon,-1]};
  const mvDay=(r:Row)=>String(r.payload.movedAt||r.created_at||'').slice(0,10);
@@ -1232,7 +1214,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    {mvRows.length>mvShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setMvShow(n=>n+40)}>Show more ({mvRows.length-mvShow} left)</button></div>}</div>}
  </div>;
 
- // ─── Stock transfers: each one shows how far it has got
  const trAll=isTR?rowsRaw.filter(r=>r.status!=='archived'):[];
  const TRS:Record<string,[string,string,string]>={requested:['Requested','#B7791F','#FDF3DC'],approved:['Approved','#1F6F8B','#E3F1F7'],dispatched:['On the way','#6B46C1','#EEE8FA'],received:['Received','#2F855A','#E4F4EA'],variance:['Mismatch','#C53030','#FCE8E8'],cancelled:['Cancelled','#66757A','#EEF1F2']};
  const TRSTEPS=['requested','approved','dispatched','received'];
@@ -1267,7 +1248,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
     <footer className='flex items-center gap-2 mt-4 pt-4 border-t border-slate-100'>{act&&nx&&<button className='btn-primary !rounded-full !py-1.5 !px-3.5 text-[13px]' onClick={()=>startAction(act,r)}>{nx[1]}</button>}<span className='ml-auto flex items-center gap-1 no-print'><ActionMenu r={r} compact/></span></footer></article>;})}</div>}
  </div>;
 
- // ─── Suppliers, purchase orders and goods receiving
  const poN=(v:any)=>Number(v)||0;
  const poLines=(r:Row):any[]=>Array.isArray(r.payload.lines)?r.payload.lines:[];
  const poPct=(r:Row)=>{const L=poLines(r);const o=L.reduce((s,l)=>s+poN(l.quantity),0);const g=L.reduce((s,l)=>s+poN(l.received),0);return o?Math.round(Math.min(g,o)/o*100):0;};
@@ -1280,7 +1260,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const poSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
  const rcvModal=rcvFor?<ReceiveDelivery po={rcvFor} money={money} onClose={()=>setRcvFor(null)} onDone={()=>{bump();loadPo();}}/>:null;
 
- // purchase orders (and purchase history)
  const isHist=sub.slug==='purchase-history';
  const poRowsAll=isPO?rowsRaw.filter(r=>r.status!=='archived'):[];
  const poSups=[...new Set(poRowsAll.map(r=>String(r.payload.supplier||'')).filter(Boolean))].sort();
@@ -1320,7 +1299,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   {rcvModal}
  </div>;
 
- // goods receiving: what is on its way + what has arrived
  const grWaiting=poAll.filter(r=>poWaiting(r)).sort((a,b)=>String(a.payload.expectedDate||'9999').localeCompare(String(b.payload.expectedDate||'9999')));
  const grAll=isGR?rowsRaw:[];
  const grSups=[...new Set(grAll.map(r=>String(r.payload.supplier||'')).filter(Boolean))].sort();
@@ -1366,7 +1344,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   {rcvModal}
  </div>;
 
- // suppliers
  const suAll=isSU?rowsRaw.filter(r=>r.status!=='archived'):[];
  const suPos=(n:string)=>poAll.filter(x=>String(x.payload.supplier||'').toLowerCase()===n.toLowerCase()&&x.status!=='cancelled');
  const suRows=suAll.filter(r=>(!suStat||r.status===suStat)&&(!suOpen||suPos(String(r.payload.name)).some(x=>!['received'].includes(x.status)&&!['draft'].includes(x.status)))&&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>String(a.payload.name).localeCompare(String(b.payload.name)));
@@ -1393,7 +1370,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
     <footer className='flex items-center gap-2 mt-4 pt-4 border-t border-slate-100'>{mk&&<button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>startAction(mk,r)}><Plus size={13}/> New order</button>}<button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>router.push(`/module/suppliers/purchase-orders?q=${encodeURIComponent(n)}`)}>Orders</button><span className='ml-auto flex items-center gap-1 no-print'>{editable(r)&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></footer></article>;})}</div>}
  </div>;
 
- // ─── Billing: invoices, payments, refunds
  const fnN=(v:any)=>Number(v)||0;
  const fnCut=(w:string)=>{if(!w)return '';const d=new Date();if(w==='today')return todayS;if(w==='month')return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-01`;d.setDate(d.getDate()-Number(w));return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;};
  const fnSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
@@ -1402,7 +1378,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const fnGroup=(rows:Row[],day:(r:Row)=>string)=>{const g:[string,Row[]][]=[];rows.forEach(r=>{const d=day(r);const l=g[g.length-1];if(l&&l[0]===d)l[1].push(r);else g.push([d,[r]]);});return g;};
  const fnTitle=(d:string)=>{if(d===todayS)return 'Today';const y=new Date(nowD);y.setDate(nowD.getDate()-1);if(d===`${y.getFullYear()}-${pad2(y.getMonth()+1)}-${pad2(y.getDate())}`)return 'Yesterday';return d?new Date(d+'T00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):'No date';};
 
- // invoices
  const ivAll=isIV?rowsRaw.filter(r=>r.status!=='archived'):[];
  const ivBal=(r:Row)=>fnN(r.payload.balance);
  const ivOverdue=(r:Row)=>r.status==='overdue'||(['finalized','partially_paid'].includes(r.status)&&ivBal(r)>0&&!!r.payload.dueDate&&String(r.payload.dueDate).slice(0,10)<todayS);
@@ -1437,7 +1412,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    {ivRows.length>ivShow&&<div className='text-center py-4 border-t border-slate-100'><button className='btn-outline !rounded-full' onClick={()=>setIvShow(n=>n+40)}>Show more ({ivRows.length-ivShow} left)</button></div>}</section>}
  </div>;
 
- // payments
  const pyAll=isPY?rowsRaw.filter(r=>r.status!=='archived'):[];
  const PYM:Record<string,[string,string,string]>={cash:['Cash','#2F855A','#E4F4EA'],bkash:['bKash','#C0397F','#FBE8F2'],nagad:['Nagad','#D9731F','#FDEBDD'],card:['Card','#2B6CB0','#E3EEFB'],bank_transfer:['Bank','#4A5A63','#EAEEF0'],online_gateway:['Online','#6B46C1','#EEE8FA']};
  const PYS:Record<string,[string,string,string]>={verified:['Verified','#2F855A','#E4F4EA'],pending:['Needs check','#B7791F','#FDF3DC'],failed:['Failed','#C53030','#FCE8E8'],refunded:['Refunded','#6B46C1','#EEE8FA']};
@@ -1475,7 +1449,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
    {pyRows.length>pyShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setPyShow(n=>n+40)}>Show more ({pyRows.length-pyShow} left)</button></div>}</div>}
  </div>;
 
- // refunds
  const rfAll=isRF?rowsRaw.filter(r=>r.status!=='archived'):[];
  const RFS:Record<string,[string,string,string]>={requested:['Waiting','#B7791F','#FDF3DC'],approved:['Approved','#1F6F8B','#E3F1F7'],processed:['Paid out','#2F855A','#E4F4EA'],rejected:['Rejected','#C53030','#FCE8E8']};
  const RFSTEPS=['requested','approved','processed'];
@@ -1503,7 +1476,6 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
     {r.status!=='rejected'&&<ol className='mt-4 flex items-center'>{RFSTEPS.map((s,i)=>{const done=i<=idx;return <li key={s} className='flex-1 flex flex-col items-center relative'>{i>0&&<span className={`absolute top-[9px] right-1/2 w-full h-0.5 ${i<=idx?'bg-teal':'bg-slate-200'}`}/>}<span className={`relative z-[1] w-5 h-5 rounded-full grid place-items-center text-[10px] font-semibold ${done?'bg-teal text-white':'bg-white border border-slate-300 text-muted'}`}>{done?'✓':i+1}</span><span className={`mt-1 text-[10.5px] ${i===idx?'font-semibold text-ink':'text-muted'}`}>{RFS[s][0]}</span></li>;})}</ol>}
     <footer className='flex items-center gap-2 mt-4 pt-4 border-t border-slate-100'>{act&&nx&&<button className='btn-primary !rounded-full !py-1.5 !px-3.5 text-[13px]' onClick={()=>startAction(act,r)}>{nx[1]}</button>}{rej&&<button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px] !text-red-600' onClick={()=>startAction(rej,r)}>Reject</button>}<span className='ml-auto flex items-center gap-1 no-print'><ActionMenu r={r} compact/></span></footer></article>;})}</div>}
  </div>;
-  // users
  const usAll=isUS?rowsRaw.filter(r=>r.status!=='archived'):[];
  const USR:Record<string,[string,string]>={super_admin:['Owner','#7B341E'],clinic_admin:['Admin','#17343B'],branch_manager:['Manager','#1F6F8B'],receptionist:['Reception','#B7791F'],call_center_agent:['Call center','#6B46C1'],doctor:['Doctor','#2F855A'],nurse:['Nurse','#2C7A7B'],therapist:['Therapist','#2C7A7B'],accountant:['Accounts','#975A16'],inventory_manager:['Stock','#744210'],marketing_manager:['Marketing lead','#B83280'],marketing_executive:['Marketing exec','#B83280'],management_viewer:['Viewer','#66757A']};
  const usRoleName=(k:string)=>USR[k]?.[0]||titleCase(String(k||'').replace(/_/g,' '));
@@ -1554,15 +1526,17 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
 
  {result&&<Modal title={result.title} onClose={()=>setResult(null)}><div className='p-6'><dl className='grid gap-3'>{result.rows.map((r:any)=><div key={r.label} className='grid md:grid-cols-[200px_1fr] gap-2 border-b border-slate-100 pb-2'><dt className='text-xs text-muted'>{r.label}</dt><dd className='text-sm font-medium break-words select-all whitespace-pre-wrap'>{r.value}</dd></div>)}</dl><div className='flex justify-end mt-5'><button className='btn-primary' onClick={()=>setResult(null)}>Done</button></div></div></Modal>}
 
+ {rxView&&<RxModal kind={rxView.kind} id={rxView.id} onClose={()=>setRxView(null)}/>}
+ {newRx&&<NewRxModal encounter={newRx.encounter} onClose={()=>setNewRx(null)} onSaved={()=>bump()}/>}
  {importOpen&&<Modal title={`Import ${res.label}`} eyebrow='Excel / CSV upload' wide onClose={()=>setImportOpen(false)}><ImportPanel res={res} onDone={()=>{setImportOpen(false);bump()}}/></Modal>}
 
  {detail&&isDC&&detail.payload.role==='doctor'&&<DoctorProfile doc={detail} schedules={dcSched} appts={dcAppt} canEdit={canDo('edit')} money={money} onClose={()=>setDetail(null)} onEdit={editable(detail)?()=>openForm('edit',detail):undefined} onHours={()=>setDcHours(detail)} onBlock={res?.actions.some(a=>a.key==='block_time')?()=>{const b=res!.actions.find(a=>a.key==='block_time');if(b)startAction(b,detail);}:undefined} menu={<ActionMenu r={detail}/>} onOpenAppt={c=>router.push(`/module/appointments/appointment-list?q=${encodeURIComponent(c)}`)}/>}
  {detail&&res.key==='patients'&&<PatientProfile res={res} row={detail} related={related} onOpenCustomer={()=>{const t=related?.link?.title;setDetail(null);if(t)router.push(`/module/customers/customer-list?q=${encodeURIComponent(t)}`)}} onClose={()=>setDetail(null)} onOpenRelated={(rk,t)=>{const m=meta.moduleOf(rk);if(m)router.push(`/module/${m.mod.key}/${m.sub.slug}?q=${encodeURIComponent(t)}`)}}
-  actions={<>{editable(detail)&&<button className='btn-outline' onClick={()=>openForm('edit',detail)}><Pencil size={13}/> Edit</button>}<button className='btn-outline' onClick={()=>printRecord(res,detail,user?.email)}><Printer size={13}/> Print</button>{rowActions(detail).filter(a=>a.client!=='print'&&a.client!=='detail').slice(0,6).map(a=><button key={a.key} className={`btn-outline ${a.tone==='danger'?'!text-red-600':''}`} onClick={()=>startAction(a,detail)}>{a.label}</button>)}</>}
+  actions={<>{editable(detail)&&<button className='btn-outline' onClick={()=>openForm('edit',detail)}><Pencil size={13}/> Edit</button>}<button className='btn-outline' onClick={()=>RXK.includes(res.key)?setRxView({kind:res.key as any,id:detail.id}):printRecord(res,detail,user?.email)}><Printer size={13}/> {RXK.includes(res.key)?'Prescription':'Print'}</button>{rowActions(detail).filter(a=>a.client!=='print'&&a.client!=='detail').slice(0,6).map(a=><button key={a.key} className={`btn-outline ${a.tone==='danger'?'!text-red-600':''}`} onClick={()=>startAction(a,detail)}>{a.label}</button>)}</>}
   addNote={res.actions.some(a=>a.key==='add_note')?<div className='flex gap-2 mt-5'><input className='field' placeholder='Add a note…' value={note} onChange={e=>setNote(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addNote()}}/><button className='btn-primary' onClick={addNote}>Add</button></div>:undefined}/>}
  {detail&&res.key!=='patients'&&!(isDC&&detail.payload.role==='doctor')&&<Modal drawer title={titleOf(detail)} eyebrow={`${res.singular} · ${pretty(detail.status)}`} onClose={()=>setDetail(null)}>
   <div className='p-5'>
-   <div className='flex flex-wrap gap-2 mb-4'>{editable(detail)&&<button className='btn-outline' onClick={()=>openForm('edit',detail)}><Pencil size={13}/> Edit</button>}<button className='btn-outline' onClick={()=>printRecord(res,detail,user?.email)}><Printer size={13}/> Print</button>{rowActions(detail).filter(a=>a.client!=='print'&&a.client!=='detail'&&!(a.key==='make_patient'&&(!related||related.link))).slice(0,8).map(a=><button key={a.key} className={`btn-outline ${a.tone==='danger'?'!text-red-600':''}`} onClick={()=>startAction(a,detail)}>{a.label}</button>)}</div>
+   <div className='flex flex-wrap gap-2 mb-4'>{editable(detail)&&<button className='btn-outline' onClick={()=>openForm('edit',detail)}><Pencil size={13}/> Edit</button>}<button className='btn-outline' onClick={()=>RXK.includes(res.key)?setRxView({kind:res.key as any,id:detail.id}):printRecord(res,detail,user?.email)}><Printer size={13}/> {RXK.includes(res.key)?'Prescription':'Print'}</button>{rowActions(detail).filter(a=>a.client!=='print'&&a.client!=='detail'&&!(a.key==='make_patient'&&(!related||related.link))).slice(0,8).map(a=><button key={a.key} className={`btn-outline ${a.tone==='danger'?'!text-red-600':''}`} onClick={()=>startAction(a,detail)}>{a.label}</button>)}</div>
    {res.key==='customers'&&related&&<LinkedRecord kind='patient' link={related.link} linkable={related.linkable} onOpen={()=>{setDetail(null);router.push(`/module/patients/patient-list?q=${encodeURIComponent(related.link.title)}`)}} onCreate={()=>{const a=res.actions.find(x=>x.key==='make_patient');if(a)startAction(a,detail)}}/>}
    {res.key==='leads'&&<LeadJourney lead={detail}/>}
    {res.key==='staff'&&detail.payload.role==='doctor'&&(()=>{const n=String(detail.payload.name||'');const hrs=dcSched.filter(x=>x.payload.doctor===n&&x.payload.type==='available'&&x.payload.day&&x.status!=='archived');const offs=dcSched.filter(x=>x.payload.doctor===n&&x.payload.type!=='available'&&x.status!=='archived'&&String(x.payload.dateTo||x.payload.dateFrom||'')>=todayS).sort((a,b)=>String(a.payload.dateFrom).localeCompare(String(b.payload.dateFrom)));

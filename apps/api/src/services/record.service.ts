@@ -6,7 +6,6 @@ import {Actor,Row,loadAll,loadOne,insertRow,saveRow,removeRow,resetMemory as res
 import {beforeSave,afterSave,beforeList} from './hooks.service';
 import {knownOptions,loadOptionOverrides} from './options.service';
 import {packageSessionsFor} from './packagesessions.service';
-// read-only extras sent with a row (never saved): appointments get hints.packageSessions
 async function withHints(key:string,def:ResourceDef,rows:Row[]){const m=rows.map(r=>maskRow(def,r));if(key!=='appointments')return m;const ps=await packageSessionsFor(rows);return m.map(r=>({...r,hints:{packageSessions:ps.get(r.id)||0}}));}
 export type {Actor,Row};
 export class HttpError extends Error{constructor(public status:number,message:string){super(message)}}
@@ -19,7 +18,6 @@ export const normalizeEmail=(e:any)=>String(e||'').trim().toLowerCase();
 export const res=(key:string):ResourceDef=>{const r=resourceByKey(key);if(!r)throw new HttpError(404,'Unknown module');return r;};
 const MASK='••••••';
 
-// ───────────── validation / coercion
 function coerce(f:FieldDef,v:any,errors:string[],resKey?:string){
  if(v===undefined||v===null||v==='')return v===''?'':v;
  switch(f.type){
@@ -30,7 +28,7 @@ function coerce(f:FieldDef,v:any,errors:string[],resKey?:string){
   case 'date':{const s=String(v).slice(0,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||isNaN(Date.parse(s)))errors.push(`${f.label} must be a valid date`);return s;}
   case 'datetime':{const s=String(v).slice(0,16);if(isNaN(Date.parse(s)))errors.push(`${f.label} must be a valid date and time`);return s;}
   case 'time':{const s=String(v);if(!/^\d{2}:\d{2}$/.test(s))errors.push(`${f.label} must be a time (HH:MM)`);return s;}
-  case 'select':{const s=String(v);if(f.options){const known=resKey?knownOptions(resKey,f.key):[];const allowed=known.length?known:f.options; // MySQL values once synced
+  case 'select':{const s=String(v);if(f.options){const known=resKey?knownOptions(resKey,f.key):[];const allowed=known.length?known:f.options;
    if(!allowed.includes(s))errors.push(`${f.label} must be one of: ${[...new Set(allowed)].join(', ')}`);}return s;}
   case 'list':return Array.isArray(v)?v:String(v).split(',').map(x=>x.trim()).filter(Boolean);
   case 'file':return typeof v==='object'?v:{name:String(v)};
@@ -57,7 +55,6 @@ export function validate(def:{fields?:FieldDef[];key?:string},data:any,opts:{par
 export const maskRow=(def:ResourceDef,row:Row):Row=>{const secrets=def.fields.filter(f=>f.type==='secret');if(!secrets.length)return row;const payload={...row.payload};for(const f of secrets)if(payload[f.key])payload[f.key]=MASK;return {...row,payload};};
 export function addActivity(payload:Record<string,any>,actor:Actor,action:string,note=''){const list=Array.isArray(payload.activity)?payload.activity:[];list.unshift({at:new Date().toISOString(),by:actor.email||actor.id,action,note});payload.activity=list.slice(0,200);}
 
-// ───────────── list
 export type ListOpts={statuses?:string[];where?:Record<string,any>;whereNot?:Record<string,any>;special?:string;dateField?:string;from?:string;to?:string;f?:Record<string,string>};
 const eq=(a:any,b:any)=>String(a??'').toLowerCase()===String(b??'').toLowerCase();
 export function matches(row:Row,def:ResourceDef,q:string,status:string,o:ListOpts){
@@ -89,13 +86,13 @@ export async function listRecords(key:string,actor:Actor,q='',status='',page=1,l
 export async function getRecord(key:string,id:string,actor:Actor){const def=res(key);const r=await loadOne(key,id,actor);return r?(await withHints(key,def,[r]))[0]:null;}
 export async function allRecords(key:string,actor:Actor){return loadAll(key,actor);}
 
-// ───────────── create / update / delete
 export async function createRecord(key:string,input:any,actor:Actor,opts:{system?:boolean;status?:string}={}):Promise<Row&{warnings?:string[]}>{
  const def=res(key);const data=input||{};
  await loadOptionOverrides();
  const payload=validate(def,data,{system:opts.system});
+ if(key==='appointments'&&data.override===true)payload.override=true;
  if(opts.system)for(const [k,v] of Object.entries(data))if(k!=='status'&&!(k in payload)&&!def.fields.some(f=>f.key===k)&&v!==undefined)payload[k]=v;
- let status=String(opts.status||(opts.system?data.status:undefined)||def.statuses[0]); // a client cannot choose the starting status (e.g. a lead that is already "converted")
+ let status=String(opts.status||(opts.system?data.status:undefined)||def.statuses[0]);
  if(!def.statuses.includes(status)&&!opts.system)status=def.statuses[0];
  const ctx:{warnings:string[]}={warnings:[]};
  const finalStatus=await beforeSave(def,payload,null,actor,ctx,status);
@@ -116,6 +113,7 @@ export async function updateRecord(key:string,id:string,input:any,actor:Actor){
   if(Object.keys(data).filter(k=>k!=='status').length===0&&Object.keys(input||{}).some(k=>k!=='status'))throw new HttpError(409,`This ${def.singular.toLowerCase()} is ${old.status.replace('_',' ')} and locked. Use an adjustment/amendment action to change it.`);}
  delete data.status;
  const patch=validate(def,data,{partial:true});
+ if(key==='appointments'&&(input||{}).override===true)patch.override=true;
  const merged={...old.payload,...patch};
  const ctx:{warnings:string[]}={warnings:[]};
  await beforeSave(def,merged,old,actor,ctx,old.status);

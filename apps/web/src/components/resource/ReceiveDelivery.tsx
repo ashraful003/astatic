@@ -8,7 +8,6 @@ import type {Row} from '@/lib/meta';
 type L={product:string;quantity:number;unitCost:number;received:number};
 type Entry={qty:string;batch:string;expiry:string};
 
-// When a delivery arrives: tick off what came, type the batch and expiry, save. Everything on the order is on one screen.
 export default function ReceiveDelivery({po,money,onClose,onDone}:{po:Row;money:(n:number)=>string;onClose:()=>void;onDone:()=>void}){
  const toast=useToast();
  const lines:L[]=useMemo(()=>(Array.isArray(po.payload.lines)?po.payload.lines:[]).map((l:any)=>({product:String(l.product),quantity:Number(l.quantity)||0,unitCost:Number(l.unitCost)||0,received:Number(l.received)||0})),[po]);

@@ -1,4 +1,3 @@
-// Minimal .xlsx reader (no dependencies): unzips the workbook in the browser and returns the first sheet as rows of text.
 const u16=(d:DataView,o:number)=>d.getUint16(o,true);
 const u32=(d:DataView,o:number)=>d.getUint32(o,true);
 
@@ -56,7 +55,6 @@ export async function parseXlsx(buf:ArrayBuffer):Promise<string[][]>{
  return rows.filter(r=>r.some(x=>x!=='')).map(r=>Array.from({length:width},(_,i)=>r[i]??''));
 }
 
-// ───────── writing a real .xlsx (no library): a "stored" zip of the few XML parts Excel needs
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
 const crc32=(d:Uint8Array)=>{let c=0xFFFFFFFF;for(let i=0;i<d.length;i++)c=CRC[(c^d[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;};
 const enc=new TextEncoder();
@@ -77,7 +75,6 @@ function zipStore(files:{name:string;data:Uint8Array}[]):Uint8Array{
 const esc=(s:any)=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const colName=(i:number)=>{let s='';for(i++;i>0;i=Math.floor((i-1)/26))s=String.fromCharCode(65+((i-1)%26))+s;return s;};
 export type XSheet={name:string;rows:string[][];widths?:number[];headerRows?:number;note?:boolean};
-// Every value is written as text, so phone numbers keep their leading 0 and nothing turns into a date by accident.
 export function buildXlsx(sheets:XSheet[]):Blob{
  const sheetXml=(s:XSheet)=>{
   const hdr=s.headerRows??1;

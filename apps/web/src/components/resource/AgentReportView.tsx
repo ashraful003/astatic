@@ -34,13 +34,11 @@ export default function AgentReportView({refreshKey}:{refreshKey:number}){
  const best=sorted[0]&&sorted[0].calls>0&&sorted.length>1?sorted[0].agent:'';
  const exp=()=>{if(!d)return;downloadCsv(`agent-report-${from}-to-${to}.csv`,[{key:'agent',label:'Agent'},{key:'received',label:'Leads received'},{key:'calls',label:'Calls made'},{key:'connected',label:'Connected'},{key:'connectRate',label:'Connect rate %'},{key:'avgMinutes',label:'Avg call (min)'},{key:'appointments',label:'Appointments'},{key:'converted',label:'Converted'},{key:'open',label:'Open leads'},{key:'notCalled',label:'Not called yet'},{key:'followUpsDue',label:'Follow-ups due'}],d.rows as any);};
 
- // funnel: how far the period's work went
  const steps:[string,number,string][]=[['Calls made',T('calls'),'#17343B'],['Connected',T('connected'),'#3F8F6B'],['Appointments',T('appointments'),'#D08A3C'],['Converted',T('converted'),'#B89A63']];
  const top=Math.max(1,...steps.map(s=>s[1]));
  const pending=T('notCalled')+T('followUpsDue');
 
  return <div className='space-y-6'>
-  {/* hero */}
   <section className='rounded-3xl bg-gradient-to-br from-teal to-teal/80 text-white p-6 md:p-7 relative overflow-hidden'>
    <div className='absolute -right-10 -top-10 w-48 h-48 rounded-full bg-white/5'/><div className='absolute right-24 -bottom-16 w-40 h-40 rounded-full bg-gold/10'/>
    <div className='relative flex flex-wrap items-end justify-between gap-6'>
@@ -52,7 +50,6 @@ export default function AgentReportView({refreshKey}:{refreshKey:number}){
      <p className='text-[12px] text-white/70'>{d?`${T('notCalled')} not called · ${T('followUpsDue')} follow-ups`:''}</p></div>
    </div></section>
 
-  {/* filters */}
   <div className='flex flex-wrap items-center gap-2 no-print'>
    <div className='inline-flex rounded-full bg-white border border-slate-200 p-1' role='group' aria-label='Period'>{PRESETS.map(([k,l])=><button key={k} onClick={()=>pick(k)} aria-pressed={preset===k} className={`px-4 py-1.5 rounded-full text-[13px] transition ${preset===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}</button>)}</div>
    <div className='inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-full pl-3 pr-2 py-1'><input type='date' aria-label='From' className='bg-transparent text-[13px] outline-none' value={from} max={to} onChange={e=>{setPreset('custom');setRange([e.target.value,to]);}}/><span className='text-muted text-xs'>→</span><input type='date' aria-label='To' className='bg-transparent text-[13px] outline-none' value={to} min={from} onChange={e=>{setPreset('custom');setRange([from,e.target.value]);}}/></div>
@@ -61,7 +58,6 @@ export default function AgentReportView({refreshKey}:{refreshKey:number}){
   </div>
   {err&&<div className='panel text-red-600 text-sm'>{err}</div>}
 
-  {/* funnel */}
   <section className='bg-white rounded-3xl border border-slate-100 p-6'>
    <h3 className='font-semibold mb-4'>From call to sale</h3>
    <ul className='space-y-3'>{steps.map(([l,v,c],i)=><li key={l} className='flex items-center gap-3'>
@@ -71,7 +67,6 @@ export default function AgentReportView({refreshKey}:{refreshKey:number}){
    <p className='text-[11.5px] text-muted mt-3'>The percentage is the share of the step above that moved on.</p>
   </section>
 
-  {/* how the calls ended + what was done */}
   {d&&T('calls')>0&&(()=>{const oc=Object.entries((d.totals.outcomes||{}) as Record<string,number>).sort((a,b)=>b[1]-a[1]);const tg=Object.entries((d.totals.tags||{}) as Record<string,number>).sort((a,b)=>b[1]-a[1]);const mx=Math.max(1,...oc.map(x=>x[1]));const good=(o:string)=>/Interested|Appointment|Replied/.test(o);const bad=(o:string)=>/Not interested|Wrong/.test(o);
    return <section className='grid lg:grid-cols-3 gap-4'>
     <div className='lg:col-span-2 bg-white rounded-3xl border border-slate-100 p-6'><h3 className='font-semibold mb-4'>How the calls ended</h3>
@@ -81,7 +76,6 @@ export default function AgentReportView({refreshKey}:{refreshKey:number}){
      <div className='bg-white rounded-3xl border border-slate-100 p-5'><h3 className='font-semibold mb-3'>What agents did on calls</h3>{tg.length===0?<p className='text-sm text-muted'>No boxes ticked yet.</p>:<ul className='space-y-1.5'>{tg.map(([t,n])=><li key={t} className='flex justify-between text-[13px]'><span className='text-muted'>{t}</span><b className='tabular-nums'>{n}</b></li>)}</ul>}</div></div>
    </section>;})()}
 
-  {/* agent cards */}
   <section>
    <div className='flex items-end justify-between mb-3'><h3 className='font-semibold'>Agents</h3><p className='text-[12px] text-muted'>Most calls first</p></div>
    {!d?<div className='grid md:grid-cols-2 gap-4'>{[0,1,2,3].map(i=><div key={i} className='h-64 rounded-3xl bg-white border border-slate-100 animate-pulse'/>)}</div>

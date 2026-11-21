@@ -68,7 +68,6 @@ async function main(){
  const custName=(i:number)=>PEOPLE[i%PEOPLE.length];
  const num=(n:number)=>String(n).padStart(5,'0');
 
- // base generic generation
  for(const def of RESOURCES){
   const n=COUNT[def.key]??20;
   for(let i=1;i<=n;i++){
@@ -92,16 +91,14 @@ async function main(){
  setAll('servicecategories',(p,i)=>{p.name=['Facial','Skin','Laser','Hair','Injectables','Wellness'][i-1];return 'active';});
  setAll('pricehistory',(p,i)=>{const s=pick(SERVICES,i);p.service=s[0];p.oldPrice=s[3]-500;p.newPrice=s[3];p.effectiveFrom=day(-20+i);p.changedBy='admin@revere.local';return 'applied';});
  setAll('packages',(p,i)=>{const s=pick(SERVICES,i);p.name=`${s[0]} ${[3,6,10][i%3]}-Session Pack`;p.services=[s[0]];p.sessions=[3,6,10][i%3];p.listPrice=s[3]*p.sessions;p.discountPercent=15;p.price=Math.round(s[3]*p.sessions*0.85);p.validityDays=[90,180,365][i%3];p.terms='Non-transferable. Sessions expire after validity.';p.version=1;p.publishedTerms=JSON.stringify({name:p.name,sessions:p.sessions,price:p.price,version:1});return i%5===0?'draft':'published';});
- // customer packages + ledger
  data.customerpackages=[];data.packageledger=[];
  for(let i=1;i<=20;i++){const pk=data.packages[(i-1)%data.packages.length].p;const redeemed=i%4===0?pk.sessions:i%3;const purchased=pk.sessions;const available=purchased-redeemed;const status=available===0?'completed':i%9===0?'suspended':i%11===0?'expired':'active';
   const id=randomUUID();(data.customerpackages as any).push({p:{customer:custName(i),package:pk.name,purchased,redeemed,adjustments:0,expired:0,refunded:0,available:available,purchaseDate:day(-40+i),expiryDate:status==='expired'?day(-5):i%5===1?day(8+i):day(120-i*3),invoiceNo:`INV-${num(i)}`,status},s:status,id});
   (data.packageledger as any).push({p:{customerPackage:id,customer:custName(i),entryType:'purchase',sessions:purchased,balanceAfter:purchased,reference:`INV-${num(i)}`,actor:'admin@revere.local',entryDate:dt(-40+i,10),status:'posted'},s:'posted'});
   for(let r=1;r<=redeemed&&data.packageledger.length<60;r++)(data.packageledger as any).push({p:{customerPackage:id,customer:custName(i),entryType:'redeem',sessions:-1,balanceAfter:purchased-r,reference:`APT-${i}-${r}`,actor:'admin@revere.local',entryDate:dt(-30+i+r,11),status:'posted'},s:'posted'});}
  setAll('memberships',(p,i)=>{p.customer=custName(i);p.tier=pick(['Silver','Gold','Platinum'],i);p.points=i*120;p.startDate=day(-100);p.endDate=day(265);p.benefits='10% off retail, priority booking';return i%8===0?'expired':'active';});
- // appointments: unique doctor slots
  setAll('appointments',(p,i)=>{p.customer=custName(i);p.patient=custName(i);p.doctor=DOCTORS[i%5];p.service=pick(SERVICES,i+3)[0];const svc=SERVICES.find(s=>s[0]===p.service)!;p.duration=svc[2];p.dateTime=dt((i%9)-4,10+(Math.floor(i/5)%7),0);p.branch=BRANCH;p.source=pick(['Phone','Walk-in','Website','WhatsApp','CRM'],i);const past=(i%9)-4<0;return past?pick(['completed','completed','no_show','cancelled','completed'],i):pick(['pending','confirmed','confirmed','checked_in'],i);});
- setAll('appointments',(p,i,s)=>{if(s==='cancelled')p.cancelReason='Customer request';});
+ setAll('appointments',(p,_i,s)=>{if(s==='cancelled')p.cancelReason='Customer request';});
  setAll('schedules',(p,i)=>{p.doctor=DOCTORS[(i-1)%5];p.type=i>9?'blocked':'available';p.day=pick(['Sat','Sun','Mon','Tue','Wed','Thu'],i);p.startTime='10:00';p.endTime='18:00';p.slotMinutes=30;p.branch=BRANCH;if(p.type==='blocked'){p.dateFrom=day(20+i);p.dateTo=day(21+i);p.reason='Conference leave';delete p.day;}return 'active';});
  setAll('attendance',(p,i)=>{p.staff=pick([...DOCTORS,...STAFF],i);p.date=day(-(i%10));p.checkIn='09:5'+(i%9);p.checkOut='18:0'+(i%9);return pick(['present','present','late','present','absent'],i);});
  setAll('patients',(p,i)=>{p.patientCode=`PT-${num(i)}`;p.name=custName(i-1);p.phone=phone(i);p.email=`${p.name.toLowerCase().replace(/[^a-z]+/g,'.')}@mail.demo`;p.gender=i%4===0?'Male':'Female';p.dateOfBirth=`19${80+(i%20)}-0${1+(i%9)}-1${i%9}`;p.allergies=i%5===0?'Penicillin':'None known';p.alerts=i%7===0?'Keloid tendency':'';p.medicalHistory=i%3===0?'Hypertension (controlled)':'No significant history';p.bloodGroup=pick(['A+','B+','O+','AB+'],i);p.emergencyContact=phone(300+i);return 'active';});
@@ -112,7 +109,7 @@ async function main(){
  setAll('prescriptions',(p,i)=>{p.patient=custName(i-1);p.doctor=DOCTORS[i%5];p.medicine=pick(['Sunscreen SPF50','Retinol Cream','Vitamin C Serum','Biotin Supplements'],i);p.dose='Apply thin layer';p.frequency='Once daily';p.duration=`${2+(i%4)} weeks`;return pick(['active','dispensed','active'],i);});
  setAll('treatmentsessions',(p,i)=>{p.patient=custName(i-1);p.procedure=pick(SERVICES,i)[0];p.therapist=pick(STAFF,i);p.sessionDate=dt(-(i%10),14);return i%4===0?'scheduled':'completed';});
  setAll('tasks',(p,i)=>{p.title=pick(['Call back for consultation','Send price list','Confirm appointment','Post-treatment check','Package renewal reminder'],i);p.relatedType=pick(['Lead','Customer','Appointment'],i);p.relatedTo=custName(i+4);p.assignee=pick(STAFF,i);p.dueDate=dt((i%8)-3,9+(i%8));p.priority=pick(['low','medium','high'],i);p.type=pick(['Call','WhatsApp','Email','Visit'],i);if(i%5===0){p.outcome='Spoke with customer';p.completedAt=dt(-1,12);}return i%5===0?'completed':'pending';});
- setAll('tasks',(p,i,st)=>{if(p.relatedType==='Lead'||i%2===0){const L=(data.leads||[]).filter(l=>!['converted','lost'].includes(l.s));const l=L[i%Math.max(L.length,1)];if(l){p.relatedType='Lead';p.relatedTo=l.p.name;p.assignee=l.p.owner;p.type='Call';p.title=pick(['Call back for consultation','Send price list and call','Confirm interest on call'],i);}}});
+ setAll('tasks',(p,i)=>{if(p.relatedType==='Lead'||i%2===0){const L=(data.leads||[]).filter(l=>!['converted','lost'].includes(l.s));const l=L[i%Math.max(L.length,1)];if(l){p.relatedType='Lead';p.relatedTo=l.p.name;p.assignee=l.p.owner;p.type='Call';p.title=pick(['Call back for consultation','Send price list and call','Confirm interest on call'],i);}}});
  setAll('segments',(p,i)=>{const rules=['vip=true','tag=Skincare','tag=Wellness','consent=true','source=Instagram','tag=VIP&consent=true'];p.name=['VIP customers','Skincare buyers','Wellness clients','Marketing opted-in','Instagram leads','VIP + opted-in'][i-1];p.type='Dynamic';p.rule=rules[i-1];p.members=0;p.refreshedAt=dt(0,9);return 'active';});
  setAll('tags',(p,i)=>{p.name=['VIP','Skincare','Wellness','Hair','Laser','Bridal','Referral','Corporate'][i-1];p.color=pick(['#B89A63','#17343B','#258653','#C58A22'],i);p.usage=0;return 'active';});
  setAll('feedback',(p,i)=>{p.customer=custName(i);p.source=pick(['In-clinic','Google','Facebook','Instagram','Website','WhatsApp'],i);p.doctor=DOCTORS[i%5];p.rating=i%6===0?2:i%7===0?1:3+(i%3);p.comment=pick(['Very professional team','Wait time was long','Great results!','Clean and calm clinic'],i);p.service=pick(SERVICES,i)[0];return pick(['new','reviewed','resolved'],i);});
@@ -135,11 +132,10 @@ async function main(){
  setAll('stockmovements',(p,i)=>{const pr=PRODUCTS[(i-1)%PRODUCTS.length];p.product=pr[0];p.movementType=pick(['receipt','sale','dispense','adjustment','receipt','return','damage'],i);p.quantity=['dispense','sale','return','damage'].includes(p.movementType)?-(1+i%4):10+i;p.balanceAfter=pr[3];p.reason=p.movementType==='adjustment'?'Cycle count correction':'';p.reference=`REF-${num(i)}`;p.actor='admin@revere.local';p.movedAt=dt(-i,12);return 'posted';});
  setAll('transfers',(p,i)=>{p.transferNo=`TR-${num(i)}`;const pr=pick(PRODUCTS,i);p.product=pr[0];p.quantity=5+i;p.fromBranch=BRANCH;p.toBranch='Revere Gulshan (planned)';p.requestedBy='inventory';p.received=0;return pick(['requested','approved','requested'],i);});
  setAll('suppliers',(p,i)=>{p.name=SUPPLIERS[i-1];p.contactPerson=pick(PEOPLE,i+5);p.paymentTerms=pick(['Net 15','Net 30','COD'],i);return 'active';});
- setAll('purchaseorders',(p,i,s)=>{p.poNumber=`PO-${num(i)}`;p.supplier=pick(SUPPLIERS,i);const st=['draft','submitted','approved','ordered','partially_received','received'][i%6];const a=pick(PRODUCTS,i),b=pick(PRODUCTS,i+3);
+ setAll('purchaseorders',(p,i)=>{p.poNumber=`PO-${num(i)}`;p.supplier=pick(SUPPLIERS,i);const st=['draft','submitted','approved','ordered','partially_received','received'][i%6];const a=pick(PRODUCTS,i),b=pick(PRODUCTS,i+3);
   p.lines=[{product:a[0],quantity:50,unitCost:a[4],received:st==='received'?50:st==='partially_received'?20:0},{product:b[0],quantity:30,unitCost:b[4],received:st==='received'?30:0}];
   p.total=50*a[4]+30*b[4];p.orderDate=day(-20+i);p.expectedDate=day(i);return st;});
  setAll('goodsreceipts',(p,i)=>{p.poNumber=`PO-${num(((i*2)%20)+1)}`;p.supplier=pick(SUPPLIERS,i);p.product=pick(PRODUCTS,i)[0];p.quantity=20+i;p.batchNo=`B2026${num(i)}`;p.expiryDate=day(200+i*10);p.receivedBy='Parvez Alam';p.receivedAt=dt(-i,15);return 'posted';});
- // invoices & payments
  data.payments=[];
  setAll('invoices',(p,i)=>{const n=1+(i%3);const lines=Array.from({length:n},(_,k)=>{const s=pick(SERVICES,i+k);return {description:s[0],itemType:'service',quantity:1,unitPrice:s[3],amount:s[3]};});
   p.invoiceNo=`INV-${num(i)}`;p.customer=custName(i);p.patient=p.customer;p.branch=BRANCH;if(i%3===0)lines.push({description:'Sunscreen SPF50',itemType:'product',quantity:2,unitPrice:780,amount:1560} as any);if(i%4===0)lines.push({description:'Hydrafacial 3-Session Pack',itemType:'package',quantity:1,unitPrice:11475,amount:11475} as any);p.lines=lines;p.subtotal=lines.reduce((s,l)=>s+l.amount,0);p.discount=i%4===0?Math.round(p.subtotal*0.05):0;p.tax=0;p.total=p.subtotal-p.discount;p.issueDate=day(-45+i*2);p.dueDate=day(-30+i*2+(i%3?7:-12));
@@ -169,8 +165,6 @@ async function main(){
    await pool.query('INSERT INTO resource_records(id,module_key,branch_id,payload,status,created_at) VALUES(?,?,?,?,?,?)',[id,def.key,branchId,JSON.stringify({...r.p,status:r.s}),r.s,created]);total++;
   }
  }
- // link ledger rows to real customer-package ids (they were generated with the same ids)
- // keep customer lifetime value in sync with seeded payments
  const [cust]:any=await pool.query("SELECT id,payload FROM resource_records WHERE module_key='customers'");
  for(const c of cust){const p=typeof c.payload==='string'?JSON.parse(c.payload):c.payload;const sum=(data.payments as any).filter((x:any)=>x.p.customer===p.name).reduce((s:number,x:any)=>s+x.p.amount,0);p.lifetimeValue=sum;await pool.query('UPDATE resource_records SET payload=? WHERE id=?',[JSON.stringify(p),c.id]);}
  console.log(`Seed complete: ${total} records across ${RESOURCES.length} data sources; demo admin ${email} / Revere@12345`);

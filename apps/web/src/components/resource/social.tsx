@@ -1,6 +1,6 @@
 'use client';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {Search,Send,Copy,Link2,PlugZap,Unplug,Radio,ShieldCheck,ScrollText,FlaskConical,Plus,Clock,CheckCircle2,AlertTriangle,Inbox as InboxIcon,Facebook,Instagram,MessageCircle,MessagesSquare,ChevronDown,Wifi} from 'lucide-react';
+import {Search,Send,Copy,PlugZap,Unplug,Radio,ShieldCheck,FlaskConical,Plus,Clock,CheckCircle2,AlertTriangle,Inbox as InboxIcon,Facebook,Instagram,MessageCircle,MessagesSquare,ChevronDown,Wifi} from 'lucide-react';
 import {api} from '@/lib/api';
 import {Row,Resource,Action,useMeta} from '@/lib/meta';
 import {fmtDate,pretty,tone} from '@/lib/format';
@@ -11,7 +11,6 @@ const colorOf=(c:string)=>COLOR[c]||'#66757A';
 const rel=(iso?:string)=>{if(!iso)return '';const d=Date.parse(iso);if(isNaN(d))return '';const m=Math.round((Date.now()-d)/60000);if(m<1)return 'now';if(m<60)return `${m}m`;if(m<1440)return `${Math.floor(m/60)}h`;return `${Math.floor(m/1440)}d`;};
 const Chip=({s}:{s:string})=><span className={`status ${tone(s)}`}>{pretty(s)}</span>;
 
-// ───────────────── Channels hub: connect Facebook, Messenger, Instagram and WhatsApp in a few clicks
 const CH:Record<string,{icon:any;color:string;tag:string;gets:string;test:string}>={
  facebook:{icon:Facebook,color:'#1877F2',tag:'Facebook Lead Ads',gets:'New leads from your Facebook ads',test:'Send test lead'},
  messenger:{icon:MessagesSquare,color:'#0084FF',tag:'Messenger',gets:'Messages from your Facebook Page',test:'Send test message'},
@@ -83,7 +82,6 @@ export function PlatformsView({refreshKey,accountRows,canAct,onAction,onCreate}:
  </div>;
 }
 
-// ───────────────── Unified Inbox (Facebook · Messenger · Instagram · WhatsApp · Email · SMS)
 export function InboxView({res,tick,rowActions,onAction,onReply,onDetail}:{res:Resource;tick:number;rowActions:(r:Row)=>Action[];onAction:(a:Action,r:Row)=>void;onReply:(r:Row,text:string)=>Promise<boolean>;onDetail:(r:Row)=>void}){
  const L_=useMeta().lists;const SOCIAL:string[]=L_.socialChannels||[];const QUICK:[string,string][]=L_.inboxQuickActions||[];
  const [rows,setRows]=useState<Row[]>([]);const [q,setQ]=useState('');const [src,setSrc]=useState('');const [st,setSt]=useState('');const [sel,setSel]=useState('');const [text,setText]=useState('');const [sending,setSending]=useState(false);const [loading,setLoading]=useState(true);const [err,setErr]=useState('');

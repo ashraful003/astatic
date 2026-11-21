@@ -1,8 +1,6 @@
 'use client';
 import {useEffect,useRef} from 'react';
 
-/** Keeps a screen fresh without anyone pressing Refresh: re-runs `refresh` every `ms` while the tab is visible,
- *  when the tab is opened again, and when the connection to the server comes back. */
 export function useLive(refresh:()=>void,ms=30000,enabled=true){
  const fn=useRef(refresh);fn.current=refresh;const last=useRef(Date.now());
  useEffect(()=>{

@@ -1,6 +1,6 @@
 import {Row} from '../store';
-import {add,L,G,S,M,cnt,sumM,col,T,n,r2,pc,avg,lc,same,group,statusIs,cdate,today,addDays,Ctx,Rep,Out} from './engine';
-import {IV,PAID,EXP,DONE,kv,invLines,visitsMap,doctorRevenue,setting,nm,dateOf} from './helpers';
+import {add,L,G,S,M,cnt,sumM,col,T,n,r2,pc,avg,lc,group,statusIs,cdate,today,addDays,Ctx,Rep,Out} from './engine';
+import {IV,PAID,EXP,DONE,kv,invLines,visitsMap,doctorRevenue,setting,nm} from './helpers';
 
 const cost=(c:Ctx)=>{const m=new Map<string,number>();for(const p of c.all('products'))m.set(lc(p.payload.name),n(p.payload.unitCost));return m;};
 const mvCols=[col('product','Product'),col('movementType','Type'),col('quantity','Qty','num'),col('balanceAfter','Balance after','num'),col('reason','Reason'),col('reference','Reference'),col('movedAt','When')];
@@ -8,7 +8,6 @@ const MV_TYPES=['receipt','adjustment','transfer_out','transfer_in','dispense','
 const mvList=(key:string,cat:string,title:string,perm:string,where:(r:Row)=>boolean)=>L(key,cat,title,perm,'stockmovements',[...mvCols,col('value','Est. value','money')],{uses:['products'],where,sort:(a,b)=>T(b.payload.movedAt).localeCompare(T(a.payload.movedAt)),pie:'movementType',extra:(r,c)=>({value:r2(Math.abs(n(r.payload.quantity))*(cost(c).get(lc(r.payload.product))||0))}),cards:[{label:'Units',f:rs=>rs.reduce((s,r)=>s+Math.abs(n(r.payload.quantity)),0),type:'num'}]});
 const live=(b:Row)=>n(b.payload.quantity)>0&&['available','blocked','expired'].includes(b.status);
 
-// ═════════ 10. Pharmacy & Inventory
 add(
  L('inv-stock','inventory','Current Stock Report','products','products',[col('name','Product'),col('sku','SKU'),col('category','Category'),col('quantity','In stock','num'),col('reorderLevel','Reorder level','num'),col('costValue','Stock value (cost)','money'),col('retailValue','Retail value','money'),col('state','State')],{date:false,where:r=>r.status!=='archived',sort:(a,b)=>n(a.payload.quantity)-n(b.payload.quantity),extra:r=>({costValue:r2(n(r.payload.quantity)*n(r.payload.unitCost)),retailValue:r2(n(r.payload.quantity)*n(r.payload.sellingPrice)),state:n(r.payload.quantity)<=0?'Out of stock':n(r.payload.quantity)<=n(r.payload.reorderLevel)?'Low stock':'OK'}),cards:[{label:'Stock value (cost)',f:rs=>r2(rs.reduce((s,r)=>s+n(r.payload.quantity)*n(r.payload.unitCost),0)),type:'money'},{label:'Low / out of stock',f:rs=>rs.filter(r=>n(r.payload.quantity)<=n(r.payload.reorderLevel)).length,type:'num'}]}),
  mvList('inv-stock-in','inventory','Stock In Report','products',r=>n(r.payload.quantity)>0),mvList('inv-stock-out','inventory','Stock Out Report','products',r=>n(r.payload.quantity)<0),
@@ -26,7 +25,6 @@ add(
  mvList('inv-movement','inventory','Stock Movement Report','products',r=>MV_TYPES.includes(r.payload.movementType)),
 );
 
-// ═════════ 11. Purchase & Supplier
 const poValue=(r:Row)=>n(r.payload.total);const poRecv=(r:Row)=>r2((r.payload.lines||[]).reduce((s:number,l:any)=>s+n(l.received)*n(l.unitCost),0));
 const poCols=[col('poNumber','PO'),col('supplier','Supplier'),col('orderDate','Ordered','date'),col('expectedDate','Expected','date'),col('total','Value','money'),col('status','Status','status')];
 const OPENPO=['draft','submitted','approved','ordered','partially_received'];
@@ -41,7 +39,6 @@ add(
  L('pur-outstanding-due','purchase','Outstanding Supplier Due','purchaseorders','expenses',[col('payee','Supplier'),col('title','Bill'),col('amount','Amount','money'),col('date','Bill date','date'),col('ageDays','Age (days)','num'),col('status','Status','status')],{date:false,where:r=>lc(r.payload.category).includes('inventory')&&['pending','approved'].includes(r.status),sort:(a,b)=>T(a.payload.date).localeCompare(T(b.payload.date)),extra:r=>({ageDays:Math.floor((Date.now()-Date.parse(T(r.payload.date)||r.created_at))/864e5)}),cards:[{label:'Total due',f:rs=>r2(rs.reduce((s,r)=>s+n(r.payload.amount),0)),type:'money'}],pie:'payee'}),
 );
 
-// ═════════ 12. Sales & Billing
 const invCols=[col('invoiceNo','Invoice'),col('customer','Customer'),col('issueDate','Issued','date'),col('dueDate','Due','date'),col('total','Total','money'),col('paid','Paid','money'),col('balance','Balance','money'),col('status','Status','status')];
 const salesMetrics=[cnt('Invoices','invoices'),sumM('sales','Sales','total'),sumM('discount','Discounts','discount')];
 const salesSeries=(key:string,title:string,g:'day'|'month'|'year',span:number)=>S(key,'sales',title,'invoices',g,[{res:'invoices',where:IV,metrics:salesMetrics},{res:'payments',where:PAID,metrics:[sumM('collected','Collected','amount')]}],{derived:[{k:'pending',l:'Pending',t:'money',f:r=>r2(n(r.sales)-n(r.collected))}],chartY:['sales','collected'],chartType:'bar',span});
@@ -58,7 +55,6 @@ add(
  L('sal-refund','sales','Refund Report','invoices','refunds',[col('refundNo','Refund'),col('invoiceNo','Invoice'),col('customer','Customer'),col('amount','Amount','money'),col('reason','Reason'),col('requestedBy','Requested by'),col('status','Status','status')],{pie:'status',cards:[{label:'Processed',f:rs=>r2(rs.filter(statusIs('processed')).reduce((s,r)=>s+n(r.payload.amount),0)),type:'money'},{label:'Awaiting approval',f:rs=>rs.filter(statusIs('requested')).length,type:'num'}]}),
 );
 
-// ═════════ 13. Financial & Accounts
 const METHODS=['cash','bank_transfer','bkash','nagad','card','online_gateway'];
 const incomeSeries=(key:string,title:string,g:'day'|'month'|'year',span:number)=>S(key,'finance',title,'invoices',g,[{res:'payments',where:PAID,metrics:[sumM('income','Total income','amount'),...METHODS.map(m=>M(m,m.replace(/_/g,' '),rs=>r2(rs.filter(r=>r.payload.method===m).reduce((s,r)=>s+n(r.payload.amount),0)),'money'))]}],{chartY:['income'],chartType:'bar',span});
 const expenseSeries=(key:string,title:string,g:'day'|'month'|'year',span:number)=>S(key,'finance',title,'invoices',g,[{res:'expenses',where:EXP,metrics:[sumM('expense','Total expense','amount'),cnt('Entries','entries'),M('paid','Paid',rs=>r2(rs.filter(statusIs('paid')).reduce((s,r)=>s+n(r.payload.amount),0)),'money'),M('pending','Pending / approved',rs=>r2(rs.filter(r=>['pending','approved'].includes(r.status)).reduce((s,r)=>s+n(r.payload.amount),0)),'money')]}],{chartY:['expense'],chartType:'bar',span});
@@ -83,7 +79,6 @@ add(
   return {summary:[{label:'Commission payable',value:r2(rows.reduce((s,r)=>s+r.commission,0)),type:'money'},{label:'Commission base',value:r2(rows.reduce((s,r)=>s+r.base,0)),type:'money'},{label:'Rate',value:rate,type:'pct'}],columns:[col('doctor','Doctor'),col('completed','Completed appointments','num'),col('base','Revenue base','money'),col('rate','Rate %','pct'),col('commission','Commission','money')],rows,chart:{type:'bar',x:'doctor',y:['commission']},notes:['Rate = setting commission_rate_doctor (default 10%).']};}},
 );
 
-// ═════════ 14. Marketing Automation & Customer Retention
 const dlCols=[col('channel','Channel'),col('recipient','Recipient'),col('subject','Message'),col('providerId','Provider ID'),col('error','Note'),col('sentAt','Sent at'),col('status','Status','status')];
 const dl=(key:string,title:string,re:RegExp)=>L(key,'automation',title,'conversations','deliverylog',dlCols,{where:r=>re.test(T(r.payload.subject)),pie:'status',sort:(a,b)=>T(b.payload.sentAt).localeCompare(T(a.payload.sentAt)),cards:[{label:'Delivered',f:rs=>rs.filter(statusIs('delivered')).length,type:'num'},{label:'Failed',f:rs=>rs.filter(statusIs('failed')).length,type:'num'}]});
 add(
@@ -91,12 +86,7 @@ add(
  G('aut-loyalty','automation','Loyalty Points Report','customers','memberships',{label:'Tier',by:r=>nm(r.payload.tier),date:false,metrics:[cnt('Members'),M('points','Total points',rs=>rs.reduce((s,r)=>s+n(r.payload.points),0)),M('avg','Avg points',rs=>avg(rs.map(r=>n(r.payload.points))),'num','avg'),M('active','Active',rs=>rs.filter(statusIs('active')).length)],chart:'pie',chartY:['points']}),
  L('aut-membership','automation','Membership Report','customers','memberships',[col('customer','Customer'),col('tier','Tier'),col('points','Points','num'),col('startDate','Start','date'),col('endDate','End','date'),col('status','Status','status')],{date:false,pie:'tier',cards:[{label:'Active',f:rs=>rs.filter(statusIs('active')).length,type:'num'},{label:'Expiring in 30 days',f:rs=>rs.filter(r=>r.status==='active'&&T(r.payload.endDate)<=addDays(today(),30)).length,type:'num'}]}),
 );
-function segMatch(rule:string,c:Row){return T(rule).split('&').map(s=>s.trim()).filter(Boolean).every(part=>{const [k,...v]=part.split('=');const val=v.join('=').trim();const p=c.payload;switch(k.trim()){case 'tag':return (p.tags||[]).map(lc).includes(lc(val));case 'vip':return !!p.vip===(val==='true');case 'source':return same(p.source,val);case 'consent':return !!p.marketingConsent===(val==='true');case 'id':return c.id===val;default:return true;}});}
 
-// ═════════ 15. Feedback & Reviews
-const fbCols=[col('customer','Customer'),col('service','Service'),col('doctor','Doctor'),col('rating','Rating','num'),col('comment','Comment'),col('source','Source'),col('status','Status','status'),col('created','Date','date')];
-const fbDoctor=(r:Row,c:Ctx)=>T(r.payload.doctor)||T(c.all('appointments').find(a=>same(a.payload.customer,r.payload.customer)&&same(a.payload.service,r.payload.service))?.payload.doctor)||'Unknown';
-const ratingMetrics=[cnt('Responses'),M('avg','Avg rating',rs=>avg(rs.map(r=>n(r.payload.rating))),'num','avg'),M('pos','Positive % (4–5)',rs=>pc(rs.filter(r=>n(r.payload.rating)>=4).length,rs.length),'pct','avg'),M('neg','Negative % (1–2)',rs=>pc(rs.filter(r=>n(r.payload.rating)<=2).length,rs.length),'pct','avg')];
 add(
 );
 void PAID;void DONE;void doctorRevenue;void visitsMap;void kv;void invLines;

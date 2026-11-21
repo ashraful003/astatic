@@ -38,12 +38,12 @@ function ClinicDashboard(){
  const [d,setD]=useState<any>(null);const [error,setError]=useState('');const [busy,setBusy]=useState(true);
  const [from,to]=useMemo(()=>range(period,cf,ct),[period,cf,ct]);
  const [pf,pt]=useMemo(()=>prevRange(from,to),[from,to]);
- const canReports=meta.can('expenses','view'); // the money cards and profit story are for accounts-level roles
+ const canReports=meta.can('expenses','view');
 
  const [live,setLive]=useState(0);useLive(()=>setLive(x=>x+1),60000);
  useEffect(()=>{api<any>('/system/dashboard?scope=org').then(setD).catch(e=>setError(e.message));},[live]);
  useEffect(()=>{
-  if(!canReports||from>to)return;let live=true;setBusy(prev=>now===null?true:prev); // refreshes after the first load happen quietly
+  if(!canReports||from>to)return;let live=true;setBusy(prev=>now===null?true:prev);
   const run=(k:string,f:string,t:string)=>api<any>(`/system/reports/run/${k}?from=${f}&to=${t}`).catch(()=>null);
   Promise.all([run('exec-overall',from,to),run('exec-overall',pf,pt),run('sal-daily',from,to),run('lead-source',from,to),run('exec-top-services',from,to),run('apt-daily',from,to)]).then(([a,b,t,s,v,p])=>{
    if(!live)return;setNow(a?toOverall(a):null);setBefore(b?toOverall(b):null);setTrend(t);setSrc(s);setSvc(v);setApt(p);setBusy(false);});
@@ -60,7 +60,6 @@ function ClinicDashboard(){
  const ops:[string,string,number|string,number,any,string,'up'|'down'][]=[
   ['New leads','People who enquired',leads,leads&&before?pick(before,'New leads'):0,PhoneCall,'#6B46C1','up'],['Appointments','Booked in this period',appts,pick(before,'Appointments'),CalendarCheck,'#1F6F8B','up'],['New customers','First-time customers',newCus,pick(before,'New customers'),Users,'#B83280','up'],['Lead conversion',`${noShow}% no-show`,`${conv}%`,pick(before,'Lead conversion'),Sparkles,'#C05621','up']];
 
- // plain-language summary so the owner understands the period in one read
  const insights:string[]=[];
  if(now){
   if(rev>0)insights.push(`You billed ${money(rev)} and collected ${money(col)} (${collectRate}%).`);else insights.push('No sales recorded in this period.');

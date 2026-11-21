@@ -1,4 +1,3 @@
-// Executes page/row/bulk buttons defined in the registry. Each handler implements the SRS "expected behaviour".
 import {randomBytes} from 'crypto';
 import {checkFile,checkUploads} from './uploads';
 import {clinicToday,clinicNow} from './clock';
@@ -9,8 +8,8 @@ import {ActionDef} from '../modules/registry';
 import {pool} from '../db/pool';
 import {audit} from './audit.service';
 import {Actor,Row,loadAll,loadOne,saveRow} from './store';
-import {HttpError,res,validate,addActivity,normalizePhone,normalizeEmail,today,nowIso,money,maskRow} from './record.service';
-import {SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,cashExpected,ACTIVE_APPT,PROVIDER_NOTE} from './hooks.service';
+import {HttpError,res,validate,normalizePhone,normalizeEmail,today,nowIso,money,maskRow} from './record.service';
+import {SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,followTask,personOf,pickAgent,agentLoads,assignPatch,cashExpected,PROVIDER_NOTE} from './hooks.service';
 import {createRecord} from './record.service';
 import {sendSocial,SOCIAL_CHANNELS,captureLead,platformOfLabel,handleWebhook,buildTestPayload,graph,subscribeAccount,checkPermissions,newVerifyToken,socialLog} from './social.service';
 
@@ -62,6 +61,7 @@ async function sellPackage(pkg:Row,customer:string,method:string|undefined,actor
  const inv=await sys('invoices',{customer,branch:'',dueDate:today()},undefined,actor);
  const line={description:`${pkg.payload.name} (v${pkg.payload.version||1})`,itemType:'package',quantity:1,unitPrice:price,amount:price};
  inv.payload.lines=[line];await recalcInvoice(inv.payload);await patchRow(inv,{},actor,['Package sold',pkg.payload.name],'finalized');
+ await syncJourney('invoices',inv,'draft',actor);
  const cp=await sys('customerpackages',{customer,package:pkg.payload.name,purchased:Number(pkg.payload.sessions)||0,redeemed:0,adjustments:0,expired:0,refunded:0,available:Number(pkg.payload.sessions)||0,purchaseDate:today(),
   expiryDate:clinicToday(Date.now()+(Number(pkg.payload.validityDays)||365)*864e5),invoiceNo:inv.payload.invoiceNo,awaitingPayment:true,terms:pkg.payload.publishedTerms||''},'suspended',actor);
  await ledger(cp,'purchase',Number(pkg.payload.sessions)||0,Number(pkg.payload.sessions)||0,inv.payload.invoiceNo,actor);
@@ -72,7 +72,6 @@ async function sellPackage(pkg:Row,customer:string,method:string|undefined,actor
 async function invoiceOf(no:string){const i=await find('invoices',r=>same(r.payload.invoiceNo,no));if(!i)throw new HttpError(404,`Invoice ${no} not found`);return i;}
 
 const H:Record<string,(c:Ctx)=>Promise<Out>>={};
-// ───────────── common
 H['*.add_note']=async({input})=>({activity:['Note',input.note],message:'Note added'});
 H['*.duplicate']=async({rec,actor})=>{
  const d=res(rec.module_key);const p:Record<string,any>={};
@@ -81,19 +80,31 @@ H['*.duplicate']=async({rec,actor})=>{
  const c=await createRecord(rec.module_key,p,actor,{system:true,status:d.statuses[0]});
  return {message:`Duplicated as "${p[tf]}" (${c.status})`,created:[link(c)]};
 };
-// ───────────── marketing
 H['channels.sync']=async()=>({message:'Sync adapter is not configured, so no remote data was pulled and the last-sync time is unchanged.'});
 H['channels.connect']=async({input})=>({patch:{accountId:input.accountId,lastSync:undefined},message:'Connection details saved. Live API verification needs Revere-owned provider credentials.'});
-// ───────────── leads
-H['leads.change_stage']=async({rec,input,actor})=>{await emit('lead_stage_changed',{...rec,status:input.stage},actor);return {status:input.stage,activity:['Stage changed',`${rec.status} → ${input.stage}`]};};
-const ORDER=['new','contacted','interested','consultation_requested','appointment_booked','visited'];
+H['leads.change_stage']=async({rec,input,actor})=>{await emit('lead_stage_changed',{...rec,status:input.stage},actor);return {status:input.stage,activity:['Stage changed',`${rec.status.replace(/_/g,' ')} → ${String(input.stage).replace(/_/g,' ')}${input.note?' — '+input.note:''}`]};};
+H['leads.assign']=async({rec,input,actor})=>{
+ const to=String(input.owner||'').trim();if(!to)throw new HttpError(400,'Choose the call-center agent');
+ const staff=await find('staff',r=>r.status==='active'&&r.payload.role==='call_center_agent'&&same(r.payload.name,to));
+ if(!staff)throw new HttpError(400,`Leads can only be given to an active call-center agent. "${to}" is not one.`);
+ if(same(rec.payload.owner,staff.payload.name))throw new HttpError(409,`This lead already belongs to ${staff.payload.name}.`);
+ const handover=actor.role==='call_center_agent';
+ if(handover){const load=(await agentLoads()).find(a=>same(a.name,staff.payload.name));if(load?.paused)throw new HttpError(409,`${staff.payload.name} is not taking new leads right now.`);if(load?.full)throw new HttpError(409,`${staff.payload.name} already has the maximum number of open leads (${load.limit}).`);}
+ const created:any[]=[];
+ if(input.nextFollowUp){const t=await followTask(`Call ${rec.payload.name}`,rec.payload.name,staff.payload.name,input.nextFollowUp,actor,{relatedType:'Lead',priority:input.priority||rec.payload.priority||'medium'});if(t)created.push(link(t));}
+ await notify(actor,staff.payload.name,'New lead assigned',`${rec.payload.leadCode?rec.payload.leadCode+' · ':''}${rec.payload.name} — ${(Array.isArray(rec.payload.interestedService)?rec.payload.interestedService.join(', '):rec.payload.interestedService)||'service not set'}${input.priority==='high'?' · HIGH priority':''}`,'lead',input.priority==='high'?'high':'normal');
+ const from=String(rec.payload.owner||'');
+ return {patch:{...assignPatch(rec,String(staff.payload.name),actor,handover?'handover':from?'reassign':'manual'),...(input.priority?{priority:input.priority}:{}),...(input.nextFollowUp?{nextFollowUp:input.nextFollowUp}:{})},status:rec.status==='new'?'assigned':undefined,created,
+  activity:[handover?'Handed over':from?'Reassigned':'Assigned',`${from?`${from} → `:''}${staff.payload.name}${input.priority?` · priority ${input.priority}`:''}${input.nextFollowUp?` · follow-up ${String(input.nextFollowUp).replace('T',' ')}`:''}`],message:`${handover?'Handed over to':'Assigned to'} ${staff.payload.name}. They have been notified.`};
+};
+H['leads.offer']=async({input})=>({patch:{offeredPackage:`${input.package}${input.price?` @ ৳${input.price}`:''}`},status:'offered',activity:['Treatment / package offered',`${input.package}${input.price?` — ৳${input.price}`:''}${input.note?' · '+input.note:''}`],message:'Offer recorded. The sale completes when the customer pays the invoice.'});
+const ORDER=['new','assigned','contacted','interested','follow_up','appointment_booked','visited','consultation_completed','offered'];
 const NOT_CONNECTED=['No answer','Busy','Switched off','Wrong number','Call back later','WhatsApp - No reply'];
 H['leads.log_call']=async({rec,input,actor})=>{
  const connected=!NOT_CONNECTED.includes(input.outcome);
  const target=input.nextStage||(input.outcome==='Appointment booked'?'appointment_booked':input.outcome==='Connected - Interested'?'interested':'contacted');
- const cur=ORDER.indexOf(rec.status);const next=cur>=0&&ORDER.indexOf(target)>cur?target:(rec.status==='new'?'contacted':rec.status);
+ const cur=ORDER.indexOf(rec.status);const next=input.outcome==='Connected - Not interested'?'not_interested':ORDER.indexOf(target)>cur?target:(['new','assigned'].includes(rec.status)?'contacted':rec.status);
  const agent=rec.payload.owner||who(actor);const created:any[]=[];
- // never let the lead disappear: book a retry for tomorrow morning unless the number is wrong
  let followUp=input.nextFollowUp||'';
  if(!followUp&&NOT_CONNECTED.includes(input.outcome)&&input.outcome!=='Wrong number'){const d=new Date(Date.now()+864e5);d.setHours(10,0,0,0);followUp=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T10:00`;}
  if(connected&&String(input.summary||'').trim().length<5)throw new HttpError(400,'Write what you talked about with the customer (a few words is enough)');
@@ -105,13 +116,11 @@ H['leads.log_call']=async({rec,input,actor})=>{
   activity:[`Call — ${input.outcome}`,`${agent} · ${channel}${input.durationMin?` · ${input.durationMin} min`:''}: ${summary}${tags.length&&String(input.summary||'').trim()?` [${tags.join(', ')}]`:''}${followUp?` · next call ${String(followUp).replace('T',' ')}`:''}`],message:`Call logged${next!==rec.status?` · stage → ${next.replace(/_/g,' ')}`:''}`};
 };
 H['leads.distribute']=async({actor})=>{
- const agents=(await findAll('staff',r=>r.status==='active'&&r.payload.role==='call_center_agent')).map(r=>String(r.payload.name));
- if(!agents.length)throw new HttpError(409,'No active call-center agents. Add staff with the role "call center agent" first.');
- const open=await findAll('leads',r=>!['archived','lost','converted'].includes(r.status));
- const load=new Map(agents.map(n=>[n,open.filter(l=>same(l.payload.owner,n)).length]));
- const un=open.filter(l=>!String(l.payload.owner||'').trim()).sort((a,b)=>a.created_at.localeCompare(b.created_at));
- for(const l of un){const to=[...load.entries()].sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0]))[0][0];load.set(to,(load.get(to)||0)+1);await patchRow(l,{owner:to},actor,['Assigned',`Auto-distributed to ${to}`]);await notify(actor,to,'New lead assigned',String(l.payload.name),'assignment');}
- return {message:un.length?`${un.length} lead(s) shared between ${agents.length} agent(s).`:'No unassigned leads — everything already has an owner.'};
+ const un=(await findAll('leads',r=>!['archived','lost','converted'].includes(r.status)&&!String(r.payload.owner||'').trim())).sort((a,b)=>a.created_at.localeCompare(b.created_at));
+ if(!un.length)return {message:'No unassigned leads — everything already has an owner.'};
+ let n=0;for(const l of un){const to=await pickAgent(true);if(!to)break;await patchRow(l,assignPatch(l,to,actor,'distribution'),actor,['Assigned',`Distributed to ${to}`],l.status==='new'?'assigned':undefined);await notify(actor,to,'New lead assigned',`${l.payload.leadCode?l.payload.leadCode+' · ':''}${l.payload.name}`,'lead');n++;}
+ if(!n)throw new HttpError(409,'No call-center agent can take leads right now (none active, all paused or at their limit).');
+ return {message:`${n} lead(s) distributed.${un.length>n?` ${un.length-n} stay unassigned because every agent is paused or at their limit.`:''}`};
 };
 H['leads.schedule_followup']=async({rec,input,actor})=>{
  const t=await sys('tasks',{title:input.title,type:'Call',relatedType:'Lead',relatedTo:rec.payload.name,assignee:rec.payload.owner||who(actor),dueDate:input.dueDate,priority:input.priority||'medium'},'pending',actor);
@@ -120,18 +129,20 @@ H['leads.schedule_followup']=async({rec,input,actor})=>{
 H['leads.send_message']=async({rec,input,actor})=>{
  const to=input.channel==='Email'?rec.payload.email:rec.payload.phone;
  await sendMessage(actor,{channel:input.channel,to,name:rec.payload.name,message:input.message,marketing:true,consent:!!rec.payload.consent});
- return {patch:{lastContactedAt:nowIso()},status:rec.status==='new'?'contacted':undefined,activity:['Message sent',`${input.channel}: ${input.message.slice(0,80)}`],message:`Message queued on ${input.channel}. ${PROVIDER_NOTE}`};
+ return {patch:{lastContactedAt:nowIso()},status:['new','assigned'].includes(rec.status)?'contacted':undefined,activity:['Message sent',`${input.channel}: ${input.message.slice(0,80)}`],message:`Message queued on ${input.channel}. ${PROVIDER_NOTE}`};
 };
 H['leads.convert']=async({rec,actor})=>{
  const p=rec.payload;const phone=normalizePhone(p.phone);
  let cust=rec.payload.customerId?await loadOne('customers',rec.payload.customerId,SYSTEM):await find('customers',r=>r.status!=='merged'&&(normalizePhone(r.payload.phone)===phone||(!!p.email&&normalizeEmail(r.payload.email)===normalizeEmail(p.email))));
+ const names=[p.name,cust?.payload.name].filter(Boolean);
+ const paid=await find('payments',r=>r.status==='verified'&&Number(r.payload.amount)>0&&names.some(n=>same(r.payload.customer,n)));
+ if(!paid)throw new HttpError(409,'A sale is complete only after an invoice is paid. Create the invoice and collect the payment — the lead then converts automatically.');
  let created:any[]=[];
  if(!cust){cust=await sys('customers',{name:p.name,phone:p.phone,email:p.email||'',source:p.source||'Lead conversion',tags:[],vip:false,lifetimeValue:0,marketingConsent:!!p.consent,branchVisits:0,notes:`Converted from lead ${rec.id}`},'active',actor);created=[link(cust)];}
  await emit('lead_stage_changed',{...rec,status:'converted'},actor);
  return {patch:{customerId:cust.id},status:'converted',created,activity:['Converted',`Linked to customer ${cust.payload.name}`],message:`Converted. Customer "${cust.payload.name}" ${created.length?'created':'linked'}; lead history and source preserved.`};
 };
 H['leads.mark_lost']=async({input})=>({patch:{lostReason:input.lostReason},status:'lost',activity:['Marked lost',`${input.lostReason}${input.note?': '+input.note:''}`]});
-// ───────────── tasks
 H['tasks.reschedule']=async({rec,input})=>({patch:{dueDate:input.dueDate},status:'pending',activity:['Rescheduled',`${String(rec.payload.dueDate).replace('T',' ')} → ${String(input.dueDate).replace('T',' ')} (${input.reason})`]});
 const taskContact=(kind:'call'|'whatsapp'|'email')=>async({rec,input}:Ctx)=>{
  const name=rec.payload.relatedTo;const c=await contactOf(name,kind==='email'?'Email':'Phone');
@@ -146,7 +157,6 @@ H['tasks.complete']=async({rec,input,actor})=>{
  return {patch:{outcome:input.outcome,nextAction:input.nextAction||'',completedAt:nowIso()},status:'completed',created,activity:['Completed',input.outcome]};
 };
 H['tasks.escalate']=async({rec,actor})=>{await notify(actor,'branch_manager','Task escalated',`${rec.payload.title} (${rec.payload.assignee||'unassigned'}) needs attention`,'follow-up','high');return {activity:['Escalated','Manager notified'],message:'Manager notified'};};
-// ───────────── customers & CRM
 H['customers.make_patient']=async({rec,actor})=>{
  if(await find('patients',r=>r.payload.customerId===rec.id||(normalizePhone(r.payload.phone)===normalizePhone(rec.payload.phone)&&r.status!=='archived')))throw new HttpError(409,'This customer already has a patient record.');
  const p=await createRecord('patients',{name:rec.payload.name,phone:rec.payload.phone,email:rec.payload.email||''},actor);
@@ -186,7 +196,6 @@ H['customers.opt_in']=async({rec})=>{
 H['segments.refresh']=async({rec})=>{const n=(await findAll('customers',c=>c.status==='active'&&segmentMatch(rec.payload.rule,c))).length;return {patch:{members:n,refreshedAt:nowIso()},message:`${n} member(s) match this segment`};};
 H['tags.recount']=async({rec})=>{const n=(await findAll('customers',c=>(c.payload.tags||[]).map(lc).includes(lc(rec.payload.name)))).length;return {patch:{usage:n},message:`${n} customer(s) use this tag`};};
 H['feedback.resolve']=async({input})=>({activity:['Resolved',input.note||'']});
-// ───────────── communication
 async function addMessage(rec:Row,text:string,actor:Actor,status='queued',extra:any={}){
  const c=await contactOf(rec.payload.linkedCustomer||rec.payload.customer,rec.payload.channel);const to=c.to||rec.payload.customer;
  if(await isSuppressed(to,rec.payload.channel))throw new HttpError(409,'This contact is on the suppression list. Message blocked.');
@@ -194,7 +203,6 @@ async function addMessage(rec:Row,text:string,actor:Actor,status='queued',extra:
  if(status==='queued')await logDelivery(actor,rec.payload.channel,to,text.slice(0,60));
  return {patch:{messages:[msg,...(rec.payload.messages||[])],lastMessage:text},msg};
 };
-// Replies on Messenger / Instagram / WhatsApp go through the Meta APIs (24-hour window enforced); other channels are queued.
 async function socialReply(rec:Row,text:string,actor:Actor,template?:{name:string;language?:string}):Promise<Out>{
  const r=await sendSocial(rec,text,template?{template}:{});
  const msg:any={dir:'out',text,at:new Date().toISOString(),by:who(actor),status:r.status==='failed'?'failed':r.status==='queued'?'queued':'sent',...(r.providerId?{id:r.providerId}:{}),...(r.error?{error:r.error}:{})};
@@ -219,7 +227,7 @@ H['conversations.use_template']=async({rec,input,actor})=>{
  const m=await addMessage(rec,body,actor);return {patch:m.patch,status:'replied',activity:['Template sent',t.payload.name],message:`Template "${t.payload.name}" queued. ${PROVIDER_NOTE}`};
 };
 H['conversations.schedule']=async({rec,input,actor})=>{const m=await addMessage(rec,input.message,actor,'scheduled',{sendAt:input.sendAt});return {patch:m.patch,activity:['Message scheduled',String(input.sendAt).replace('T',' ')],message:'Message scheduled'};};
-H['conversations.link_customer']=async({rec,input})=>{
+H['conversations.link_customer']=async({input})=>{
  const c=await find('customers',r=>r.status!=='merged'&&(same(r.payload.name,input.customerName)||normalizePhone(r.payload.phone)===normalizePhone(input.customerName)));
  if(!c)throw new HttpError(404,`Customer "${input.customerName}" not found`);
  return {patch:{linkedCustomer:c.payload.name,consent:!!c.payload.marketingConsent},activity:['Linked to customer',c.payload.name],message:`Linked to ${c.payload.name}`};
@@ -252,7 +260,6 @@ H['conversations.create_followup']=async({rec,input,actor})=>{
  const t=await sys('tasks',{title:input.title,type:rec.payload.channel==='Email'?'Email':rec.payload.channel==='WhatsApp'?'WhatsApp':'Call',relatedType:rec.payload.leadId?'Lead':'Customer',relatedTo:rec.payload.customer,assignee:rec.payload.assignedTo||who(actor),dueDate:input.dueDate,priority:input.priority||'medium'},'pending',actor);
  return {created:[link(t)],activity:['Follow-up scheduled',`${input.title} — ${String(input.dueDate).replace('T',' ')}`],message:'Follow-up task created'};
 };
-// "Customer Information Form": Messenger / Instagram rarely expose a phone number, so staff capture it here.
 H['conversations.update_contact']=async({rec,input,actor})=>{
  const patch:any={};const lp:any={};
  if(input.name){patch.customer=input.name;lp.name=input.name;}
@@ -286,7 +293,6 @@ H['bulkmessages.send_now']=async({rec,actor})=>{
  }
  return {patch:{audience:sent+skipped,sent,skipped},status:'sent',activity:['Sent',`${sent} queued, ${skipped} skipped (no consent / opted out / no contact)`],message:`${sent} queued, ${skipped} skipped. ${PROVIDER_NOTE}`};
 };
-// automations
 H['automations.add_trigger']=async({input})=>({patch:{trigger:input.trigger},activity:['Trigger set',input.trigger]});
 H['automations.add_condition']=async({rec,input})=>({patch:{conditions:[...(rec.payload.conditions||[]),`${input.field} ${input.operator} ${input.value}`]},activity:['Condition added',`${input.field} ${input.operator} ${input.value}`]});
 H['automations.add_action']=async({input})=>({patch:{actionType:input.actionType,actionTarget:input.actionTarget},activity:['Action set',`${input.actionType}: ${input.actionTarget}`]});
@@ -301,7 +307,6 @@ H['automations.test']=async({rec,actor})=>{
  await sys('automationruns',{rule:rec.payload.name,event:t,recordRef:'test',outcome:'test',detail:`Dry run: ${rows.length} record(s) would match. No external messages sent.`,ranAt:nowIso()},'test',actor);
  return {data:view(`Test — ${rec.payload.name}`,[['Trigger',t],['Matching records',rows.length],['Sample',rows.slice(0,3).map(r=>r.payload.name||r.payload.customer||r.payload.invoiceNo||r.id).join(', ')||'—'],['Action',`${rec.payload.actionType||'—'} ${rec.payload.actionTarget||''}`],['External send','Disabled in test mode']]),message:'Dry run complete'};
 };
-// ───────────── appointments
 H['appointments.confirm']=async({rec,actor})=>{
  await emit('appointment_confirmed',{...rec,status:'confirmed'},actor);
  await notify(actor,rec.payload.doctor||'receptionist','Appointment confirmed',`${rec.payload.customer} – ${String(rec.payload.dateTime).replace('T',' ')}`,'appointment');
@@ -322,7 +327,8 @@ H['appointments.start_consultation']=async({rec,actor})=>{
  return {status:'in_progress',created,activity:['Consultation started','Encounter opened'],message:'Consultation started — draft encounter opened in EMR'};
 };
 H['appointments.complete']=async({rec,actor})=>{
- const t=await sys('tasks',{title:`Post-treatment follow-up: ${rec.payload.customer}`,type:'Call',relatedType:'Appointment',relatedTo:rec.payload.customer,assignee:rec.payload.doctor||'',dueDate:clinicNow(Date.now()+3*864e5),priority:'medium'},'pending',actor);
+ const who=await personOf(rec.payload.patient||rec.payload.customer);
+ const t=await sys('tasks',{title:`Post-treatment follow-up: ${rec.payload.customer}`,type:'Call',relatedType:'Appointment',relatedTo:rec.payload.customer,assignee:who.owner||rec.payload.doctor||'',dueDate:clinicNow(Date.now()+3*864e5),priority:'medium'},'pending',actor);
  await emit('appointment_completed',{...rec,status:'completed'},actor);
  let hint='';
  for(const p of await findAll('customerpackages',r=>same(r.payload.customer,rec.payload.customer)&&r.status==='active'&&avail(r.payload)>0)){
@@ -332,11 +338,19 @@ H['appointments.complete']=async({rec,actor})=>{
  return {status:'completed',created:[link(t)],activity:['Completed','Follow-up scheduled in 3 days'],message:`Completed — follow-up task scheduled. No package session was deducted yet.${hint}`};
 };
 H['schedules.copy']=async({rec,input,actor})=>{const p:any={...rec.payload};delete p.activity;delete p.status;p.doctor=input.toDoctor;const c=await createRecord('schedules',p,actor,{system:true,status:'active'});return {created:[link(c)],message:`Schedule copied to ${input.toDoctor}`,activity:['Copied',input.toDoctor]};};
-// ───────────── patients & EMR
 const filePayload=(patient:string,input:any,kind:string,category:string,extra:any={})=>({patient,fileName:input.fileName,kind,category,...fileMeta(input.file),...extra});
-H['patients.assign_doctor']=async({rec,input})=>{
- if(!(await find('staff',r=>r.payload.role==='doctor'&&r.status==='active'&&same(r.payload.name,input.doctor))))throw new HttpError(400,'Choose an active doctor from the list.');
- return {patch:{assignedDoctor:input.doctor},activity:['Doctor assigned',input.doctor],message:`${rec.payload.name} is now under ${input.doctor}. They appear in the doctor's portal.`};
+H['patients.assign_doctor']=async({rec,input,actor})=>{
+ const dr=await find('staff',r=>r.payload.role==='doctor'&&same(r.payload.name,input.doctor));
+ if(!dr)throw new HttpError(400,'Choose a doctor from the list.');
+ if(dr.status!=='active')throw new HttpError(409,`${dr.payload.name} is ${String(dr.status).replace(/_/g,' ')} and cannot take patients right now.`);
+ const doctor=String(dr.payload.name);const created:any[]=[];let booked='';
+ if(input.appointmentDate){
+  const svc=String(input.service||(Array.isArray(rec.payload.interestedService)?rec.payload.interestedService[0]:rec.payload.interestedService)||'').trim();
+  if(!svc)throw new HttpError(400,'Choose the service for the appointment.');
+  const a=await createRecord('appointments',{customer:rec.payload.name,patient:rec.payload.name,doctor,service:svc,dateTime:input.appointmentDate,source:Date.parse(input.appointmentDate)<=Date.now()+36e5?'Walk-in':'CRM',notes:`Booked by reception with doctor assignment (${rec.payload.patientCode||''})`},actor,{system:true,status:'confirmed'});
+  created.push(link(a));booked=` and booked for ${String(a.payload.dateTime).replace('T',' ')}`;
+ }else await notify(actor,doctor,'New patient assigned',`${rec.payload.name}${rec.payload.patientCode?` (${rec.payload.patientCode})`:''}`,'appointment');
+ return {patch:{assignedDoctor:doctor},created,activity:['Doctor assigned',`${doctor}${booked}`],message:`${rec.payload.name} is now under ${doctor}${booked}. They appear in the doctor's portal.`};
 };
 H['staff.create_login']=async({rec,input,actor})=>{
  if(rec.payload.role!=='doctor'&&!rec.payload.accessRole)throw new HttpError(400,'Set this person\'s role first');
@@ -359,7 +373,7 @@ H['consents.sign']=async({input})=>({patch:{signedBy:input.signerName,signedAt:n
 H['encounters.add_diagnosis']=async({rec,input})=>({patch:{diagnosis:[rec.payload.diagnosis,input.diagnosis].filter(Boolean).join('; ')},activity:['Diagnosis added',input.diagnosis]});
 H['encounters.add_note']=async({rec,input,actor})=>({patch:{notes:`${rec.payload.notes?rec.payload.notes+'\n':''}[${nowIso().replace('T',' ')} ${who(actor)}] ${input.note}`},activity:['Note added',input.note.slice(0,80)]});
 H['encounters.add_prescription']=async({rec,input,actor})=>{const p=await sys('prescriptions',{patient:rec.payload.patient,doctor:rec.payload.doctor,medicine:input.medicine,dose:input.dose||'',frequency:input.frequency||'',duration:input.duration||'',instructions:input.instructions||'',encounter:rec.id},'active',actor);return {created:[link(p)],activity:['Prescription added',input.medicine]};};
-H['encounters.add_treatment_plan']=async({rec,input,actor})=>{const p=await sys('treatmentplans',{patient:rec.payload.patient,procedure:input.procedure,doctor:rec.payload.doctor,sessions:input.sessions,completedSessions:0,instructions:input.instructions||'',followUpDate:input.followUpDate||'',encounter:rec.id},'planned',actor);return {patch:{treatmentPlan:[rec.payload.treatmentPlan,`${input.procedure} ×${input.sessions}`].filter(Boolean).join('; ')},created:[link(p)],activity:['Treatment plan added',input.procedure]};};
+H['encounters.add_treatment_plan']=async({rec,input,actor})=>{const p=await sys('treatmentplans',{patient:rec.payload.patient,procedure:input.procedure,doctor:rec.payload.doctor,diagnosis:rec.payload.diagnosis||'',description:input.description||'',sessions:input.sessions,frequency:input.frequency||'',completedSessions:0,instructions:input.instructions||'',followUpDate:input.followUpDate||'',notes:input.notes||'',encounter:rec.id},'planned',actor);return {patch:{treatmentPlan:[rec.payload.treatmentPlan,`${input.procedure} ×${input.sessions}`].filter(Boolean).join('; ')},created:[link(p)],activity:['Treatment plan added',input.procedure]};};
 H['encounters.upload_attachment']=async({rec,input,actor})=>{const f=await sys('patientfiles',filePayload(rec.payload.patient,input,'document','Clinical',{treatment:rec.id}),'active',actor);return {created:[link(f)],activity:['Attachment added',input.fileName]};};
 H['encounters.finalize']=async({rec,actor})=>{
  const miss=['symptoms','diagnosis'].filter(k=>!String(rec.payload[k]||'').trim());if(miss.length)throw new HttpError(400,`Required before finalizing: ${miss.join(', ')}`);
@@ -371,7 +385,6 @@ H['treatmentplans.record_session']=async({rec,input,actor})=>{
  const s=await sys('treatmentsessions',{patient:rec.payload.patient,procedure:rec.payload.procedure,therapist:input.therapist||who(actor),sessionDate:nowIso(),notes:input.notes||''},'completed',actor);
  return {patch:{completedSessions:done+1},status:total&&done+1>=total?'completed':'in_progress',created:[link(s)],activity:['Session recorded',`${done+1}/${total}`]};
 };
-// ───────────── people
 H['staff.block_time']=async({rec,input,actor})=>{
  if(input.dateTo<input.dateFrom)throw new HttpError(400,'End date cannot be before start date');
  const s=await createRecord('schedules',{doctor:rec.payload.name,type:'blocked',dateFrom:input.dateFrom,dateTo:input.dateTo,reason:input.reason},actor,{system:true,status:'active'});
@@ -384,7 +397,6 @@ H['staff.record_attendance']=async({rec,input,actor})=>{
 };
 H['staff.deactivate']=async({rec})=>{const ok=await syncUser(rec.payload.email,{status:'disabled'});return {status:'inactive',activity:['Deactivated','Access revoked'],message:ok?'Deactivated. Login access revoked, history retained.':'Deactivated. History retained.'};};
 H['staff.reactivate']=async({rec})=>{await syncUser(rec.payload.email,{status:'active'});return {status:'active',activity:['Reactivated','']};};
-// ───────────── services & packages
 H['services.set_price']=async({rec,input,actor})=>{
  const apply=input.effectiveFrom<=today();
  const h=await sys('pricehistory',{service:rec.payload.name,oldPrice:Number(rec.payload.price||0),newPrice:input.newPrice,effectiveFrom:input.effectiveFrom,changedBy:who(actor),reason:input.reason||''},apply?'applied':'scheduled',actor);
@@ -411,7 +423,6 @@ H['packages.sell']=async({rec,input,actor})=>{
 };
 const ADMINS=['super_admin','clinic_admin','branch_manager'];
 const usageText=(p:any)=>`${Number(p.redeemed||0)}/${Number(p.purchased||0)+Number(p.adjustments||0)} used, ${avail(p)} remaining`;
-// Deducts exactly one session. Booking an appointment never calls this — only an explicit "Complete Session" does.
 async function redeemSession(rec:Row,actor:Actor,o:{ref:string;note?:string;override?:boolean}):Promise<any>{
  const expired=rec.status==='expired'||(!!rec.payload.expiryDate&&String(rec.payload.expiryDate)<today());
  if(rec.payload.awaitingPayment)throw new HttpError(409,'Package is awaiting payment, so sessions cannot be used yet');
@@ -426,6 +437,7 @@ async function redeemSession(rec:Row,actor:Actor,o:{ref:string;note?:string;over
  const bal=a-1;const patch={redeemed:Number(rec.payload.redeemed||0)+1,available:bal};
  await ledger(rec,'redeem',-1,bal,o.ref,actor);
  if(bal<=1)await notify(actor,'receptionist',bal===0?'Package fully used':'Package low balance',`${rec.payload.customer}: ${bal} session(s) left on ${rec.payload.package}`,'follow-up');
+ if(bal===0){const who=await personOf(rec.payload.customer);if(who.owner)await followTask(`Repeat purchase follow-up: ${rec.payload.package} finished`,rec.payload.customer,who.owner,clinicNow(Date.now()+2*864e5),actor);}
  const after={...rec.payload,...patch};
  return {patch,status:bal===0?'completed':expired?'active':undefined,activity:['Session completed',`${o.note?o.note+' · ':''}${usageText(after)}${expired?' (admin override)':''}`],message:`Session completed. ${usageText(after)}.`};
 }
@@ -450,6 +462,11 @@ H['customerpackages.undo_session']=async({rec,input,actor})=>{
  const patch={redeemed:Number(rec.payload.redeemed)-1,available:bal};
  return {patch,status:rec.status==='completed'?'active':undefined,activity:['Session undone',`${input.reason} · ${usageText({...rec.payload,...patch})}`],message:`Last session reversed. ${usageText({...rec.payload,...patch})}.`};
 };
+H['customerpackages.approve_credit']=async({rec,input,actor})=>{
+ if(!rec.payload.awaitingPayment)throw new HttpError(409,'This package is not waiting for payment.');
+ const inv=rec.payload.invoiceNo?await find('invoices',r=>same(r.payload.invoiceNo,rec.payload.invoiceNo)):null;
+ return {patch:{awaitingPayment:false,creditApprovedBy:who(actor),creditReason:input.reason},status:'active',activity:['Activated on credit',`${who(actor)}: ${input.reason}${inv?` · ৳${inv.payload.balance} still due on ${inv.payload.invoiceNo}`:''}`],message:`Package activated on credit.${inv?` ৳${inv.payload.balance} is still due on ${inv.payload.invoiceNo}.`:''}`};
+};
 H['customerpackages.add_session']=async({rec,input,actor})=>{
  const n=Math.floor(Number(input.sessions));if(!(n>0))throw new HttpError(400,'Sessions must be a positive whole number');
  const patch={adjustments:Number(rec.payload.adjustments||0)+n};const bal=avail({...rec.payload,...patch});
@@ -471,7 +488,7 @@ H['appointments.redeem_package']=async({rec,actor})=>{
  await patchRow(target,out.patch,actor,out.activity,out.status);
  return {activity:['Package session deducted',`${target.payload.package}: ${out.message}`],message:`${target.payload.package}: ${out.message}`};
 };
-H['services.set_discount']=async({rec,input})=>{const d=Number(input.discountPercent);if(d<0||d>100)throw new HttpError(400,'Discount must be between 0 and 100%');return {patch:{discountPercent:d},activity:['Discount set',`${d}%${input.reason?' — '+input.reason:''}`],message:`Discount set to ${d}%. Applies to future invoices only; past invoices keep their price.`};};
+H['services.set_discount']=async({input})=>{const d=Number(input.discountPercent);if(d<0||d>100)throw new HttpError(400,'Discount must be between 0 and 100%');return {patch:{discountPercent:d},activity:['Discount set',`${d}%${input.reason?' — '+input.reason:''}`],message:`Discount set to ${d}%. Applies to future invoices only; past invoices keep their price.`};};
 H['products.stock_in']=async({rec,input,actor})=>{
  const q=Number(input.quantity);if(!(q>0))throw new HttpError(400,'Quantity must be greater than zero');
  if(String(input.expiryDate)<today())throw new HttpError(400,'That expiry date has already passed. Expired stock cannot be received.');
@@ -528,7 +545,6 @@ H['customerpackages.cancel_refund']=async({rec,input,actor})=>{
 };
 H['memberships.add_points']=async({rec,input})=>({patch:{points:Number(rec.payload.points||0)+Number(input.points)},activity:['Points added',`+${input.points} ${input.reason||''}`]});
 H['memberships.redeem_points']=async({rec,input})=>{const left=Number(rec.payload.points||0)-Number(input.points);if(left<0)throw new HttpError(409,'Not enough points');return {patch:{points:left},activity:['Points redeemed',`-${input.points} ${input.reason||''}`]};};
-// ───────────── inventory
 H['products.adjust_stock']=async({rec,input,actor})=>{
  const adj=Number(input.adjustment);if(!adj)throw new HttpError(400,'Adjustment must not be zero');
  const next=await stockMove(rec,'adjustment',adj,input.reason,'Adjustment',actor);
@@ -573,10 +589,9 @@ H['purchaseorders.receive_stock']=async({rec,input,actor})=>{
  const all=lines.every((l:any)=>l.received>=l.quantity);
  return {patch:{lines},status:all?'received':'partially_received',created:[link(b),link(g),link(ex)],activity:['Stock received',`${qty} × ${prod.payload.name} (batch ${input.batchNo})`],message:`Received ${qty}. Stock ledger, batch and supplier liability updated.`};
 };
-// ───────────── finance
 H['invoices.add_item']=async({rec,input})=>{
  const q=Number(input.quantity);let u=input.unitPrice===undefined||input.unitPrice===''?NaN:Number(input.unitPrice);
- if(Number.isNaN(u)){ // price snapshot from the catalogue (service discount applied); later catalogue price changes never touch this invoice
+ if(Number.isNaN(u)){
   if(input.itemType==='service'){const s=await find('services',r=>same(r.payload.name,input.description)&&r.status==='active');if(s)u=money(Number(s.payload.price)*(1-Number(s.payload.discountPercent||0)/100));}
   else if(input.itemType==='product'){const s=await find('products',r=>(same(r.payload.name,input.description)||same(r.payload.sku,input.description))&&r.status==='active');if(s)u=Number(s.payload.sellingPrice);}
   else if(input.itemType==='package'){const s=await find('packages',r=>same(r.payload.name,input.description)&&r.status==='published');if(s)u=Number(s.payload.price);}
@@ -595,7 +610,6 @@ H['invoices.apply_discount']=async({rec,input,actor})=>{
 };
 H['invoices.finalize']=async({rec,actor})=>{
  if(!(rec.payload.lines||[]).length)throw new HttpError(400,'Add at least one item before finalizing');
- // products on the bill leave the shelf now: check everything is in stock first, then take it out (oldest expiry first)
  const need=new Map<string,number>();for(const l of rec.payload.lines)if(l.itemType==='product')need.set(lc(l.description),(need.get(lc(l.description))||0)+Number(l.quantity||0));
  const taken:string[]=[];const plan:{prod:Row;qty:number}[]=[];
  for(const [name,qty] of need){const prod=await findProduct(name);if(!prod)throw new HttpError(409,`"${name}" is not in the product list, so stock cannot be taken out. Remove the line or add the product first.`);
@@ -639,7 +653,6 @@ H['refunds.approve']=async({rec,actor})=>{
 };
 H['refunds.process']=async({rec,actor})=>{
  const inv=await invoiceOf(rec.payload.invoiceNo);const amt=Number(rec.payload.amount);if(amt>Number(inv.payload.paid)+0.005)throw new HttpError(409,'Refund exceeds paid amount');
- // the refunded amount comes off both what was paid and what was billed, so the customer does not show as owing it again
  const credit=[...(inv.payload.creditNotes||[]),{amount:amt,reason:`Refund ${rec.payload.refundNo}`,at:nowIso(),refund:true}];
  const p:any={...inv.payload,creditNotes:credit,paid:money(Number(inv.payload.paid)-amt)};await recalcInvoice(p);
  await patchRow(inv,{paid:p.paid,balance:p.balance,total:p.total,creditNotes:credit},actor,['Refund processed',`৳${amt}`],p.paid<=0.005?'refunded':p.balance<=0.005?'paid':'partially_paid');
@@ -647,7 +660,6 @@ H['refunds.process']=async({rec,actor})=>{
  const cust=await find('customers',r=>same(r.payload.name,rec.payload.customer));if(cust)await patchRow(cust,{lifetimeValue:Math.max(0,money(Number(cust.payload.lifetimeValue||0)-amt))},actor);
  return {patch:{processedAt:nowIso()},status:'processed',activity:['Processed',`৳${amt}`],message:'Refund processed and ledger updated'};
 };
-// cash register
 H['cashsessions.open']=async({input,actor})=>{
  if(await find('cashsessions',r=>r.status==='open'&&same(r.payload.register,input.register)))throw new HttpError(409,`Register "${input.register}" is already open`);
  const s=await sys('cashsessions',{register:input.register,openedBy:who(actor),openingFloat:Number(input.openingFloat),cashIn:0,cashOut:0,expected:Number(input.openingFloat),openedAt:nowIso()},'open',actor);
@@ -671,7 +683,6 @@ H['reconciliations.reconcile']=async({input,actor})=>{
  const r=await sys('reconciliations',{method:input.method,statementDate:input.statementDate,statementAmount:Number(input.statementAmount),systemAmount:money(sys$),difference:diff},Math.abs(diff)<0.01?'matched':'variance',actor);
  return {created:[link(r)],message:Math.abs(diff)<0.01?'Matched — statement equals system payments':`Variance of ৳${diff} between statement and system`,data:view('Reconciliation',[['Method',input.method],['Date',input.statementDate],['Statement',`৳${input.statementAmount}`],['System',`৳${money(sys$)}`],['Difference',`৳${diff}`]])};
 };
-// ───────────── admin
 H['branches.assign_manager']=async({input})=>({patch:{manager:input.manager},activity:['Manager assigned',input.manager]});
 H['branches.configure_hours']=async({input})=>({patch:{openingHours:input.openingHours,holidays:input.holidays||''},activity:['Hours configured',input.openingHours]});
 H['branches.configure_services']=async({input})=>({patch:{services:input.services.split?input.services.split(','):input.services},activity:['Services configured','']});
@@ -708,7 +719,6 @@ H['integrations.sync']=async()=>({message:'Sync adapter is not active for this p
 H['integrations.rotate_secret']=async({input})=>({patch:{secret:input.secret},activity:['Secret rotated',''],message:'Secret rotated and stored (never displayed)'});
 H['jobs.resolve']=async({input})=>({activity:['Resolved',input.note||'']});
 
-// ───────────── social media accounts (Meta)
 const apiBase=()=>process.env.PUBLIC_API_URL||`http://localhost:${process.env.PORT||4000}`;
 H['socialaccounts.oauth']=async({actor})=>{
  const {META_APP_ID:id,META_APP_SECRET:s,META_REDIRECT_URI:redirect}=process.env;
@@ -768,7 +778,6 @@ H['socialaccounts.test_event']=async({rec})=>{
 };
 H['socialaccounts.rotate_verify']=async()=>{const t=newVerifyToken();return {patch:{verifyToken:t,webhookStatus:'not_subscribed'},data:view('New verify token',[['Verify token',t],['Next','Update it in the Meta App dashboard (Webhooks → Edit subscription) and re-verify.']]),message:'New verify token generated'};};
 
-// ───────────── runner
 const approvalKeys=['approve','reject','approve_closing','finalize','verify','process','confirm'];
 export const permissionFor=(def:ActionDef)=>def.client==='export'?'export':def.client==='print'?'print':approvalKeys.includes(def.key)?'approve':['invite','assign_role','assign_branch','reset_access','disable','enable'].includes(def.key)?'manage':def.key==='archive'?'archive':def.scope==='page'&&['open','reconcile','create'].includes(def.key)?'create':'edit';
 function interpolate(t:string,input:any,rec:Row|null){return t.replace(/\$(\w+)/g,(_,k)=>String(input[k]??rec?.payload[k]??''));}
@@ -789,11 +798,11 @@ export async function runAction(key:string,id:string|null,actionKey:string,raw:a
  for(const k of Object.keys(patch))if(patch[k]===undefined)delete patch[k];
  let record:Row|null=null;
  if(rec){
-  const fresh=await loadOne(key,rec.id,actor);if(fresh)rec=fresh; // handlers may have changed this record (e.g. payments)
+  const fresh=await loadOne(key,rec.id,actor);if(fresh)rec=fresh;
   const act:[string,string?]=out.activity||[def.label,def.note?interpolate(def.note,input,rec):''];
   const before=rec.status;
   record=await patchRow(rec,patch,actor,act,status||undefined);
-  if(key==='appointments'||key==='payments')await syncJourney(key,record,before,actor);
+  if(['appointments','payments','encounters','invoices'].includes(key))await syncJourney(key,record,before,actor);
   await audit(actor.id,actor.branchId,`ACTION:${actionKey}`,key,rec.id,{from:before,to:record.status,input:Object.fromEntries(Object.entries(input).filter(([k])=>!/secret|password/i.test(k)))});
   if(actionKey==='assign'){const to=Object.values(input)[0];if(to)await notify(actor,String(to),`${r.singular} assigned`,String(rec.payload[r.titleField]||''),'assignment');}
  }else await audit(actor.id,actor.branchId,`ACTION:${actionKey}`,key,null,{});
@@ -804,5 +813,4 @@ export async function bulkAction(key:string,ids:string[],actionKey:string,raw:an
  for(const id of ids.slice(0,200)){try{const r=await runAction(key,id,actionKey,raw,actor);results.push({id,ok:true,message:r.message});}catch(e:any){results.push({id,ok:false,message:e.message});}}
  return {ok:results.filter(r=>r.ok).length,failed:results.filter(r=>!r.ok).length,results};
 }
-export const handlerKeys=()=>Object.keys(H);
 
