@@ -11,7 +11,8 @@ export default function PatientProfile({res,row,related,actions,onClose,onOpenRe
  const got:any[]=related?.groups||[];const groups:any[]=SECTIONS.map(([label,resource])=>got.find(g=>g.label===label)||{label,resource,rows:[]});const [sel,setSel]=useState<string>('Overview');const [show,setShow]=useState<Record<string,boolean>>({});const [fo,setFo]=useState(false);
  const p=row.payload;
  const age=(()=>{const d=String(p.dateOfBirth||'').slice(0,10);if(!d)return '';const b=new Date(d+'T00:00');if(isNaN(+b))return '';return Math.floor((Date.now()-+b)/31557600000);})();
- const tags=[...(p.allergies?[{t:'Allergy: '+p.allergies,c:'bg-red-50 text-red-700'}]:[]),...(p.alerts?[{t:String(p.alerts),c:'bg-amber-50 text-amber-800'}]:[])];
+ const hasAllergy=!!p.allergies&&!/^\s*(none( known)?|no( known)?( allerg(y|ies))?|nil|n\/a|na|-+)\s*$/i.test(String(p.allergies));
+ const tags=[...(hasAllergy?[{t:'Allergy: '+p.allergies,c:'bg-red-50 text-red-700'}]:[]),...(p.alerts?[{t:String(p.alerts),c:'bg-amber-50 text-amber-800'}]:[])];
  const cur=groups.find(g=>g.label===sel);
  const statuses=useMemo(()=>Array.from(new Set((cur?.rows||[]).map((x:any)=>x.status))) as string[],[cur]);
  const rows=(cur?.rows||[]).filter((x:any)=>!Object.values(show).some(Boolean)||show[x.status]);

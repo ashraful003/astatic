@@ -1,5 +1,6 @@
 'use client';
 import {useCallback,useEffect,useMemo,useState} from 'react';
+import Link from 'next/link';
 import {Search,Printer,AlertTriangle,Stethoscope,Clock,History as HistoryIcon,ChevronLeft,RefreshCw,PartyPopper,Users,DoorOpen,CheckCircle2,CalendarClock,CalendarDays,ArrowRight} from 'lucide-react';
 import Shell from '@/components/Shell';
 import {api} from '@/lib/api';
@@ -44,12 +45,13 @@ export default function DoctorPortal(){
  const Empty=({t}:{t:string})=><div className='bg-white rounded-2xl border border-slate-100 py-14 text-center text-sm text-muted'>{t}</div>;
  const Allergy=({t}:{t:string})=>t?<span title={`Allergy: ${t}`} className='inline-flex items-center gap-1 text-[11px] rounded-full bg-red-50 text-red-700 px-2 py-0.5 ml-1.5 align-middle'><AlertTriangle size={11}/> {t.length>16?'Allergy':t}</span>:null;
 
- return <Shell title={isDoc?'My Patients':'Doctor portal'}>
+ return <Shell title={isDoc?'Dashboard':'Doctor portal'}>
   {!isDoc&&<div className='panel mb-4 flex flex-wrap items-center gap-3'><span className='text-sm text-muted'>Viewing the portal of</span><select className='field !w-auto' value={docName} onChange={e=>{setDocName(e.target.value);setSel('');setList(null);setSum(null);setTabSet(false);}}>{doctors.map(d=><option key={d}>{d}</option>)}</select></div>}
   {err&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-3 mb-4'>{err}</p>}
 
   {sel?(cur?<Visit key={cur.id} p={cur} doctor={isDoc?String(user?.name||''):docName} who={who} org={org} onBack={()=>{setSel('');load();}} onSaved={()=>load()} toast={toast}/>:<div className='panel text-sm text-muted'>Loading patient…</div>)
   :<>
+  <div className='inline-flex rounded-full bg-slate-100 p-1 mb-4' role='tablist'><span role='tab' aria-selected className='px-4 py-1.5 rounded-full text-[13px] bg-white shadow-sm font-semibold'>Today</span><Link href={`/doctor/report`} className='px-4 py-1.5 rounded-full text-[13px] text-muted'>My report</Link></div>
   <div className='flex flex-wrap items-end justify-between gap-3 mb-5'>
    <div><p className='text-[13px] text-muted'>{new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</p>
     <h2 className='text-2xl font-semibold mt-0.5'>{greet()}{first?`, Dr. ${first}`:''}</h2></div>

@@ -30,6 +30,8 @@ async function docProfile(actor:Actor,name:string){
  const clean=(v:any)=>{const s=String(v??'').trim();return /^(Qualifications|License No|Languages)\s*\d*$/i.test(s)?'':s;};
  return {name:p.name||name,designation:clean(p.designation),qualifications:clean(p.qualifications),specialty:clean(p.specialty),licenseNo:clean(p.licenseNo),phone:clean(p.phone),email:clean(p.email)};
 }
+// "None known", "No allergies", "N/A" mean there is no allergy: do not raise a red alert for them
+const allergy=(v:any)=>{const t=String(v||'').trim();return /^(none( known)?|no( known)?( allerg(y|ies))?|nil|n\/a|na|-+)$/i.test(t)?'':t;};
 const age=(dob:any)=>{const d=String(dob||'').slice(0,10);if(!d)return null;const b=new Date(d+'T00:00');return isNaN(+b)?null:Math.floor((Date.now()-+b)/31557600000);};
 
 router.get('/patients',wrap(async(req,res)=>{
@@ -40,7 +42,7 @@ router.get('/patients',wrap(async(req,res)=>{
   const todays=mineAppts.filter(a=>same(a.payload.patient||a.payload.customer,p.payload.name)&&String(a.payload.dateTime||'').slice(0,10)===today).sort((a,b)=>String(a.payload.dateTime).localeCompare(String(b.payload.dateTime)));
   const visits=enc.filter(e=>same(e.payload.patient,p.payload.name)).sort((a,b)=>String(b.payload.visitDate||b.created_at).localeCompare(String(a.payload.visitDate||a.created_at)));
   const t=todays[0];
-  return {id:p.id,name:p.payload.name,code:p.payload.patientCode||'',age:age(p.payload.dateOfBirth),gender:p.payload.gender||'',phone:p.payload.phone||'',allergies:p.payload.allergies||'',alerts:p.payload.alerts||'',
+  return {id:p.id,name:p.payload.name,code:p.payload.patientCode||'',age:age(p.payload.dateOfBirth),gender:p.payload.gender||'',phone:p.payload.phone||'',allergies:allergy(p.payload.allergies),alerts:p.payload.alerts||'',
    assignedDoctor:p.payload.assignedDoctor||'',today:t?{time:String(t.payload.dateTime||'').slice(11,16),service:t.payload.service||'',status:t.status}:null,visits:visits.length,lastVisit:visits[0]?String(visits[0].payload.visitDate||visits[0].created_at).slice(0,10):''};
  });
  list.sort((a,b)=>a.today&&b.today?a.today.time.localeCompare(b.today.time):a.today?-1:b.today?1:String(a.name).localeCompare(String(b.name)));
@@ -67,7 +69,7 @@ router.get('/summary',wrap(async(req,res)=>{
  const pid=(n:any)=>patients.find(p=>p.status!=='archived'&&same(p.payload.name,n))?.id||null;
  const mineAppts=appts.filter(a=>same(a.payload.doctor,name)&&String(a.payload.dateTime||'').slice(0,10)===today&&!['cancelled','rescheduled'].includes(a.status));
  const queue=mineAppts.sort((a,b)=>String(a.payload.dateTime).localeCompare(String(b.payload.dateTime))).map(a=>{const n=a.payload.patient||a.payload.customer;const pt=patients.find(p=>same(p.payload.name,n));
-  return {id:a.id,time:String(a.payload.dateTime||'').slice(11,16),minutes:Number(a.payload.duration)||30,patient:n,patientId:pid(n),status:a.status,service:a.payload.service||'',notes:a.payload.notes||'',allergies:pt?.payload.allergies||'',age:age(pt?.payload.dateOfBirth),gender:pt?.payload.gender||''};});
+  return {id:a.id,time:String(a.payload.dateTime||'').slice(11,16),minutes:Number(a.payload.duration)||30,patient:n,patientId:pid(n),status:a.status,service:a.payload.service||'',notes:a.payload.notes||'',allergies:allergy(pt?.payload.allergies),age:age(pt?.payload.dateOfBirth),gender:pt?.payload.gender||''};});
  const mineEnc=enc.filter(e=>same(e.payload.doctor,name));
  const seen=mineEnc.filter(e=>String(e.payload.visitDate||e.created_at).slice(0,10)===today).sort((a,b)=>String(b.payload.visitDate).localeCompare(String(a.payload.visitDate))).map(e=>({id:e.id,patient:e.payload.patient,patientId:pid(e.payload.patient),at:String(e.payload.visitDate||'').slice(11,16),diagnosis:e.payload.diagnosis&&e.payload.diagnosis!=='Not recorded'?e.payload.diagnosis:''}));
  const followUps=plans.filter(p=>same(p.payload.doctor,name)&&!['completed','cancelled'].includes(p.status)&&p.payload.followUpDate&&String(p.payload.followUpDate)<=soon).sort((a,b)=>String(a.payload.followUpDate).localeCompare(String(b.payload.followUpDate))).slice(0,30).map(p=>({id:p.id,patient:p.payload.patient,patientId:pid(p.payload.patient),procedure:p.payload.procedure||'',date:String(p.payload.followUpDate),overdue:String(p.payload.followUpDate)<today}));
@@ -78,6 +80,57 @@ router.get('/summary',wrap(async(req,res)=>{
  res.json({doctor:name,date:today,queue,seen,followUps,recent,
   counts:{today:queue.length,waiting:queue.filter(q=>['checked_in','in_progress'].includes(q.status)).length,seen:seen.length,left:queue.filter(q=>!['completed','no_show'].includes(q.status)&&!seen.some(s=>same(s.patient,q.patient))).length,followUps:followUps.length,patients:myPatients},
   week:{visits:weekEnc.length,patients:weekPatients.size,prescriptions:rx.filter(r=>same(r.payload.doctor,name)&&String(r.created_at).slice(0,10)>=wk&&(r.payload.lineNo||1)===1).length}});
+}));
+
+// One-page report from the day the doctor joined: patients, visits, services done and what was sold to their patients
+router.get('/report',wrap(async(req,res)=>{
+ const {actor,name}=who(req);const today=clinicToday();
+ const period=['all','year','month','30d'].includes(String(req.query.period))?String(req.query.period):'all';
+ const [staff,patients,appts,enc,plans,rx,invoices,services]=await Promise.all([allRecords('staff',actor),allRecords('patients',actor),allRecords('appointments',actor),allRecords('encounters',actor),allRecords('treatmentplans',actor),allRecords('prescriptions',actor),allRecords('invoices',actor),allRecords('services',actor)]);
+ const st=staff.find(x=>x.payload.role==='doctor'&&same(x.payload.name,name));
+ const mineEncAll=enc.filter(e=>same(e.payload.doctor,name));const mineApptAll=appts.filter(a=>same(a.payload.doctor,name));
+ const dOf=(r:any,k:string)=>String(r.payload[k]||r.created_at||'').slice(0,10);
+ // onboarding: the joining date on the doctor's record, or the first thing they did here
+ const firsts=[st?.payload.joinDate,...mineEncAll.map(e=>dOf(e,'visitDate')),...mineApptAll.map(a=>dOf(a,'dateTime'))].filter(Boolean).map((x:any)=>String(x).slice(0,10)).sort();
+ const joined=firsts[0]||String(st?.created_at||'').slice(0,10)||today; // the earliest of: joining date, first visit, first booking
+ const from=period==='all'?joined:period==='year'?today.slice(0,4)+'-01-01':period==='month'?today.slice(0,7)+'-01':new Date(Date.now()-29*864e5).toISOString().slice(0,10);
+ const inR=(d:string)=>d>=from&&d<=today;
+ const encs=mineEncAll.filter(e=>inR(dOf(e,'visitDate')));
+ const apps=mineApptAll.filter(a=>inR(dOf(a,'dateTime'))&&String(a.payload.dateTime||'').slice(0,10)<=today);
+ const count=(st:string)=>apps.filter(a=>a.status===st).length;
+ // patients
+ const seenNames=new Set([...encs.map(e=>lc(e.payload.patient)),...apps.filter(a=>a.status==='completed').map(a=>lc(a.payload.patient||a.payload.customer))].filter(Boolean));
+ const firstVisit:Record<string,string>={};for(const e of [...mineEncAll].sort((x,y)=>dOf(x,'visitDate').localeCompare(dOf(y,'visitDate'))))if(!firstVisit[lc(e.payload.patient)])firstVisit[lc(e.payload.patient)]=dOf(e,'visitDate');
+ const newN=[...seenNames].filter(n=>firstVisit[n]&&inR(firstVisit[n])).length;
+ const myPatientNames=new Set([...patients.filter(p=>p.status!=='archived'&&(actor.role==='doctor'||same(p.payload.assignedDoctor,name))).map(p=>lc(p.payload.name)),...seenNames,...mineApptAll.map(a=>lc(a.payload.patient||a.payload.customer))].filter(Boolean));
+ const visitsBy:Record<string,number>={};for(const e of encs)visitsBy[lc(e.payload.patient)]=(visitsBy[lc(e.payload.patient)]||0)+1;
+ const returning=Object.values(visitsBy).filter(n=>n>1).length;
+ // services done: completed bookings + treatment plans
+ const svc:Record<string,{name:string;times:number;value:number}>={};
+ const price=(n:string)=>{const sv=services.find(x=>same(x.payload.name,n));return sv?Number(sv.payload.price||0)*(1-Number(sv.payload.discountPercent||0)/100):0;};
+ for(const a of apps.filter(a=>a.status==='completed')){const n=String(a.payload.service||'Other');const k=lc(n);svc[k]=svc[k]||{name:n,times:0,value:0};svc[k].times++;svc[k].value+=price(n);}
+ const myPlans=plans.filter(p=>same(p.payload.doctor,name)&&inR(dOf(p,'created_at')));
+ const planStats={total:myPlans.length,completed:myPlans.filter(p=>p.status==='completed').length,inProgress:myPlans.filter(p=>p.status==='in_progress').length,planned:myPlans.filter(p=>p.status==='planned').length,sessionsDone:myPlans.reduce((n,p)=>n+Number(p.payload.completedSessions||0),0)};
+ // sold to this doctor's patients
+ const sold:Record<string,{count:number;amount:number}>={};const items:Record<string,{name:string;type:string;qty:number;amount:number}>={};let billed=0,collected=0,outstanding=0,invN=0;
+ for(const inv of invoices){if(!['finalized','paid','partially_paid','overdue'].includes(inv.status))continue;if(!myPatientNames.has(lc(inv.payload.customer||inv.payload.patient)))continue;if(!inR(dOf(inv,'issueDate')))continue;
+  invN++;billed+=Number(inv.payload.total||0);collected+=Number(inv.payload.paid||0);outstanding+=Number(inv.payload.balance||0);
+  for(const l of (Array.isArray(inv.payload.lines)?inv.payload.lines:[])){const t=String(l.itemType||'charge');const amt=Number(l.amount??Number(l.quantity||1)*Number(l.unitPrice||0));sold[t]=sold[t]||{count:0,amount:0};sold[t].count+=Number(l.quantity||1);sold[t].amount+=amt;
+   const k=t+':'+lc(l.description);items[k]=items[k]||{name:String(l.description||''),type:t,qty:0,amount:0};items[k].qty+=Number(l.quantity||1);items[k].amount+=amt;}}
+ // medicines
+ const med:Record<string,{name:string;n:number}>={};for(const r of rx.filter(r=>same(r.payload.doctor,name)&&inR(dOf(r,'created_at')))){const k=lc(r.payload.medicine);med[k]=med[k]||{name:String(r.payload.medicine),n:0};med[k].n++;}
+ const rxEnc=new Set(rx.filter(r=>same(r.payload.doctor,name)&&inR(dOf(r,'created_at'))).map(r=>String(r.payload.encounter||r.id)));
+ // visits per month (last 12 months of the period)
+ const months:Record<string,number>={};for(const e of encs){const m=dOf(e,'visitDate').slice(0,7);months[m]=(months[m]||0)+1;}
+ const monthList=Object.keys(months).sort().slice(-12).map(m=>({month:m,visits:months[m]}));
+ const top=<T,>(o:Record<string,T>,key:(x:T)=>number,n:number)=>Object.values(o).sort((x,y)=>key(y)-key(x)).slice(0,n);
+ const days=Math.max(1,Math.round((Date.parse(today)-Date.parse(joined))/864e5)+1);
+ res.json({doctor:name,designation:st?.payload.designation||'',qualifications:st?.payload.qualifications||'',period,from,to:today,joined,days,
+  patients:{seen:seenNames.size,newPatients:newN,returning,assigned:myPatientNames.size},
+  visits:{total:encs.length,appointmentsDone:count('completed'),cancelled:count('cancelled'),noShow:count('no_show'),upcoming:mineApptAll.filter(a=>String(a.payload.dateTime||'').slice(0,10)>today&&!['cancelled','rescheduled'].includes(a.status)).length,prescriptions:rxEnc.size},
+  services:top(svc,x=>x.times,12),treatments:planStats,
+  sold:{invoices:invN,billed,collected,outstanding,byType:Object.entries(sold).map(([type,v])=>({type,...v})).sort((x,y)=>y.amount-x.amount),topItems:top(items,x=>x.amount,10)},
+  medicines:top(med,x=>x.n,8),months:monthList});
 }));
 
 router.get('/patients/:id',wrap(async(req,res)=>{
@@ -126,7 +179,7 @@ router.post('/visit',wrap(async(req,res)=>{
  if(todayAppt){let st=todayAppt.status;const next:Record<string,string>={check_in:'checked_in',start_consultation:'in_progress',complete:'completed'};
   for(const step of ['check_in','start_consultation','complete']){const need=step==='check_in'?['pending','confirmed','rescheduled']:step==='start_consultation'?['checked_in']:['in_progress'];if(!need.includes(st))continue;try{await runAction('appointments',todayAppt.id,step,{},actor);st=next[step];}catch{break;}}}
  await audit(actor.id,actor.branchId,'DOCTOR_VISIT','encounters',enc.id,{patient,medicines:meds.length,treatment:!!proc});
- res.status(201).json({ok:true,finalized,encounterId:enc.id,visitDate,doctor:doctorName,doctorInfo:await docInfo(actor,doctorName),doctorProfile:await docProfile(actor,doctorName),patient:{id:p.id,name:patient,code:p.payload.patientCode||'',age:age(p.payload.dateOfBirth),gender:p.payload.gender||'',phone:p.payload.phone||'',address:p.payload.address||'',bloodGroup:p.payload.bloodGroup||'',allergies:p.payload.allergies||''},
+ res.status(201).json({ok:true,finalized,encounterId:enc.id,visitDate,doctor:doctorName,doctorInfo:await docInfo(actor,doctorName),doctorProfile:await docProfile(actor,doctorName),patient:{id:p.id,name:patient,code:p.payload.patientCode||'',age:age(p.payload.dateOfBirth),gender:p.payload.gender||'',phone:p.payload.phone||'',address:p.payload.address||'',bloodGroup:p.payload.bloodGroup||'',allergies:allergy(p.payload.allergies)},
   diagnosis:String(enc.payload.diagnosis||b.diagnosis||''),symptoms:String(enc.payload.symptoms||b.symptoms||''),advice:String(enc.payload.notes||b.advice||b.notes||''),followUpDate:b.followUpDate||'',treatment:proc?{procedure:proc,sessions:Number(b.sessions)||1}:null,
   medicines:rxRows.map(r=>({id:r.id,medicine:r.payload.medicine,dose:r.payload.dose,frequency:r.payload.frequency,duration:r.payload.duration,instructions:r.payload.instructions})),planId:plan?.id||null});
 }));
