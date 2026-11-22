@@ -6,7 +6,7 @@ import {randomUUID,randomInt} from 'crypto';
 import {pool} from './pool';
 import {ROLES} from '../modules/registry';
 
-const DEMO:Record<string,string>={'nusrat.jahan@revere.local':'Nusrat@2026'};
+const DEMO:Record<string,string>={'nusrat.jahan@revere.local':'Nusrat@2026','dr.tareq.hasan@revere.local':'Doctor@2026'};
 const WORDS=['Amber','Cedar','Coral','Delta','Ember','Falcon','Harbor','Indigo','Jasmine','Lotus','Maple','Orchid','Pearl','River','Saffron','Tiger'];
 const newPassword=()=>`${WORDS[randomInt(WORDS.length)]}-${WORDS[randomInt(WORDS.length)]}-${randomInt(1000,9999)}`;
 

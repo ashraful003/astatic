@@ -9,7 +9,7 @@ export async function ensureAuthColumns(){
  const have=new Set(cols.map((x:any)=>x.c));
  for(const [name,def] of want)if(!have.has(name))await pool.query(`ALTER TABLE users ADD COLUMN ${name} ${def}`);
  if(process.env.NODE_ENV==='production'){
-  const bcrypt=(await import('bcryptjs')).default;const [rows]:any=await pool.query("SELECT id,email,password_hash FROM users WHERE email IN ('admin@revere.local','nusrat.jahan@revere.local')");
-  for(const r of rows)if(await bcrypt.compare('Revere@12345',r.password_hash)||await bcrypt.compare('Nusrat@2026',r.password_hash)){await pool.query('UPDATE users SET must_change_password=1 WHERE id=?',[r.id]);console.warn(`[security] ${r.email} still has the published demo password — it must be changed at next sign-in.`);}
+  const bcrypt=(await import('bcryptjs')).default;const [rows]:any=await pool.query("SELECT id,email,password_hash FROM users WHERE email IN ('admin@revere.local','nusrat.jahan@revere.local','dr.tareq.hasan@revere.local')");
+  for(const r of rows)if(await bcrypt.compare('Revere@12345',r.password_hash)||await bcrypt.compare('Nusrat@2026',r.password_hash)||await bcrypt.compare('Doctor@2026',r.password_hash)){await pool.query('UPDATE users SET must_change_password=1 WHERE id=?',[r.id]);console.warn(`[security] ${r.email} still has the published demo password — it must be changed at next sign-in.`);}
  }
 }

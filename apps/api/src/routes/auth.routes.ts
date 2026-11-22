@@ -4,7 +4,7 @@ import {pool} from '../db/pool';import {auth,SECRET,sessionCookie,clearCookie,re
 import {newSecret,verifyTotp,otpauthUrl} from '../services/totp';import {audit} from '../services/audit.service';
 const router=Router();
 const DUMMY_HASH=bcrypt.hashSync('not-a-real-password',12);
-const KNOWN_DEMO=['Revere@12345','Nusrat@2026'];
+const KNOWN_DEMO=['Revere@12345','Nusrat@2026','Doctor@2026'];
 const demo={id:'demo-admin',name:'Demo Admin',email:'admin@revere.local',password_hash:'',role:'super_admin',branch_id:null,token_epoch:0,must_change_password:0,mfa_enabled:0};
 const ip=(req:Request)=>req.ip||req.socket.remoteAddress||'';
 const log=(userId:string|null,action:string,email:string,req:Request,extra:any={})=>audit(userId&&userId.length===36?userId:null,null,action,'auth',null,{email,ip:ip(req),...extra}).catch(()=>{});
@@ -65,7 +65,7 @@ router.get('/login-screen',async(_req,res)=>{try{
  const {getOrg}=await import('../services/orgsettings');const {publicLists}=await import('../services/applists.service');
  const o=await getOrg();const demoOn=process.env.NODE_ENV!=='production'&&process.env.DEMO_LOGINS!=='off';
  res.json({org:{org_name:o.org_name,org_tagline:o.org_tagline,org_logo:o.org_logo,org_login_image:o.org_login_image,org_primary_color:o.org_primary_color,org_accent_color:o.org_accent_color},
-  ...(await publicLists()),demoLogins:demoOn?{staff:['admin@revere.local',KNOWN_DEMO[0]],cc:['nusrat.jahan@revere.local',KNOWN_DEMO[1]]}:{}});
+  ...(await publicLists()),demoLogins:demoOn?{staff:['admin@revere.local',KNOWN_DEMO[0]],cc:['nusrat.jahan@revere.local',KNOWN_DEMO[1]],doctor:['dr.tareq.hasan@revere.local',KNOWN_DEMO[2]]}:{}});
 }catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load the sign-in page'});}});
 
 router.post('/logout',async(req,res)=>{

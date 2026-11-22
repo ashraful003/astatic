@@ -60,6 +60,26 @@ router.get('/lookups',wrap(async(req,res)=>{
  res.json({medicines:uniq(prods.filter(p=>p.status==='active').map(p=>p.payload.name)),services:uniq(svcs.filter(s=>s.status==='active').map(s=>s.payload.name))});
 }));
 
+// "My day": today's queue, who is waiting, who was seen, follow-ups that are due, and this week's numbers
+router.get('/summary',wrap(async(req,res)=>{
+ const {actor,name}=who(req);const today=clinicToday();const wk=new Date(Date.now()-6*864e5).toISOString().slice(0,10);const soon=new Date(Date.now()+14*864e5).toISOString().slice(0,10);
+ const [patients,appts,enc,plans,rx]=await Promise.all([allRecords('patients',actor),allRecords('appointments',actor),allRecords('encounters',actor),allRecords('treatmentplans',actor),allRecords('prescriptions',actor)]);
+ const pid=(n:any)=>patients.find(p=>p.status!=='archived'&&same(p.payload.name,n))?.id||null;
+ const mineAppts=appts.filter(a=>same(a.payload.doctor,name)&&String(a.payload.dateTime||'').slice(0,10)===today&&!['cancelled','rescheduled'].includes(a.status));
+ const queue=mineAppts.sort((a,b)=>String(a.payload.dateTime).localeCompare(String(b.payload.dateTime))).map(a=>{const n=a.payload.patient||a.payload.customer;const pt=patients.find(p=>same(p.payload.name,n));
+  return {id:a.id,time:String(a.payload.dateTime||'').slice(11,16),minutes:Number(a.payload.duration)||30,patient:n,patientId:pid(n),status:a.status,service:a.payload.service||'',notes:a.payload.notes||'',allergies:pt?.payload.allergies||'',age:age(pt?.payload.dateOfBirth),gender:pt?.payload.gender||''};});
+ const mineEnc=enc.filter(e=>same(e.payload.doctor,name));
+ const seen=mineEnc.filter(e=>String(e.payload.visitDate||e.created_at).slice(0,10)===today).sort((a,b)=>String(b.payload.visitDate).localeCompare(String(a.payload.visitDate))).map(e=>({id:e.id,patient:e.payload.patient,patientId:pid(e.payload.patient),at:String(e.payload.visitDate||'').slice(11,16),diagnosis:e.payload.diagnosis&&e.payload.diagnosis!=='Not recorded'?e.payload.diagnosis:''}));
+ const followUps=plans.filter(p=>same(p.payload.doctor,name)&&!['completed','cancelled'].includes(p.status)&&p.payload.followUpDate&&String(p.payload.followUpDate)<=soon).sort((a,b)=>String(a.payload.followUpDate).localeCompare(String(b.payload.followUpDate))).slice(0,30).map(p=>({id:p.id,patient:p.payload.patient,patientId:pid(p.payload.patient),procedure:p.payload.procedure||'',date:String(p.payload.followUpDate),overdue:String(p.payload.followUpDate)<today}));
+ const recent=mineEnc.filter(e=>String(e.payload.visitDate||e.created_at).slice(0,10)<today).sort((a,b)=>String(b.payload.visitDate).localeCompare(String(a.payload.visitDate))).slice(0,6).map(e=>({id:e.id,patient:e.payload.patient,patientId:pid(e.payload.patient),date:String(e.payload.visitDate||'').slice(0,10),diagnosis:e.payload.diagnosis&&e.payload.diagnosis!=='Not recorded'?e.payload.diagnosis:''}));
+ const weekEnc=mineEnc.filter(e=>String(e.payload.visitDate||e.created_at).slice(0,10)>=wk);
+ const weekPatients=new Set(weekEnc.map(e=>lc(e.payload.patient)));
+ const myPatients=patients.filter(p=>p.status!=='archived'&&(actor.role==='doctor'||same(p.payload.assignedDoctor,name)||appts.some(a=>same(a.payload.doctor,name)&&same(a.payload.patient||a.payload.customer,p.payload.name)))).length;
+ res.json({doctor:name,date:today,queue,seen,followUps,recent,
+  counts:{today:queue.length,waiting:queue.filter(q=>['checked_in','in_progress'].includes(q.status)).length,seen:seen.length,left:queue.filter(q=>!['completed','no_show'].includes(q.status)&&!seen.some(s=>same(s.patient,q.patient))).length,followUps:followUps.length,patients:myPatients},
+  week:{visits:weekEnc.length,patients:weekPatients.size,prescriptions:rx.filter(r=>same(r.payload.doctor,name)&&String(r.created_at).slice(0,10)>=wk&&(r.payload.lineNo||1)===1).length}});
+}));
+
 router.get('/patients/:id',wrap(async(req,res)=>{
  const {actor}=who(req);
  const patients=await allRecords('patients',actor);const p=patients.find(x=>x.id===req.params.id);if(!p)throw new HttpError(404,'Patient not found');
@@ -81,6 +101,8 @@ router.post('/visit',wrap(async(req,res)=>{
  if(p.status!=='active')throw new HttpError(409,'This patient record is not active.');
  for(const k of ['symptoms','diagnosis','observations','advice','notes','planNotes'])if(String(b[k]||'').length>4000)throw new HttpError(400,`The ${k} text is too long (4000 characters maximum).`);
  const patient=p.payload.name;let visitDate=clinicNow();let enc:any;
+ // today's booking of this patient with this doctor (if any): the visit is linked to it and moves it forward
+ const todayAppt=b.encounterId?undefined:(await allRecords('appointments',actor)).filter(a=>same(a.payload.doctor,name)&&same(a.payload.patient||a.payload.customer,patient)&&String(a.payload.dateTime||'').slice(0,10)===clinicToday()&&!['cancelled','rescheduled','no_show','completed'].includes(a.status)).sort((x,y)=>String(x.payload.dateTime).localeCompare(String(y.payload.dateTime)))[0];
  if(b.encounterId){
   enc=await getRecord('encounters',String(b.encounterId),actor);if(!enc)throw new HttpError(404,'Visit not found');
   if(!same(enc.payload.patient,patient))throw new HttpError(409,'This visit belongs to a different patient.');
@@ -92,7 +114,7 @@ router.post('/visit',wrap(async(req,res)=>{
   if(adv)patch.notes=[enc.payload.notes,adv].filter(Boolean).join(String.fromCharCode(10));
   enc=await patchRow(enc,patch,actor,['Prescription added',`${meds.length} medicine(s)${proc?' + treatment':''}`]);
  }
- else enc=await createRecord('encounters',{patient,doctor:name,visitDate,symptoms:String(b.symptoms||'').trim()||'Not recorded',diagnosis:String(b.diagnosis||'').trim()||'Not recorded',observations:String(b.observations||''),treatmentPlan:proc?`${proc}${b.sessions?` · ${b.sessions} session(s)`:''}`:'',notes:String(b.advice||b.notes||'')},actor,{system:true});
+ else enc=await createRecord('encounters',{patient,doctor:name,visitDate,symptoms:String(b.symptoms||'').trim()||'Not recorded',diagnosis:String(b.diagnosis||'').trim()||'Not recorded',observations:String(b.observations||''),treatmentPlan:proc?`${proc}${b.sessions?` · ${b.sessions} session(s)`:''}`:'',notes:String(b.advice||b.notes||''),...(todayAppt?{appointment:todayAppt.id}:{})},actor,{system:true});
  const doctorName=String(enc.payload.doctor||name);
  const startLine=b.encounterId?(await allRecords('prescriptions',actor)).filter(r=>String(r.payload.encounter||'')===enc.id).length:0;
  const rxRows:any[]=[];
@@ -100,6 +122,9 @@ router.post('/visit',wrap(async(req,res)=>{
  let plan:any=null;
  if(proc)plan=await createRecord('treatmentplans',{patient,doctor:doctorName,procedure:proc.slice(0,160),sessions:Number(b.sessions)||1,instructions:String(b.planNotes||'').slice(0,500),followUpDate:/^\d{4}-\d{2}-\d{2}$/.test(String(b.followUpDate||''))?b.followUpDate:undefined,encounter:enc.id},actor);
  let finalized=enc.status!=='draft';if(!finalized){try{await runAction('encounters',enc.id,'finalize',{},actor);finalized=true;}catch{}}
+ // the booked appointment follows the doctor's work: check in -> consultation -> completed (each step only when it applies)
+ if(todayAppt){let st=todayAppt.status;const next:Record<string,string>={check_in:'checked_in',start_consultation:'in_progress',complete:'completed'};
+  for(const step of ['check_in','start_consultation','complete']){const need=step==='check_in'?['pending','confirmed','rescheduled']:step==='start_consultation'?['checked_in']:['in_progress'];if(!need.includes(st))continue;try{await runAction('appointments',todayAppt.id,step,{},actor);st=next[step];}catch{break;}}}
  await audit(actor.id,actor.branchId,'DOCTOR_VISIT','encounters',enc.id,{patient,medicines:meds.length,treatment:!!proc});
  res.status(201).json({ok:true,finalized,encounterId:enc.id,visitDate,doctor:doctorName,doctorInfo:await docInfo(actor,doctorName),doctorProfile:await docProfile(actor,doctorName),patient:{id:p.id,name:patient,code:p.payload.patientCode||'',age:age(p.payload.dateOfBirth),gender:p.payload.gender||'',phone:p.payload.phone||'',address:p.payload.address||'',bloodGroup:p.payload.bloodGroup||'',allergies:p.payload.allergies||''},
   diagnosis:String(enc.payload.diagnosis||b.diagnosis||''),symptoms:String(enc.payload.symptoms||b.symptoms||''),advice:String(enc.payload.notes||b.advice||b.notes||''),followUpDate:b.followUpDate||'',treatment:proc?{procedure:proc,sessions:Number(b.sessions)||1}:null,
