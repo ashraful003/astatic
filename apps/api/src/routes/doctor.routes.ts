@@ -77,7 +77,10 @@ router.get('/summary',wrap(async(req,res)=>{
  const weekEnc=mineEnc.filter(e=>String(e.payload.visitDate||e.created_at).slice(0,10)>=wk);
  const weekPatients=new Set(weekEnc.map(e=>lc(e.payload.patient)));
  const myPatients=patients.filter(p=>p.status!=='archived'&&(actor.role==='doctor'||same(p.payload.assignedDoctor,name)||appts.some(a=>same(a.payload.doctor,name)&&same(a.payload.patient||a.payload.customer,p.payload.name)))).length;
- res.json({doctor:name,date:today,queue,seen,followUps,recent,
+ const dayStr=(n:number)=>new Date(Date.parse(today+'T00:00:00Z')-n*864e5).toISOString().slice(0,10);
+ const visitsOn=(d:string)=>mineEnc.filter(e=>String(e.payload.visitDate||e.created_at).slice(0,10)===d).length;
+ const daily=Array.from({length:14},(_,i)=>{const d=dayStr(13-i);return {date:d,visits:visitsOn(d)};});
+ res.json({doctor:name,date:today,queue,seen,followUps,recent,daily,
   counts:{today:queue.length,waiting:queue.filter(q=>['checked_in','in_progress'].includes(q.status)).length,seen:seen.length,left:queue.filter(q=>!['completed','no_show'].includes(q.status)&&!seen.some(s=>same(s.patient,q.patient))).length,followUps:followUps.length,patients:myPatients},
   week:{visits:weekEnc.length,patients:weekPatients.size,prescriptions:rx.filter(r=>same(r.payload.doctor,name)&&String(r.created_at).slice(0,10)>=wk&&(r.payload.lineNo||1)===1).length}});
 }));
@@ -85,7 +88,7 @@ router.get('/summary',wrap(async(req,res)=>{
 // One-page report from the day the doctor joined: patients, visits, services done and what was sold to their patients
 router.get('/report',wrap(async(req,res)=>{
  const {actor,name}=who(req);const today=clinicToday();
- const period=['all','year','month','30d'].includes(String(req.query.period))?String(req.query.period):'all';
+ const period=['all','year','month','30d','custom'].includes(String(req.query.period))?String(req.query.period):'all';
  const [staff,patients,appts,enc,plans,rx,invoices,services]=await Promise.all([allRecords('staff',actor),allRecords('patients',actor),allRecords('appointments',actor),allRecords('encounters',actor),allRecords('treatmentplans',actor),allRecords('prescriptions',actor),allRecords('invoices',actor),allRecords('services',actor)]);
  const st=staff.find(x=>x.payload.role==='doctor'&&same(x.payload.name,name));
  const mineEncAll=enc.filter(e=>same(e.payload.doctor,name));const mineApptAll=appts.filter(a=>same(a.payload.doctor,name));
@@ -93,10 +96,17 @@ router.get('/report',wrap(async(req,res)=>{
  // onboarding: the joining date on the doctor's record, or the first thing they did here
  const firsts=[st?.payload.joinDate,...mineEncAll.map(e=>dOf(e,'visitDate')),...mineApptAll.map(a=>dOf(a,'dateTime'))].filter(Boolean).map((x:any)=>String(x).slice(0,10)).sort();
  const joined=firsts[0]||String(st?.created_at||'').slice(0,10)||today; // the earliest of: joining date, first visit, first booking
- const from=period==='all'?joined:period==='year'?today.slice(0,4)+'-01-01':period==='month'?today.slice(0,7)+'-01':new Date(Date.now()-29*864e5).toISOString().slice(0,10);
- const inR=(d:string)=>d>=from&&d<=today;
+ let from=period==='all'?joined:period==='year'?today.slice(0,4)+'-01-01':period==='month'?today.slice(0,7)+'-01':new Date(Date.now()-29*864e5).toISOString().slice(0,10);let to=today;
+ if(period==='custom'){ // the doctor picks any dates on the calendar
+  const isD=(x:any)=>/^\d{4}-\d{2}-\d{2}$/.test(String(x||''));
+  if(!isD(req.query.from)||!isD(req.query.to))throw new HttpError(400,'Choose a start date and an end date.');
+  from=String(req.query.from);to=String(req.query.to)>today?today:String(req.query.to); // the future has no data
+  if(from<'2000-01-01')throw new HttpError(400,'That start date is too early.');
+  if(from>to)throw new HttpError(400,'The start date must be on or before the end date.');
+ }
+ const inR=(d:string)=>d>=from&&d<=to;
  const encs=mineEncAll.filter(e=>inR(dOf(e,'visitDate')));
- const apps=mineApptAll.filter(a=>inR(dOf(a,'dateTime'))&&String(a.payload.dateTime||'').slice(0,10)<=today);
+ const apps=mineApptAll.filter(a=>inR(dOf(a,'dateTime'))&&String(a.payload.dateTime||'').slice(0,10)<=to);
  const count=(st:string)=>apps.filter(a=>a.status===st).length;
  // patients
  const seenNames=new Set([...encs.map(e=>lc(e.payload.patient)),...apps.filter(a=>a.status==='completed').map(a=>lc(a.payload.patient||a.payload.customer))].filter(Boolean));
@@ -121,16 +131,20 @@ router.get('/report',wrap(async(req,res)=>{
  const med:Record<string,{name:string;n:number}>={};for(const r of rx.filter(r=>same(r.payload.doctor,name)&&inR(dOf(r,'created_at')))){const k=lc(r.payload.medicine);med[k]=med[k]||{name:String(r.payload.medicine),n:0};med[k].n++;}
  const rxEnc=new Set(rx.filter(r=>same(r.payload.doctor,name)&&inR(dOf(r,'created_at'))).map(r=>String(r.payload.encounter||r.id)));
  // visits per month (last 12 months of the period)
- const months:Record<string,number>={};for(const e of encs){const m=dOf(e,'visitDate').slice(0,7);months[m]=(months[m]||0)+1;}
- const monthList=Object.keys(months).sort().slice(-12).map(m=>({month:m,visits:months[m]}));
+ // visits over time: one point per day (short periods), per week, or per month, with empty days filled in so the line is honest
+ const spanDays=Math.round((Date.parse(to)-Date.parse(from))/864e5)+1;const unit=spanDays<=45?'day':spanDays<=200?'week':'month';
+ const bucketOf=(d:string)=>{if(unit==='day')return d;if(unit==='month')return d.slice(0,7);const t=new Date(d+'T00:00:00Z');const dow=(t.getUTCDay()+6)%7;return new Date(t.getTime()-dow*864e5).toISOString().slice(0,10);};
+ const counts:Record<string,number>={};for(const e of encs){const k=bucketOf(dOf(e,'visitDate'));counts[k]=(counts[k]||0)+1;}
+ const keys:string[]=[];{let t=Date.parse(from+'T00:00:00Z');const end=Date.parse(to+'T00:00:00Z');while(t<=end){const k=bucketOf(new Date(t).toISOString().slice(0,10));if(keys[keys.length-1]!==k)keys.push(k);t+=864e5;}}
+ const points=keys.slice(-60).map(k=>({key:k,visits:counts[k]||0}));
  const top=<T,>(o:Record<string,T>,key:(x:T)=>number,n:number)=>Object.values(o).sort((x,y)=>key(y)-key(x)).slice(0,n);
  const days=Math.max(1,Math.round((Date.parse(today)-Date.parse(joined))/864e5)+1);
- res.json({doctor:name,designation:st?.payload.designation||'',qualifications:st?.payload.qualifications||'',period,from,to:today,joined,days,
+ res.json({doctor:name,designation:st?.payload.designation||'',qualifications:st?.payload.qualifications||'',period,from,to,joined,days,
   patients:{seen:seenNames.size,newPatients:newN,returning,assigned:myPatientNames.size},
   visits:{total:encs.length,appointmentsDone:count('completed'),cancelled:count('cancelled'),noShow:count('no_show'),upcoming:mineApptAll.filter(a=>String(a.payload.dateTime||'').slice(0,10)>today&&!['cancelled','rescheduled'].includes(a.status)).length,prescriptions:rxEnc.size},
   services:top(svc,x=>x.times,12),treatments:planStats,
   sold:{invoices:invN,billed,collected,outstanding,byType:Object.entries(sold).map(([type,v])=>({type,...v})).sort((x,y)=>y.amount-x.amount),topItems:top(items,x=>x.amount,10)},
-  medicines:top(med,x=>x.n,8),months:monthList});
+  medicines:top(med,x=>x.n,8),series:{unit,points}});
 }));
 
 router.get('/patients/:id',wrap(async(req,res)=>{

@@ -19,10 +19,10 @@ export function BarChart({rows,x,series}:{rows:Record<string,any>[];x:string;ser
    <text x={gx+gw/2} y={H-B+16} fontSize='10' fill='#66757A' textAnchor='end' transform={`rotate(-30 ${gx+gw/2} ${H-B+16})`}>{short(r[x],16)}</text></g>;})}
  </svg></div></div>;
 }
-export function LineChart({rows,x,series}:{rows:Record<string,any>[];x:string;series:Series[]}){
+export function LineChart({rows,x,series,whole,h}:{rows:Record<string,any>[];x:string;series:Series[];whole?:boolean;h?:number}){
  const data=rows.slice(-60);if(data.length<2)return <BarChart rows={rows} x={x} series={series}/>;
- const vals=data.flatMap(r=>series.map(s=>Number(r[s.key])||0));const max=Math.max(1,...vals),min=Math.min(0,...vals);
- const W=Math.max(520,data.length*38+70),H=260,L=56,B=52,T=10,pw=W-L-16,ph=H-B-T;const px=(i:number)=>L+i*(pw/(data.length-1));const py=(v:number)=>T+ph-(v-min)/((max-min)||1)*ph;const wide=W>900;
+ const vals=data.flatMap(r=>series.map(s=>Number(r[s.key])||0));const max=whole?Math.max(4,Math.ceil(Math.max(...vals)/4)*4):Math.max(1,...vals),min=Math.min(0,...vals); // whole: counts of people, so the axis steps are whole numbers
+ const W=Math.max(520,data.length*38+70),H=h||260,L=56,B=52,T=10,pw=W-L-16,ph=H-B-T;const px=(i:number)=>L+i*(pw/(data.length-1));const py=(v:number)=>T+ph-(v-min)/((max-min)||1)*ph;const wide=W>900;
  return <div><Legend series={series}/><div className={wide?'overflow-x-auto':''}><svg role='img' aria-label='Line chart' viewBox={`0 0 ${W} ${H}`} width={wide?W:'100%'} className='block'>
   {[0,.25,.5,.75,1].map(t=><g key={t}><line x1={L} x2={W-6} y1={T+ph*(1-t)} y2={T+ph*(1-t)} stroke={t===0?'#DDE3E4':'#F0F3F3'}/><text x={L-8} y={T+ph*(1-t)+3} fontSize='10' textAnchor='end' fill='#8A979B'>{fmtNum(min+(max-min)*t,series[0]?.money)}</text></g>)}
   {series.map((s,j)=>{const c=COLORS[j%COLORS.length];const pts=data.map((r,i)=>`${px(i)},${py(Number(r[s.key])||0)}`).join(' ');return <g key={s.key}>
