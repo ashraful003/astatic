@@ -75,8 +75,9 @@ export async function syncExpiry(actor:Actor){
   else if(Date.parse(exp)-Date.now()<7*864e5&&Number(r.payload.available)>0){
    if(!r.payload.expiryNotified){await notify(SYSTEM,'receptionist','Package expiring soon',`${r.payload.customer}: ${r.payload.available} session(s) of ${r.payload.package} left, expires ${exp}`,'follow-up','high');
     const who=await personOf(r.payload.customer);if(who.owner)await followTask(`Package expiring ${exp}: book remaining ${r.payload.available} session(s) of ${r.payload.package}`,r.payload.customer,who.owner,clinicNow(),SYSTEM,{priority:'high'});
-    await patchRow(r,{expiryNotified:true},SYSTEM);}
-   await emit('package_expiring',r,SYSTEM);}}
+    await patchRow(r,{expiryNotified:true},SYSTEM);
+    // fire automations once, when the package is first flagged — not on every list view
+    await emit('package_expiring',r,SYSTEM);}}}
 }
 export async function applyDuePrices(actor:Actor){
  const due=await findAll('pricehistory',r=>r.status==='scheduled'&&String(r.payload.effectiveFrom)<=today(),actor);
@@ -119,11 +120,24 @@ export async function emit(event:string,row:Row,actor:Actor){
 
 async function nextNumber(def:ResourceDef){
  const {field,prefix}=def.autoNumber!;const rows=await loadAll(def.key,SYSTEM);
+ // Patient ID = clinic date as DDMMYY + a 3-digit number for that day, e.g. 231126001 (older PT-xxxxx codes are kept)
+ if(def.key==='patients'){const [y,m,d]=today().split('-');const day=`${d}${m}${y.slice(2)}`;
+  const max=rows.reduce((n,r)=>{const c=String(r.payload[field]||'');return c.length>=9&&c.startsWith(day)&&/^\d+$/.test(c)?Math.max(n,Number(c.slice(6))):n;},0);
+  return `${day}${String(max+1).padStart(3,'0')}`;}
  const max=rows.reduce((m,r)=>Math.max(m,Number(String(r.payload[field]||'').split('-').pop())||0),0);
  return `${prefix}-${String(max+1).padStart(5,'0')}`;
 }
 const deskSource=(dt:string)=>Date.parse(dt)<=Date.now()+60*6e4?'Walk-in':'CRM';
+/** whole years since a birth date, or '' when unknown */
+export const ageOf=(dob:any)=>{const d=new Date(String(dob||''));if(!dob||isNaN(+d))return '';const n=new Date();const a=n.getFullYear()-d.getFullYear()-(n<new Date(n.getFullYear(),d.getMonth(),d.getDate())?1:0);return a>=0?a:'';};
 async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ctx:{warnings:string[]}){
+ // Patient ID is not editable: it keeps its saved value, and a new one must belong to a real patient
+ if(old)p.patientId=old.payload.patientId||'';
+ else if(p.patientId){const pt=await find('patients',r=>same(r.payload.patientCode,p.patientId)&&r.status!=='archived');if(!pt)p.patientId='';else p.patientId=pt.payload.patientCode;}
+ // the form only asks for "Patient Name" (customer); keep the hidden patient field in step with it
+ if(p.customer&&(!p.patient||(old&&same(old.payload.patient,old.payload.customer))))p.patient=p.customer;
+ // Source is not asked on the form: booked for within the hour = Walk-in, later = CRM
+ if(!old&&!p.source&&p.dateTime)p.source=deskSource(String(p.dateTime));
  const svc=await find('services',r=>same(r.payload.name,p.service));
  if(old&&['dateTime','doctor','service','customer','duration'].every(f=>String(old.payload[f]??'')===String(p[f]??''))){delete p.override;if(!p.duration)p.duration=Number(svc?.payload.duration)||30;return;}
  if(svc&&svc.status!=='active')throw new HttpError(400,`Service "${p.service}" is ${svc.status} and cannot be booked`);
@@ -162,6 +176,18 @@ async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ct
   if(b)throw new HttpError(409,`${p.doctor} is unavailable (${b.payload.type}${b.payload.reason?': '+b.payload.reason:''}) on ${d}`);
  }
  if(old&&String(old.payload.dateTime)!==String(p.dateTime)&&old.status!=='pending')ctx.warnings.push('Date/time changed — use Reschedule to keep history.');
+}
+// New appointment without a Patient ID: use the patient with the same phone, otherwise register a new patient
+// (they then show in the patient list) and book with that patient's ID. Runs after all booking checks passed.
+async function ensurePatient(p:Record<string,any>,actor:Actor,ctx:{warnings:string[]}){
+ if(p.patientId||!String(p.customer||'').trim())return;
+ const phone=p.phone?normalizePhone(p.phone):'';
+ const same$=phone?await find('patients',r=>r.status!=='archived'&&normalizePhone(r.payload.phone)===phone):null;
+ if(same$&&same(same$.payload.name,p.customer)){p.patientId=same$.payload.patientCode;ctx.warnings.push(`Booked for existing patient ${same$.payload.patientCode} (same phone).`);return;}
+ const pt=await sys('patients',{name:String(p.customer).trim(),phone:p.phone,email:p.email||'',address:p.area||'',age:p.age===''||p.age===undefined?'':Number(p.age),
+  assignedDoctor:p.doctor||'',interestedService:p.service?[p.service]:[],...(p.source==='Walk-in'?{leadSource:'Walk-in'}:{})},'active',actor);
+ p.patientId=pt.payload.patientCode;p.patient=pt.payload.name;
+ ctx.warnings.push(`New patient registered: ${pt.payload.patientCode} — ${pt.payload.name}. They now show in the patient list.`);
 }
 
 const LEAD_DONE=['archived','lost','converted','not_interested','no_response','cancelled'];
@@ -227,7 +253,7 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
   Object.assign(p,assignPatch(old,String(ag.payload.name),actor,actor.role==='call_center_agent'?'handover':'reassign'));}
  if(k==='leads'&&!old&&String(p.owner||'').trim()&&status==='new')return 'assigned';
  if(k==='campaigns'&&p.startDate&&p.endDate&&p.endDate<p.startDate)throw new HttpError(400,'End date cannot be before start date');
- if(k==='appointments')await checkAppointment(p,old,actor,ctx);
+ if(k==='appointments'){await checkAppointment(p,old,actor,ctx);if(!old)await ensurePatient(p,actor,ctx);}
  if(k==='patients'&&p.name&&(!old||!same(old.payload.name,p.name))){const twin=await find('patients',r=>r.id!==old?.id&&r.status!=='archived'&&same(r.payload.name,p.name));if(twin)throw new HttpError(409,`A patient named "${twin.payload.name}" already exists (${twin.payload.patientCode||'no code'}). Add a middle name or initial so their records do not get mixed up.`);}
  if(k==='patients'&&old&&actor.role==='doctor')throw new HttpError(403,'Patient details are filled in by the clinic admin. You can add a note or write a visit instead.');
  if(k==='users'&&(p.role==='super_admin'||old?.payload.role==='super_admin')&&actor.role!=='super_admin'&&actor.id!=='system')throw new HttpError(403,'Only the Owner can create, promote or change an Owner login.');
@@ -237,7 +263,10 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  }
  if(k==='branches'||k==='products'||k==='settings'){
   const f=k==='branches'?'code':k==='products'?'sku':'key';
-  if(p[f]&&(await find(k,r=>r.id!==old?.id&&same(r.payload[f],p[f]))))throw new HttpError(409,`${def.fields.find(x=>x.key===f)?.label} "${p[f]}" already exists`);
+  // a product's SKU is unique per branch/location: the same item can be stocked at several branches
+  // (receiving a stock transfer creates the product at the destination with the same SKU)
+  const sameLoc=(r:Row)=>k!=='products'||same(r.payload.location||'',p.location||'');
+  if(p[f]&&(await find(k,r=>r.id!==old?.id&&r.status!=='archived'&&same(r.payload[f],p[f])&&sameLoc(r))))throw new HttpError(409,`${def.fields.find(x=>x.key===f)?.label} "${p[f]}" already exists${k==='products'&&p.location?` at ${p.location}`:''}`);
  }
  if(k==='products'){
   if(old&&p.quantity!==undefined&&Number(p.quantity)!==Number(old.payload.quantity))throw new HttpError(409,'Stock quantity cannot be overwritten. Use Adjust Stock (reason required).');
@@ -358,7 +387,7 @@ export async function afterSave(def:ResourceDef,row:Row,old:Row|null,actor:Actor
    if(l){await patchRow(l,{patientId:row.id,customerId:l.payload.customerId||p.customerId},actor,['Registered as patient',`${p.patientCode} at the front desk`]);
     if(!p.appointmentDate||String(p.appointmentDate).slice(0,10)<=today())await advanceLead({...l,status:l.status},'visited','registered as a patient at the clinic',actor);}}
   if(p.appointmentDate&&p.assignedDoctor){const svc=Array.isArray(p.interestedService)?p.interestedService[0]:p.interestedService;
-   const a=await sys('appointments',{customer:p.name,patient:p.name,doctor:p.assignedDoctor,service:svc,dateTime:p.appointmentDate,branch:'',source:deskSource(p.appointmentDate),notes:`Booked at registration (${p.patientCode})`},'confirmed',actor);
+   const a=await createRecord('appointments',{customer:p.name,patient:p.name,patientId:p.patientCode||'',phone:p.phone||'',age:ageOf(p.dateOfBirth),email:p.email||'',doctor:p.assignedDoctor,service:svc,dateTime:p.appointmentDate,branch:'',source:deskSource(p.appointmentDate),notes:`Booked at registration (${p.patientCode})`},actor,{system:true,status:'confirmed',skipRequired:true});
    ctx.warnings.push(`Appointment booked with ${p.assignedDoctor} on ${String(a.payload.dateTime).replace('T',' ')} — the patient now shows in the doctor's portal.`);}
   else if(p.assignedDoctor){await notify(actor,p.assignedDoctor,'New patient assigned',`${p.name} (${p.patientCode})`,'appointment');ctx.warnings.push(`${p.name} now shows in ${p.assignedDoctor}'s portal.`);}
  }

@@ -30,14 +30,18 @@ export function CalendarView({res,rows,dateField,onRange,onOpen,onSlot,filters,c
  const [mode,setMode]=useState<'day'|'week'|'month'>(res.key==='appointments'?'day':'month');const [cursor,setCursor]=useState(()=>new Date());
  const range=useMemo(()=>{
   if(mode==='day')return [iso(cursor),iso(cursor)];
-  if(mode==='week'){const s=addDays(cursor,-cursor.getDay());return [iso(s),iso(addDays(s,6))];}
+  // appointments: the week starts on the chosen day (today by default) so past days don't come first
+  if(mode==='week'){const s=res.key==='appointments'?cursor:addDays(cursor,-cursor.getDay());return [iso(s),iso(addDays(s,6))];}
+  // appointments: the month is the next 30 days from the chosen day, so it shows what is coming (incl. next month's first days)
+  if(res.key==='appointments')return [iso(cursor),iso(addDays(cursor,29))];
   const first=new Date(cursor.getFullYear(),cursor.getMonth(),1);const s=addDays(first,-first.getDay());return [iso(s),iso(addDays(s,41))];
- },[mode,cursor]);
+ },[mode,cursor,res.key]);
  useEffect(()=>{onRange(range[0],range[1])},[range,onRange]);
+ const rolling=res.key==='appointments';
  const days=useMemo(()=>{const out:Date[]=[];let d=new Date(range[0]+'T00:00');const end=new Date(range[1]+'T00:00');while(d<=end){out.push(d);d=addDays(d,1);}return out;},[range]);
  const by=(day:string)=>rows.filter(r=>String(r.payload[dateField]||'').slice(0,10)===day).sort((a,b)=>String(a.payload[dateField]).localeCompare(String(b.payload[dateField])));
- const step=(n:number)=>setCursor(c=>mode==='month'?new Date(c.getFullYear(),c.getMonth()+n,1):addDays(c,n*(mode==='week'?7:1)));
- const label=mode==='month'?cursor.toLocaleDateString('en-GB',{month:'long',year:'numeric'}):mode==='week'?`${fmtDate(range[0])} – ${fmtDate(range[1])}`:fmtDate(iso(cursor));
+ const step=(n:number)=>setCursor(c=>mode==='month'?(rolling?addDays(c,n*30):new Date(c.getFullYear(),c.getMonth()+n,1)):addDays(c,n*(mode==='week'?7:1)));
+ const label=mode==='month'&&!rolling?cursor.toLocaleDateString('en-GB',{month:'long',year:'numeric'}):mode!=='day'?`${fmtDate(range[0])} – ${fmtDate(range[1])}`:fmtDate(iso(cursor));
  const time=(r:Row)=>String(r.payload[dateField]||'').slice(11,16);
  const chip=(r:Row)=><button key={r.id} onClick={e=>{e.stopPropagation();onOpen(r)}} title={`${titleOf(res,r)} — ${pretty(r.status)}`} className={`w-full text-left truncate text-[11px] rounded-md px-1.5 py-0.5 mb-0.5 border ${tone(r.status)==='good'?'bg-green-50 border-green-100 text-green-800':tone(r.status)==='bad'?'bg-red-50 border-red-100 text-red-700':tone(r.status)==='warn'?'bg-amber-50 border-amber-100 text-amber-800':'bg-slate-50 border-slate-100'}`}>{time(r)&&<b>{time(r)} </b>}{titleOf(res,r)}</button>;
  return <div className='panel'>
@@ -45,8 +49,16 @@ export function CalendarView({res,rows,dateField,onRange,onOpen,onSlot,filters,c
    <div className='flex items-center gap-2'><button className='btn-outline' onClick={()=>setCursor(new Date())}>Today</button><button className='icon-btn' aria-label='Previous' onClick={()=>step(-1)}><ChevronLeft size={16}/></button><button className='icon-btn' aria-label='Next' onClick={()=>step(1)}><ChevronRight size={16}/></button><b className='text-sm ml-1'>{label}</b></div>
    <div className='flex flex-wrap items-center gap-2'>{filters}<div className='inline-flex rounded-xl border border-slate-200 overflow-hidden'>{(['day','week','month'] as const).map(m=><button key={m} onClick={()=>setMode(m)} className={`px-3 py-1.5 text-xs capitalize ${mode===m?'bg-teal text-white':'bg-white text-muted'}`}>{m}</button>)}</div><button className='btn-outline' onClick={()=>window.print()}><Printer size={14}/> Print</button></div>
   </div>
-  {mode==='month'?<div className='grid grid-cols-7 text-[10px] uppercase tracking-wider text-muted mb-1'>{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=><div key={d} className='px-2 py-1'>{d}</div>)}</div>:null}
-  {mode==='day'&&res.key==='appointments'?<DayGrid res={res} rows={rows} dateField={dateField} day={range[0]} columns={columns||[]} onOpen={onOpen} onSlot={onSlot}/>:<div className={mode==='month'?'grid grid-cols-7 gap-px bg-slate-100 border border-slate-100 rounded-xl overflow-hidden':mode==='week'?'grid grid-cols-1 md:grid-cols-7 gap-2':'grid gap-2'}>
+  {mode==='month'&&res.key!=='appointments'?<div className='grid grid-cols-7 text-[10px] uppercase tracking-wider text-muted mb-1'>{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=><div key={d} className='px-2 py-1'>{d}</div>)}</div>:null}
+  {mode==='day'&&res.key==='appointments'?<DayGrid res={res} rows={rows} dateField={dateField} day={range[0]} columns={columns||[]} onOpen={onOpen} onSlot={onSlot}/>
+  // Week / Month for appointments: the same doctor-column time grid as Day, one per date (month = that month's own dates)
+  :res.key==='appointments'?<div className='space-y-5'>{days.map(d=>{const key=iso(d);const n=by(key).length;const today=key===iso(new Date());
+    return <section key={key}>
+     <div className='flex items-baseline gap-2 mb-2'><h4 className={`text-sm font-semibold ${today?'text-gold':''}`}>{d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}{today?' · Today':''}</h4><span className='text-[12px] text-muted'>{n} appointment{n===1?'':'s'}</span></div>
+     {n?<DayGrid res={res} rows={rows} dateField={dateField} day={key} columns={columns||[]} onOpen={onOpen} onSlot={onSlot}/>
+      :<button type='button' onClick={()=>onSlot(`${key}T10:00`)} className='w-full rounded-xl border border-dashed border-slate-200 px-4 py-3 text-left text-[12.5px] text-muted hover:bg-cream/30'>No appointments. Click to add one.</button>}
+    </section>;})}</div>
+  :<div className={mode==='month'?'grid grid-cols-7 gap-px bg-slate-100 border border-slate-100 rounded-xl overflow-hidden':mode==='week'?'grid grid-cols-1 md:grid-cols-7 gap-2':'grid gap-2'}>
    {days.map(d=>{const key=iso(d);const list=by(key);const out=mode==='month'&&d.getMonth()!==cursor.getMonth();
     return <div key={key} onClick={()=>onSlot(`${key}T10:00`)} className={`${mode==='month'?'bg-white min-h-[96px] p-1.5':'rounded-xl border border-slate-100 p-3 min-h-[120px]'} ${out?'opacity-45':''} cursor-pointer hover:bg-cream/30`}>
      <div className={`text-[11px] mb-1 ${key===iso(new Date())?'font-bold text-gold':'text-muted'}`}>{mode==='month'?d.getDate():d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</div>
@@ -97,7 +109,8 @@ export function SessionGrid({rows,res,isAdmin,canComplete,canUndo,onComplete,onU
 
 export function TodayReport({doctor,refreshKey}:{doctor:string;refreshKey:number}){
  const [rows,setRows]=useState<Row[]|null>(null);
- const day=new Date().toISOString().slice(0,10);
+ // clinic-local date (not UTC), so the report flips at local midnight
+ const nowD=new Date();const day=`${nowD.getFullYear()}-${String(nowD.getMonth()+1).padStart(2,'0')}-${String(nowD.getDate()).padStart(2,'0')}`;
  useEffect(()=>{const f=doctor?`&f=${encodeURIComponent(JSON.stringify({doctor}))}`:'';
   api<any>(`/modules/appointments?limit=500&dateField=dateTime&from=${day}&to=${day}${f}`).then(r=>setRows(r.data)).catch(()=>setRows([]));},[doctor,refreshKey,day]);
  if(!rows)return <div className='panel mb-4 text-muted text-sm'>Loading today's report…</div>;

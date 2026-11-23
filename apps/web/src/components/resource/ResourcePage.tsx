@@ -4,6 +4,7 @@ import {useRouter,useSearchParams} from 'next/navigation';
 import {createPortal} from 'react-dom';
 import DoctorHours from './DoctorHours';
 import ReceiveDelivery from './ReceiveDelivery';
+import PatientPickModal from './PatientPickModal';
 import DoctorProfile from './DoctorProfile';
 import PatientProfile from './PatientProfile';
 import PayLayout from './PayLayout';
@@ -12,7 +13,7 @@ import {Receipt as Receipt2,Sparkles,Tag,TrendingDown,Layers,Percent,ArrowRight,
 import {api} from '@/lib/api';
 import {useMeta2,Mod,Sub,Row,Action,Resource,Field,useMeta} from '@/lib/meta';
 import {fmtValue,money,pretty,printRecord,downloadCsv,fmtDate,titleCase} from '@/lib/format';
-import {printInvoice,printReceipt} from '@/lib/printDoc';
+import {printInvoice,printReceipt,printAppointmentSlip} from '@/lib/printDoc';
 import {Modal,FormFields,missingRequired,useToast} from '../ui';
 import {useAuth} from '../AuthProvider';
 import RxModal from '../RxModal';
@@ -61,6 +62,10 @@ function FloatingMenu({at,onClose,children}:{at:DOMRect;onClose:()=>void;childre
   <div ref={box} role='menu' onClick={e=>e.stopPropagation()} style={{position:'fixed',top:pos?.top??-9999,left:pos?.left??-9999,visibility:pos?'visible':'hidden'}} className='z-[901] w-56 bg-white border border-slate-200 rounded-xl shadow-xl py-1 max-h-80 overflow-y-auto'>{children}</div></>,document.body);
 }
 
+// Last result per list URL: a revisited screen paints instantly, then refreshes from the server.
+// Lives only in this tab's memory and is cleared by the full reload on logout.
+const listCache=new Map<string,{data:Row[];total:number}>();
+
 export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const meta=useMeta2();const {user}=useAuth();const toast=useToast();const router=useRouter();const sp=useSearchParams();
  const res=meta.resources[sub.resource] as Resource|undefined;
@@ -104,6 +109,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const [form,setForm]=useState<{mode:'create'|'edit';row?:Row;values:Record<string,any>;dirty:boolean}|null>(null);
  const [detail,setDetail]=useState<Row|null>(null);
  const [rxView,setRxView]=useState<{kind:'prescriptions'|'encounters';id:string}|null>(null);
+ const [pickPatient,setPickPatient]=useState(false);
  const [newRx,setNewRx]=useState<{encounter:Row|null}|null>(null);const rxForm=RX_FORM_ROLES.includes(String(user?.role));const RXK=['prescriptions','encounters'];const [related,setRelated]=useState<any>(null);const [tab,setTab]=useState<'details'|'related'|'activity'>('details');
  const [act,setAct]=useState<{action:Action;row:Row|null;ids?:string[];values:Record<string,any>}|null>(null);const [result,setResult]=useState<any>(null);const [importOpen,setImportOpen]=useState(false);
  const [menu,setMenu]=useState('');const [menuAt,setMenuAt]=useState<DOMRect|null>(null);const [busy,setBusy]=useState(false);const [formErr,setFormErr]=useState('');const [note,setNote]=useState('');
@@ -130,6 +136,23 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  useEffect(()=>{loadDc()},[loadDc,tick]);
  useEffect(()=>{loadPo()},[loadPo,tick]);
  useEffect(()=>{if(form&&res)needLookups(res.fields.filter(f=>!f.readOnly&&!f.hidden));else if(act?.action.inputs)needLookups(act.action.inputs);},[!!form,act?.action.key]);
+ // Appointment form: Service lists only what the chosen doctor offers (services.doctors), so the doctor comes first
+ const apForm=!!form&&res?.key==='appointments';
+ const [apSvcList,setApSvcList]=useState<Row[]|null>(null);
+ useEffect(()=>{if(apForm)api<any>('/modules/services?limit=1000').then(r=>setApSvcList((r.data||[]).filter((x:Row)=>x.status==='active'))).catch(()=>setApSvcList([]));},[apForm]);
+ // only a doctor picked from the list counts (not half-typed text); without the list, trust what was typed
+ const fmTyped=apForm?String(form!.values.doctor||'').trim():'';const knownDocs=lookups.doctor||[];
+ const fmDoc=!fmTyped?'':!knownDocs.length?fmTyped:knownDocs.find(d=>d.toLowerCase()===fmTyped.toLowerCase())||'';
+ const docList=(s:Row)=>(Array.isArray(s.payload.doctors)?s.payload.doctors:String(s.payload.doctors||'').split(/[,;]/)).map((x:any)=>String(x).trim().toLowerCase()).filter(Boolean);
+ const servicesFor=(doc:string)=>(apSvcList||[]).filter(s=>docList(s).includes(doc.toLowerCase())).map(s=>String(s.payload.name));
+ const fmSvcs=fmDoc?servicesFor(fmDoc):[];
+ const apLookups=apForm?{...lookups,service:fmSvcs}:lookups;
+ // Patient Name is typed (no customer dropdown); Patient ID is set from the found patient and cannot be edited
+ const apLookupRes=useMemo(()=>{if(!apForm)return lookupRes;const {customer:_c,...rest}=lookupRes;return rest;},[apForm,lookupRes]);
+ const apFixed=apForm?['patientId']:undefined;
+ const areaFrom=(addr:string)=>{const opts=meta.optionsFor('appointments','area');const a=addr.toLowerCase();return opts.find(o=>a.includes(o.toLowerCase()))||'';};
+ const apLocked=apForm&&!fmDoc?{service:fmTyped?'Pick the doctor from the list':'Choose the doctor first'}:undefined;
+ const apHints=apForm&&fmDoc&&apSvcList?{service:fmSvcs.length?`${fmSvcs.length} service${fmSvcs.length>1?'s':''} offered by ${fmDoc}`:`${fmDoc} has no services yet. Add this doctor to a service under Services.`}:undefined;
 
  const query=useCallback((p:number,lim:number,extra:Record<string,string>={})=>{
   const u=new URLSearchParams({q,status:isWS?'':status,page:String(p),limit:String(lim),sort,dir});
@@ -142,10 +165,13 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const load=useCallback(async()=>{
   if(!res||['analytics','availability','duplicates','matrix','audit','overview','import','inbox','distribute','insights','agentreport','reorder','orgsetup'].includes(view)){setLoading(false);return;}
   if(view==='calendar'&&!range[0])return;
-  setLoading(true);setError('');
-  try{const r=await api<{data:Row[];pagination:{total:number}}>(`/modules/${res.key}?${query(page,limit)}`);setRows(r.data);setTotal(r.pagination.total);setSel({});}catch(e:any){setError(e.message)}finally{setLoading(false)}
+  const url=`/modules/${res.key}?${query(page,limit)}`;const hit=listCache.get(url);
+  if(hit){setRows(hit.data);setTotal(hit.total);setLoading(false);}else setLoading(true);
+  setError('');
+  try{const r=await api<{data:Row[];pagination:{total:number}}>(url);listCache.set(url,{data:r.data,total:r.pagination.total});setRows(r.data);setTotal(r.pagination.total);if(!hit)setSel({});}catch(e:any){setError(e.message)}finally{setLoading(false)}
  },[res,view,query,page,limit,range]);
- useEffect(()=>{const t=setTimeout(load,180);return()=>clearTimeout(t)},[load,tick]);
+ // only debounce while the user is typing a search; everything else loads immediately
+ useEffect(()=>{const t=setTimeout(load,q?180:0);return()=>clearTimeout(t)},[load,tick]);
  useEffect(()=>{setPage(1)},[q,status,sub.slug,fSource,fOwner,fPriority,fCreated,mode]);
  useEffect(()=>{if(!isWS)return;Promise.all([api<any>(`/modules/${sub.resource}/stats?groupBy=source`),isCust?Promise.resolve({groups:[]}):api<any>(`/modules/${sub.resource}/stats?groupBy=owner`)]).then(([a,b])=>setWsOpts({sources:a.groups.map((g:any)=>g.key).filter((k:string)=>k&&k!=='—'),owners:b.groups.map((g:any)=>g.key).filter((k:string)=>k&&k!=='—')})).catch(()=>{});},[isWS,isCust,sub.resource,tick]);
 
@@ -156,7 +182,11 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
 
  const opened=useRef(false);
  useEffect(()=>{if(!res||opened.current||!meta.loaded)return;
-  if((sp.get('new')==='1'||sub.openCreate)&&canDo('create')&&!res.noCreate){opened.current=true;let pre:any={};try{pre=JSON.parse(sp.get('prefill')||'{}')}catch{}setForm({mode:'create',values:pre,dirty:false});}
+  // ?pick=1 (from Appointments → Report "Create Appointment"): start with the patient search
+  if(sp.get('pick')==='1'&&res.key==='appointments'&&canDo('create')){opened.current=true;if(meta.can('patients','view'))setPickPatient(true);else setForm({mode:'create',values:{},dirty:false});return;}
+  // ?edit=<id> (from Appointments → Report): open that record in the edit form
+  const eid=sp.get('edit');if(eid&&canDo('edit')){opened.current=true;api<Row>(`/modules/${res.key}/${eid}`).then(r=>openForm('edit',(r as any).data||r)).catch(e=>toast.push('err',e.message));return;}
+  if((sp.get('new')==='1'||sub.openCreate)&&canDo('create')&&!res.noCreate&&res.key!=='patients'){opened.current=true;let pre:any={};try{pre=JSON.parse(sp.get('prefill')||'{}')}catch{}setForm({mode:'create',values:pre,dirty:false});}
  },[res,meta.loaded]);
  useEffect(()=>{if(!detail||!res){setRelated(null);return;}setTab('details');api(`/modules/${res.key}/${detail.id}/related`).then(setRelated).catch(()=>setRelated({groups:[]}))},[detail?.id]);
 
@@ -211,9 +241,11 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   setMenu('');setFormErr('');
   if(a.client==='create'&&res.key==='prescriptions'&&rxForm){setNewRx({encounter:null});return;}
   if(res.key==='encounters'&&a.key==='add_prescription'&&row&&rxForm){setNewRx({encounter:row});return;}
+  // New Appointment: find the existing patient first (name / phone / serial), then book from their record
+  if(a.client==='create'&&res.key==='appointments'&&!a.preset&&meta.can('patients','view')){setPickPatient(true);return;}
   if(a.client==='create'){openForm('create',undefined,a.preset||{});return;}
   if(a.client==='export'){exportAll(`revere-${res.key}${a.key==='export_stock'?'-stock':''}.csv`);return;}
-  if(a.client==='print'){if(row&&RXK.includes(res.key)){setRxView({kind:res.key as any,id:row.id});return;}if(row&&res.key==='invoices')printInvoice(row);else if(row&&(res.key==='payments'))printReceipt(row);else if(row)printRecord(res,row,user?.email);else window.print();return;}
+  if(a.client==='print'){if(row&&RXK.includes(res.key)){setRxView({kind:res.key as any,id:row.id});return;}if(row&&res.key==='invoices')printInvoice(row);else if(row&&(res.key==='payments'))printReceipt(row);else if(row&&res.key==='appointments')printAppointmentSlip(row,null,user?.email);else if(row)printRecord(res,row,user?.email);else window.print();return;}
   if(a.client==='import'){setImportOpen(true);return;}
   if(a.client==='link'){navigateLink(a,row);return;}
   if(a.client==='detail'){if(row){if(a.key==='save_draft')openForm('edit',row);else setDetail(row);}return;}
@@ -246,8 +278,34 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   if(a.key==='change_stage'){api(`/modules/${res.key}/${r.id}/actions/change_stage`,{method:'POST',body:JSON.stringify({stage:to})}).then(finishAction).catch(e=>toast.push('err',e.message));return;}
   startAction(a,r);
  };
- const saveForm=async(e:React.FormEvent)=>{
-  e.preventDefault();if(!form)return;const fs=formList(res.fields);const miss=missingRequired(fs,form.values);if(miss.length){setFormErr(`Required: ${miss.join(', ')}`);return;}
+ // opened from Appointments → Report: go back there when the form is done
+ const fromReport=()=>{if(sp.get('from')==='report')router.push('/module/appointments/appointments-report');};
+ // Create/edit appointment: Confirm / Confirm & Print Slip / Confirm & Send SMS
+ const apNew=res.key==='appointments'&&(form?.mode==='create'||form?.mode==='edit');
+ const saveForm=async(e:React.FormEvent,then?:'confirm'|'print'|'sms')=>{
+  e.preventDefault();if(!form)return;if(apNew&&!then)then='confirm';
+  const fs=formList(res.fields);const miss=missingRequired(fs,form.values);if(miss.length){setFormErr(`Required: ${miss.join(', ')}`);return;}
+  // open the slip window during the click, otherwise the browser blocks it after the save
+  const slipWin=apNew&&then==='print'?window.open('','_blank','width=520,height=760'):null;
+  if(slipWin)slipWin.document.write('<p style="font-family:Arial;padding:24px;color:#66757a">Preparing appointment slip…</p>');
+  if(apNew&&then){setBusy(true);setFormErr('');let r:any;
+   try{const body:any=Object.fromEntries(Object.entries(form.values).filter(([k])=>fs.some(f=>f.key===k)));
+    const isEdit=form.mode==='edit';
+    const send=()=>api(isEdit?`/modules/${res.key}/${form.row!.id}`:`/modules/${res.key}`,{method:isEdit?'PATCH':'POST',body:JSON.stringify(body)});
+    try{r=await send();}catch(err:any){
+     if(err?.status===409&&['super_admin','clinic_admin','branch_manager'].includes(String(user?.role))&&confirm(`${err.message}\n\nBook anyway as an admin override?`)){body.override=true;r=await send();}else throw err;}
+   }catch(e:any){setFormErr(e.message);slipWin?.close();setBusy(false);return;}
+   // the appointment is saved now: close the form so it cannot be booked twice
+   const edited=form.mode==='edit';setForm(null);bump();(r.warnings||[]).forEach((w:string)=>toast.push('info',w));
+   let rec:Row=r;const steps:string[]=[edited?'Appointment saved':'Appointment created'];
+   // only waiting bookings can be confirmed; checked-in/finished ones keep their status
+   if(rec.status==='confirmed'){if(edited)steps.push('already confirmed');}
+   else if(!['pending','rescheduled'].includes(rec.status))steps.push(`status stays ${pretty(rec.status)}`);
+   else try{{const x:any=await api(`/modules/appointments/${rec.id}/actions/confirm`,{method:'POST',body:'{}'});rec=x.record||{...rec,status:'confirmed'};}steps.push('confirmed');}
+   catch(e:any){toast.push('err',`${edited?'Saved':'Created'}, but not confirmed: ${e.message}`);}
+   if(then==='print'){printAppointmentSlip(rec,slipWin,user?.email);steps.push('slip printed');}
+   if(then==='sms'){try{const x:any=await api(`/modules/appointments/${rec.id}/actions/send_sms`,{method:'POST',body:'{}'});rec=x.record||rec;steps.push(`SMS queued to ${rec.payload.phone}`);}catch(e:any){toast.push('err',`SMS not sent: ${e.message}`);}}
+   toast.push('ok',steps.join(', '));setDetail(d=>d&&d.id===rec.id?rec:d);bump();setBusy(false);fromReport();return;}
   if(form.mode==='edit'&&res.confirmEdit&&!confirm('This is a high-risk configuration change and will be audited. Save?'))return;
   setBusy(true);setFormErr('');
   try{const body:any=Object.fromEntries(Object.entries(form.values).filter(([k])=>fs.some(f=>f.key===k)));
@@ -626,7 +684,8 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
     return <li key={r.id} className='flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 hover:bg-slate-50/70'>
      <div className='w-16 shrink-0'><p className='text-base font-semibold tabular-nums leading-tight'>{apTime(r)||'—'}</p><p className='text-[11.5px] text-muted'>{r.payload.duration?`${r.payload.duration} min`:''}</p></div>
      <span className='w-10 h-10 rounded-full grid place-items-center text-white font-semibold shrink-0' style={{background:AV[ci%AV.length]}}>{cust[0]}</span>
-     <div className='min-w-0 flex-1 basis-52'><button className='block text-left font-medium text-sm truncate hover:underline max-w-full' onClick={()=>setDetail(r)}>{cust}</button><p className='text-[12.5px] text-muted truncate'>{r.payload.service}{r.payload.doctor?` · ${r.payload.doctor}`:''}</p></div>
+     <div className='min-w-0 flex-1 basis-52'><button className='block text-left font-medium text-sm truncate hover:underline max-w-full' onClick={()=>setDetail(r)}>{cust}</button><p className='text-[12.5px] text-muted truncate'>{r.payload.service}{r.payload.doctor?` · ${r.payload.doctor}`:''}</p>
+      {[r.payload.patientId,r.payload.age!==undefined&&r.payload.age!==''?`${r.payload.age} yrs`:'',r.payload.phone,r.payload.area,r.payload.email].some(Boolean)&&<p className='text-[12px] text-slate-500 truncate'>{[r.payload.patientId,r.payload.age!==undefined&&r.payload.age!==''?`${r.payload.age} yrs`:'',r.payload.phone,r.payload.area,r.payload.email].filter(Boolean).join(' · ')}</p>}</div>
      {r.payload.source&&<span className='text-[11.5px] rounded-full px-2.5 py-0.5 bg-slate-100 text-slate-600 hidden sm:inline'>{r.payload.source}</span>}
      <span className='text-[12px] font-medium rounded-full px-2.5 py-1 whitespace-nowrap' style={{background:st[2],color:st[1]}}>{st[0]}</span>
      <span className='flex items-center gap-1.5 ml-auto no-print'>{act&&nx&&<button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>startAction(act,r)}>{nx[1]}</button>}{editable(r)&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></li>;})}</ul></section>)}
@@ -731,7 +790,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  </div>;
 
  const ptAll=isPT?rowsRaw.filter(r=>r.status!=='archived'):[];
- const ptAge=(r:Row):number|null=>{const d=Date.parse(String(r.payload.dateOfBirth||''));if(isNaN(d))return null;const a=new Date(d);let y=nowD.getFullYear()-a.getFullYear();const m=nowD.getMonth()-a.getMonth();if(m<0||(m===0&&nowD.getDate()<a.getDate()))y--;return y>=0?y:null;};
+ const ptAge=(r:Row):number|null=>{const d=Date.parse(String(r.payload.dateOfBirth||''));if(isNaN(d)){const n=Number(r.payload.age);return r.payload.age!==''&&r.payload.age!=null&&Number.isFinite(n)&&n>=0?n:null;}const a=new Date(d);let y=nowD.getFullYear()-a.getFullYear();const m=nowD.getMonth()-a.getMonth();if(m<0||(m===0&&nowD.getDate()<a.getDate()))y--;return y>=0?y:null;};
  const ptList=(v:any)=>String(v||'').split(/[,;\n]/).map(x=>x.trim()).filter(x=>x&&!/^(none|no|nil|n\/a|nka|-)(?![a-z])/i.test(x));
  const ptBands:[string,string,(a:number)=>boolean][]=[['child','Child (0–12)',a=>a<=12],['teen','Teen (13–17)',a=>a>=13&&a<=17],['adult','Adult (18–59)',a=>a>=18&&a<=59],['senior','Senior (60+)',a=>a>=60]];
  const ptBlood=[...new Set(ptAll.map(r=>String(r.payload.bloodGroup||'').trim()).filter(Boolean))].sort();
@@ -739,7 +798,8 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   &&(!ptAgeF||(()=>{const a=ptAge(r);const b=ptBands.find(x=>x[0]===ptAgeF);return a!==null&&!!b&&b[2](a);})())
   &&(!ptFlag||(ptFlag==='allergy'?ptList(r.payload.allergies).length>0:ptFlag==='alert'?!!String(r.payload.alerts||'').trim():!!String(r.payload.medicalHistory||'').trim()&&!/^(none|no|nil|n\/a|-)(?![a-z])/i.test(String(r.payload.medicalHistory||'').trim())))
   &&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase())));
- const ptRows=[...ptScope].sort((a,b)=>String(a.payload.name).localeCompare(String(b.payload.name)));
+ // newest patient first (last added = position 1); same moment → by name
+ const ptRows=[...ptScope].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))||String(a.payload.name).localeCompare(String(b.payload.name)));
  const ptMonth=ptAll.filter(r=>String(r.created_at).slice(0,7)===todayS.slice(0,7)).length;
  const ptAllergy=ptAll.filter(r=>ptList(r.payload.allergies).length>0).length;const ptAlert=ptAll.filter(r=>!!String(r.payload.alerts||'').trim()).length;
  const ptAny=!!(q||ptGender||ptBloodF||ptStat||ptAgeF||ptFlag);
@@ -763,7 +823,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   </div>
 
   {loading&&!rowsRaw.length?<div className='grid md:grid-cols-2 gap-4'>{[0,1,2,3].map(i=><div key={i} className='h-56 rounded-3xl bg-white border border-slate-100 animate-pulse'/>)}</div>
-  :ptRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{ptAny?'No patients match these filters.':'No patients yet. Use “Register Patient” to add the first one.'}</div>
+  :ptRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{ptAny?'No patients match these filters.':'No patients yet. Patients are added when a lead or customer becomes a patient, or with Import Excel.'}</div>
   :<div className='grid md:grid-cols-2 gap-4'>{ptShown.map(r=>{const p=r.payload;const age=ptAge(r);const g=String(p.gender||'');const gc=GCOL[g]||'#17343B';const al=ptList(p.allergies);const alert_=String(p.alerts||'').trim();const hist0=String(p.medicalHistory||'').trim();const hist=/^(none|no|nil|n\/a|-)(?![a-z])/i.test(hist0)?'':hist0;
    return <article key={r.id} className='bg-white rounded-3xl border border-slate-100 p-5 flex flex-col hover:shadow-md transition'>
     <header className='flex items-start gap-3'>
@@ -1513,10 +1573,18 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  return <div>{bar}{res.key==='customerpackages'&&view==='table'&&layout==='table'&&<div className='mb-3 no-print'>{layoutToggle}</div>}{main}
 
  {form&&<Modal title={`${form.mode==='create'?'Create':'Edit'} ${res.singular.toLowerCase()}`} eyebrow={res.label} onClose={closeForm}>
-  <form onSubmit={saveForm} className='p-6'><FormFields lookups={lookups} resourceKey={res.key} lookupRes={lookupRes} onLookupChanged={refreshLookups} schedule={res.key==='appointments'&&String(form.values.doctor||'').trim()?{doctor:String(form.values.doctor),duration:Number(form.values.duration)||30,exclude:form.row?.id}:undefined} fields={formList(res.fields)} values={form.values} onChange={(k,v)=>setForm(f=>f&&({...f,values:{...f.values,[k]:v},dirty:true}))}/>
+  <form onSubmit={saveForm} className='p-6'><FormFields lookups={apLookups} locked={apLocked} hints={apHints} fixed={apFixed} resourceKey={res.key} lookupRes={apLookupRes} onLookupChanged={refreshLookups} schedule={res.key==='appointments'&&String(form.values.doctor||'').trim()?{doctor:String(form.values.doctor),duration:Number(form.values.duration)||30,exclude:form.row?.id}:undefined} fields={formList(res.fields)} values={form.values} onChange={(k,v)=>setForm(f=>{if(!f)return f;const values={...f.values,[k]:v};
+   // new doctor: drop a service that this doctor does not offer
+   if(apForm&&k==='doctor'&&values.service&&!servicesFor(String(v||'').trim()).some(s=>s.toLowerCase()===String(values.service).toLowerCase()))values.service='';
+   return {...f,values,dirty:true};})}/>
    {res.lockedStatuses?.includes(form.row?.status||'')&&<p className='text-xs text-amber-700 mt-3'>This record is locked ({pretty(form.row!.status)}). Use the adjustment/amendment actions for changes.</p>}
    {formErr&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-2 mt-4'>{formErr}</p>}
-   <div className='flex justify-end gap-2 mt-7'><button type='button' className='btn-outline' onClick={closeForm}>Cancel</button><button className='btn-primary' disabled={busy}><CheckCircle2 size={15}/> {busy?'Saving…':'Save'}</button></div></form></Modal>}
+   {apNew?<div className='grid grid-cols-2 md:grid-cols-4 mt-7 rounded-lg overflow-hidden shadow-sm divide-x divide-white/30 text-white text-[14px] font-medium'>
+     <button type='button' disabled={busy} className='py-2.5 px-3 bg-[#1976D2] hover:bg-[#1565C0] disabled:opacity-60' onClick={()=>{if(form?.dirty&&!confirm('Discard unsaved changes?'))return;const wasNew=form?.mode==='create';setForm(null);if(wasNew&&sp.get('from')!=='report')setPickPatient(true);else fromReport();}}>Back</button>
+     <button type='submit' disabled={busy} className='py-2.5 px-3 bg-[#1976D2] hover:bg-[#1565C0] disabled:opacity-60' onClick={e=>saveForm(e,'confirm')}>{busy?'Saving…':'Confirm'}</button>
+     <button type='button' disabled={busy} className='py-2.5 px-3 bg-[#1976D2] hover:bg-[#1565C0] disabled:opacity-60' onClick={e=>saveForm(e,'print')}>Confirm &amp; Print Slip</button>
+     <button type='button' disabled={busy} className='py-2.5 px-3 bg-[#1565C0] hover:bg-[#0D47A1] disabled:opacity-60' onClick={e=>saveForm(e,'sms')}>Confirm &amp; Send SMS</button></div>
+   :<div className='flex justify-end gap-2 mt-7'><button type='button' className='btn-outline' onClick={closeForm}>Cancel</button><button className='btn-primary' disabled={busy}><CheckCircle2 size={15}/> {busy?'Saving…':'Save'}</button></div>}</form></Modal>}
 
  {act&&<Modal wide={act.action.key==='collect_payment'&&!!act.row} title={act.action.label} eyebrow={act.ids?`${act.ids.length} records`:act.row?titleOf(act.row):res.label} onClose={()=>setAct(null)}>
   <div className='p-6'>{act.action.confirm&&<p className='text-sm bg-amber-50 text-amber-800 rounded-xl p-3 mb-4'>{act.action.confirm}</p>}
@@ -1527,6 +1595,12 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  {result&&<Modal title={result.title} onClose={()=>setResult(null)}><div className='p-6'><dl className='grid gap-3'>{result.rows.map((r:any)=><div key={r.label} className='grid md:grid-cols-[200px_1fr] gap-2 border-b border-slate-100 pb-2'><dt className='text-xs text-muted'>{r.label}</dt><dd className='text-sm font-medium break-words select-all whitespace-pre-wrap'>{r.value}</dd></div>)}</dl><div className='flex justify-end mt-5'><button className='btn-primary' onClick={()=>setResult(null)}>Done</button></div></div></Modal>}
 
  {rxView&&<RxModal kind={rxView.kind} id={rxView.id} onClose={()=>setRxView(null)}/>}
+ {pickPatient&&<PatientPickModal onCancel={()=>setPickPatient(false)}
+   onCreateNew={typed=>{setPickPatient(false);openForm('create',undefined,!typed?{}:/[a-z]/i.test(typed)?{customer:typed}:/^[+\d][\d\s\-()]{5,19}$/.test(typed)?{phone:typed}:{});}}
+   onNext={p=>{setPickPatient(false);const x=p.payload;const n=String(x.name||'');const doc=String(x.assignedDoctor||'');
+    const dob=new Date(String(x.dateOfBirth||''));const now=new Date();
+    const age=isNaN(+dob)?(x.age===''||x.age==null?'':Number(x.age)):now.getFullYear()-dob.getFullYear()-(now<new Date(now.getFullYear(),dob.getMonth(),dob.getDate())?1:0);
+    openForm('create',undefined,{customer:n,patientId:String(x.patientCode||''),age:age===''||age<0?'':age,phone:String(x.phone||''),area:areaFrom(String(x.address||'')),email:String(x.email||''),...(doc?{doctor:doc}:{}),notes:[x.allergies&&`Allergies: ${p.payload.allergies}`,p.payload.alerts&&`Alerts: ${p.payload.alerts}`].filter(Boolean).join('\n')});}}/>}
  {newRx&&<NewRxModal encounter={newRx.encounter} onClose={()=>setNewRx(null)} onSaved={()=>bump()}/>}
  {importOpen&&<Modal title={`Import ${res.label}`} eyebrow='Excel / CSV upload' wide onClose={()=>setImportOpen(false)}><ImportPanel res={res} onDone={()=>{setImportOpen(false);bump()}}/></Modal>}
 

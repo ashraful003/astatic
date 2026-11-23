@@ -83,3 +83,24 @@ export async function printReceipt(pay:Row){
   finish(w,`Receipt ${p.receiptNo||''}`,body);
  }catch(e:any){w.document.body.innerHTML=`<p style="color:#c53030">Could not prepare the receipt: ${esc(e.message)}</p>`;}
 }
+
+// Appointment slip for the patient. Pass a window opened during the click so the browser does not block it.
+export function printAppointmentSlip(row:Row,pre?:Window|null,user?:string){
+ const w=pre||window.open('','_blank','width=520,height=760');if(!w)return;
+ const p=row.payload||{};const no=p.appointmentNo||p.code||row.id.slice(0,8).toUpperCase();
+ const line=(k:string,v:any)=>v===undefined||v===null||v===''?'':`<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`;
+ w.document.open();
+ w.document.write(`<html><head><title>Appointment slip ${esc(no)}</title><style>*{box-sizing:border-box}body{font-family:Inter,Segoe UI,Arial,sans-serif;color:#1f2d33;margin:0;padding:22px;font-size:13px}
+.slip{max-width:420px;margin:0 auto;border:1px solid #d8dee0;border-radius:12px;padding:18px 20px}
+.hd{display:flex;gap:12px;align-items:center;border-bottom:3px solid #B89A63;padding-bottom:12px}.hd img{width:48px;height:48px;border-radius:10px}
+.hd h1{margin:0;font-size:18px;letter-spacing:.22em;color:#17343B}.hd small{color:#66757a;font-size:11px}
+h2{margin:14px 0 4px;font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:#17343B;text-align:center}
+.when{text-align:center;font-size:18px;font-weight:800;color:#17343B;margin:6px 0 10px}
+table{width:100%;border-collapse:collapse}th{width:40%;text-align:left;font-size:11.5px;color:#66757a;padding:6px 4px;border-bottom:1px dashed #e2e8ea;font-weight:500}td{padding:6px 4px;border-bottom:1px dashed #e2e8ea;font-weight:600}
+.ft{margin-top:12px;font-size:11px;color:#66757a;text-align:center;line-height:1.5}@media print{body{padding:0}.slip{border:none}}</style></head><body><div class="slip">
+<div class="hd"><img src="${location.origin}/brand/revere-mark.png"><div><h1>REVERE</h1><small>Aesthetic &amp; Wellness Clinic</small></div></div>
+<h2>Appointment Slip</h2><div class="when">${esc(dmyT(p.dateTime))}</div>
+<table>${line('Slip No.',no)}${line('Patient ID',p.patientId)}${line('Patient Name',p.customer)}${line('Age',p.age)}${line('Phone',p.phone)}${line('Address (Area)',p.area)}${line('Doctor',p.doctor)}${line('Service',p.service)}${line('Branch',p.branch)}${line('Status',pretty(row.status||''))}</table>
+<div class="ft">Please arrive 10 minutes early and bring this slip.<br/>Printed ${esc(new Date().toLocaleString('en-GB'))}${user?' by '+esc(user):''}</div></div></body></html>`);
+ w.document.close();w.focus();setTimeout(()=>w.print(),350);
+}

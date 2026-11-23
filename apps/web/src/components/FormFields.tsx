@@ -109,16 +109,20 @@ function LookupManager({resource,presetKey,onClose,onAdded,onRenamed,onChanged}:
   </div></Modal>;
 }
 
-export function FormFields({fields,values,onChange,disabled,lookups,resourceKey,lookupRes,onLookupChanged,schedule}:{fields:Field[];values:Record<string,any>;onChange:(k:string,v:any)=>void;disabled?:boolean;lookups?:Record<string,string[]>;resourceKey?:string;lookupRes?:Record<string,string>;onLookupChanged?:()=>void;schedule?:{doctor:string;duration?:number;exclude?:string}}){
+export function FormFields({fields,values,onChange,disabled,lookups,resourceKey,lookupRes,onLookupChanged,schedule,locked,hints,fixed}:{fields:Field[];values:Record<string,any>;onChange:(k:string,v:any)=>void;disabled?:boolean;lookups?:Record<string,string[]>;resourceKey?:string;lookupRes?:Record<string,string>;onLookupChanged?:()=>void;schedule?:{doctor:string;duration?:number;exclude?:string};
+ /** field key → placeholder shown while the field is locked (e.g. waiting for another field) */locked?:Record<string,string>;
+ /** field key → small helper line under the field */hints?:Record<string,string>;
+ /** fields shown but not editable (value is set by the system) */fixed?:string[]}){
  const meta=useMeta();const [mgr,setMgr]=useState<{kind:'opt'|'rec';f:Field}|null>(null);const QUICK_NUM:Record<string,number[]>=meta.lists.quickNumbers||{};
  const plusBtn=(f:Field,kind:'opt'|'rec')=><button type='button' disabled={disabled} className='shrink-0 w-10 h-10 rounded-[10px] border border-slate-200 bg-white text-teal grid place-items-center hover:border-gold hover:bg-cream/50' title={kind==='opt'?'Add, rename or delete options':'Add, rename or delete records'} aria-label={`Add or manage ${f.label||titleCase(f.key)}`} onClick={()=>setMgr({kind,f})}><Plus size={16}/></button>;
  const label=(f:Field,id:string)=><label htmlFor={id} className='label'>{f.label||titleCase(f.key)}{f.required&&<span className='text-red-500'> *</span>}</label>;
  return <><div className='grid md:grid-cols-2 gap-4'>{fields.map(f=>{
   const v=values[f.key];const id=`f_${f.key}`;const common={id,disabled,required:f.required,className:'field'};
+  if(fixed?.includes(f.key))return <div key={f.key}>{label(f,id)}<input id={id} readOnly tabIndex={-1} aria-readonly='true' value={v??''} placeholder='Set automatically' title='Set automatically — cannot be edited' className='field !bg-slate-50 !text-slate-600 cursor-not-allowed'/></div>;
   const lres=f.type==='text'||f.type==='list'?lookupRes?.[f.key]:undefined;
   if(lres&&f.type==='list'){const can=meta.can(lres,'create');const sel:string[]=Array.isArray(v)?v.map(String):v?String(v).split(/[,;]/).map(x=>x.trim()).filter(Boolean):[];
    return <div key={f.key}>{label(f,id)}<div className='flex gap-2'><MultiPick id={id} disabled={disabled} options={lookups?.[f.key]||[]} value={sel} onChange={n=>onChange(f.key,n)} placeholder='Select one or more…'/>{can&&plusBtn(f,'rec')}</div></div>;}
-  if(lres){const can=meta.can(lres,'create');return <div key={f.key}>{label(f,id)}<div className='flex gap-2'><Combo id={id} disabled={disabled} required={f.required} options={lookups?.[f.key]||[]} value={v??''} onChange={x=>onChange(f.key,x)} placeholder='Search or type…'/>{can&&!NO_PLUS.includes(f.key)&&plusBtn(f,'rec')}</div></div>;}
+  if(lres){const can=meta.can(lres,'create');const lock=locked?.[f.key];return <div key={f.key}>{label(f,id)}<div className='flex gap-2'><Combo id={id} disabled={disabled||!!lock} required={f.required} options={lock?[]:lookups?.[f.key]||[]} value={lock?'':v??''} onChange={x=>onChange(f.key,x)} placeholder={lock||'Search or type…'}/>{can&&!lock&&!NO_PLUS.includes(f.key)&&plusBtn(f,'rec')}</div>{hints?.[f.key]&&<p className='text-[11.5px] text-muted mt-1'>{hints[f.key]}</p>}</div>;}
   if(f.type==='number'&&QUICK_NUM[f.key]){const nums=QUICK_NUM[f.key];const cur=v===undefined||v===null||v===''?'':String(v);
    return <div key={f.key}>{label(f,id)}<div className='flex gap-2'><select {...common} value={cur} onChange={e=>onChange(f.key,e.target.value===''?'':Number(e.target.value))}><option value=''>Select…</option>{cur&&!nums.includes(Number(cur))&&<option value={cur}>{cur} min</option>}{nums.map(n=><option key={n} value={String(n)}>{n} min</option>)}</select></div></div>;}
   const wide=f.type==='textarea'||f.type==='list';

@@ -69,7 +69,7 @@ function ClinicDashboard(){
  }
  const attention:[string,number|string|undefined,any,string,boolean][]=[
   ['Overdue follow-ups',k?.overdueTasks,AlertCircle,'/module/tasks/overdue-tasks',true],['Low-stock products',k?.lowStock,Package,'/module/products/low-stock',true],['Packages expiring soon',k?.expiringPackages,CalendarX,'/module/packages/expiring-packages',false],['Unpaid balances',k?money(k.outstanding):undefined,Wallet,'/module/invoices/invoice-list',false]];
- const quick:[string,string,any,string][]=[['Add lead','/module/leads/lead-list?new=1',UserPlus,'leads'],['Book appointment','/module/appointments/appointment-list?new=1',CalendarDays,'appointments'],['Add patient','/module/patients/patient-list?new=1',HeartPulse,'patients']];
+ const quick:[string,string,any,string][]=[['Add lead','/module/leads/lead-list?new=1',UserPlus,'leads'],['Book appointment','/module/appointments/appointment-list?new=1',CalendarDays,'appointments']];
  const stages=(d?.stages||[]) as {stage:string;count:number}[];const maxStage=Math.max(1,...stages.map(s=>s.count));
  const aptTotals=apt?.summary?Object.fromEntries(apt.summary.map((s:any)=>[String(s.label).replace(/^Total /,''),Number(s.value)||0])):{};
  const aptPie=[['Completed',aptTotals['Completed']],['Confirmed',aptTotals['Confirmed']],['Cancelled',aptTotals['Cancelled']],['No-show',aptTotals['No-show']]].map(([label,value])=>({label:String(label),value:Number(value)||0})).filter(x=>x.value>0);

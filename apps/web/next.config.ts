@@ -9,6 +9,7 @@ const security=[
 ];
 const config:NextConfig={
   poweredByHeader:false,
+  devIndicators:false,
   async headers(){return [{source:'/:path*',headers:security}];},
   webpack:(c,{dev})=>{if(dev)c.cache={type:'memory'};return c;}
 };

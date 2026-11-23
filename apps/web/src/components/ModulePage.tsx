@@ -6,6 +6,7 @@ import {useRouter} from 'next/navigation';
 import Shell from './Shell';
 import ResourcePage from './resource/ResourcePage';
 import ReportCenter from './reports/ReportCenter';
+import AppointmentDesk from './resource/AppointmentDesk';
 import {useMeta} from '@/lib/meta';
 export default function ModulePage({moduleKey,slug}:{moduleKey:string;slug?:string}){
  const meta=useMeta();const router=useRouter();const {user}=useAuth();
@@ -15,6 +16,6 @@ export default function ModulePage({moduleKey,slug}:{moduleKey:string;slug?:stri
  if(!mod||!sub)return <Shell title='Not found'><div className='panel'>Module or sub-module not found.</div></Shell>;
  return <Shell title={mod.label}>
   {mod.submodules.length>1&&<nav aria-label='Sub-modules' className='flex gap-1 overflow-x-auto border-b border-slate-200 mb-6 no-print'>{mod.submodules.filter(s=>meta.can(s.resource,'view')&&(!s.roles||user?.role==='super_admin'||(!!user&&s.roles.includes(user.role)))).map(s=><Link key={s.slug} href={`/module/${mod.key}/${s.slug}`} aria-current={s.slug===sub.slug?'page':undefined} className={`whitespace-nowrap px-4 py-2.5 text-[13px] border-b-2 -mb-px ${s.slug===sub.slug?'border-gold text-teal font-semibold':'border-transparent text-muted hover:text-teal'}`}>{s.label}</Link>)}</nav>}
-  <Suspense fallback={<div className='panel text-muted'>Loading…</div>}>{sub.view==='report'?<ReportCenter key={sub.slug} category={sub.slug}/>:<ResourcePage key={`${mod.key}/${sub.slug}`} mod={mod} sub={sub}/>}</Suspense>
+  <Suspense fallback={<div className='panel text-muted'>Loading…</div>}>{sub.view==='report'?<ReportCenter key={sub.slug} category={sub.slug}/>:sub.view==='aptdesk'?<AppointmentDesk title={sub.label} help={sub.help}/>:<ResourcePage key={`${mod.key}/${sub.slug}`} mod={mod} sub={sub}/>}</Suspense>
  </Shell>;
 }

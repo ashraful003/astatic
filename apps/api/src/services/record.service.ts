@@ -86,10 +86,10 @@ export async function listRecords(key:string,actor:Actor,q='',status='',page=1,l
 export async function getRecord(key:string,id:string,actor:Actor){const def=res(key);const r=await loadOne(key,id,actor);return r?(await withHints(key,def,[r]))[0]:null;}
 export async function allRecords(key:string,actor:Actor){return loadAll(key,actor);}
 
-export async function createRecord(key:string,input:any,actor:Actor,opts:{system?:boolean;status?:string}={}):Promise<Row&{warnings?:string[]}>{
+export async function createRecord(key:string,input:any,actor:Actor,opts:{system?:boolean;status?:string;skipRequired?:boolean}={}):Promise<Row&{warnings?:string[]}>{
  const def=res(key);const data=input||{};
  await loadOptionOverrides();
- const payload=validate(def,data,{system:opts.system});
+ const payload=validate(def,data,{system:opts.system,skipRequired:opts.skipRequired});
  if(key==='appointments'&&data.override===true)payload.override=true;
  if(opts.system)for(const [k,v] of Object.entries(data))if(k!=='status'&&!(k in payload)&&!def.fields.some(f=>f.key===k)&&v!==undefined)payload[k]=v;
  let status=String(opts.status||(opts.system?data.status:undefined)||def.statuses[0]);

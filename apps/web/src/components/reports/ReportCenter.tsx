@@ -46,9 +46,11 @@ function Statement({rows}:{rows:Record<string,any>[]}){
    <p className={`text-[15px] tabular-nums text-right ${total?'font-semibold':'font-medium'}`}>{r.value}</p></div>;})}</div>;
 }
 
-export default function ReportCenter(_:{category?:string}){
+export default function ReportCenter({category}:{category?:string}){
  const org=useOrg();const orgWords=String(org.org_name||'').trim().split(/\s+/);
- const [cats,setCats]=useState<Cat[]|null>(catalogCache);const [opts,setOpts]=useState<any>(optionsCache);const [sel,setSel]=useState('');const [catKey,setCatKey]=useState('');const [find,setFind]=useState('');
+ const [allCats,setCats]=useState<Cat[]|null>(catalogCache);
+ // a module's own Report tab (slug "<category>-report", e.g. appointments-report) shows only that category
+ const cats=useMemo(()=>{if(!allCats)return allCats;const only=String(category||'').replace(/-report$/,'');const s=allCats.filter(c=>c.key===only);return s.length?s:allCats;},[allCats,category]);const [opts,setOpts]=useState<any>(optionsCache);const [sel,setSel]=useState('');const [catKey,setCatKey]=useState('');const [find,setFind]=useState('');
  const [preset,setPreset]=useState('30d');const [from,setFrom]=useState('');const [to,setTo]=useState('');
  const [branch,setBranch]=useState('');const [employee,setEmployee]=useState('');const [doctor,setDoctor]=useState('');const [service,setService]=useState('');const [pkg,setPkg]=useState('');const [q,setQ]=useState('');const [days,setDays]=useState('');
  const [ctype,setCtype]=useState<'bar'|'line'|'pie'|''>('');const [showFilters,setShowFilters]=useState(false);const [menu,setMenu]=useState(false);
@@ -102,7 +104,7 @@ export default function ReportCenter(_:{category?:string}){
     <div><h2 className='text-[22px] font-semibold leading-tight'>Reports</h2><p className='text-[13px] text-muted'>Pick a topic, then a report. Everything updates with the period and filters.</p></div>
     <div className='relative w-full sm:w-72'><Search size={14} className='absolute left-3 top-3 text-muted'/><input aria-label='Find a report' className={`${inp} pl-8`} placeholder='Search all reports…' value={find} onChange={e=>setFind(e.target.value)}/>{find&&<button aria-label='Clear search' className='absolute right-2 top-2 w-5 h-5 grid place-items-center text-muted' onClick={()=>setFind('')}><X size={13}/></button>}</div>
    </div>
-   {!needle&&<div className='flex gap-1 overflow-x-auto border-b border-slate-200' role='tablist'>{cats!.map(c=><button key={c.key} role='tab' aria-selected={c.key===cat.key} onClick={()=>{setCatKey(c.key);setSel(c.reports[0]?.key||'');}} className={`whitespace-nowrap text-[13.5px] px-4 py-2.5 -mb-px border-b-2 transition ${c.key===cat.key?'border-gold text-teal font-semibold':'border-transparent text-muted hover:text-ink'}`}>{c.label}</button>)}</div>}
+   {!needle&&cats!.length>1&&<div className='flex gap-1 overflow-x-auto border-b border-slate-200' role='tablist'>{cats!.map(c=><button key={c.key} role='tab' aria-selected={c.key===cat.key} onClick={()=>{setCatKey(c.key);setSel(c.reports[0]?.key||'');}} className={`whitespace-nowrap text-[13.5px] px-4 py-2.5 -mb-px border-b-2 transition ${c.key===cat.key?'border-gold text-teal font-semibold':'border-transparent text-muted hover:text-ink'}`}>{c.label}</button>)}</div>}
    <div className='flex flex-wrap gap-2 mt-4' aria-label='Reports'>{list.map(r=><button key={r.key} onClick={()=>pick(r)} aria-current={r.key===sel?'true':undefined} className={`text-[13px] px-3.5 py-1.5 rounded-full border transition ${r.key===sel?'bg-teal text-white border-teal':'bg-white border-slate-200 text-ink/80 hover:border-gold'}`}>{r.title.replace(/ Report$/,'')}{r.cl&&<span className='opacity-60'> · {r.cl}</span>}</button>)}
     {list.length===0&&<p className='text-[13px] text-muted'>No report matches “{find}”.</p>}</div>
   </div>

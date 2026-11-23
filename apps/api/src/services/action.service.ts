@@ -9,7 +9,7 @@ import {pool} from '../db/pool';
 import {audit} from './audit.service';
 import {Actor,Row,loadAll,loadOne,saveRow} from './store';
 import {HttpError,res,validate,normalizePhone,normalizeEmail,today,nowIso,money,maskRow} from './record.service';
-import {SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,followTask,personOf,pickAgent,agentLoads,assignPatch,cashExpected,PROVIDER_NOTE} from './hooks.service';
+import {SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,followTask,personOf,pickAgent,agentLoads,assignPatch,cashExpected,PROVIDER_NOTE,ageOf} from './hooks.service';
 import {createRecord} from './record.service';
 import {sendSocial,SOCIAL_CHANNELS,captureLead,platformOfLabel,handleWebhook,buildTestPayload,graph,subscribeAccount,checkPermissions,newVerifyToken,socialLog} from './social.service';
 
@@ -313,6 +313,12 @@ H['appointments.confirm']=async({rec,actor})=>{
  await logDelivery(actor,'WhatsApp',rec.payload.customer,`Appointment confirmation ${String(rec.payload.dateTime).replace('T',' ')}`);
  return {status:'confirmed',activity:['Confirmed','Confirmation queued'],message:`Confirmed. ${PROVIDER_NOTE}`};
 };
+H['appointments.send_sms']=async({rec,actor})=>{
+ const p=rec.payload;const when=String(p.dateTime||'').replace('T',' ').slice(0,16);
+ const text=`Dear ${p.customer}, your appointment at Revere Clinic is ${rec.status==='confirmed'?'confirmed':'booked'} for ${when}${p.doctor?` with ${p.doctor}`:''}${p.service?` (${p.service})`:''}.${p.patientId?` Patient ID: ${p.patientId}.`:''} Please arrive 10 minutes early.`;
+ await sendMessage(actor,{channel:'SMS',to:String(p.phone||''),name:String(p.customer||''),message:text,subject:'Appointment confirmation'});
+ return {patch:{smsSentAt:nowIso()},activity:['SMS sent',`${p.phone}: ${text.slice(0,80)}`],message:`SMS queued to ${p.phone}. ${PROVIDER_NOTE}`};
+};
 H['appointments.reschedule']=async({rec,input,actor})=>{
  const p:any={...rec.payload,dateTime:input.dateTime};const ctx={warnings:[] as string[]};
  const {beforeSave}=await import('./hooks.service');await beforeSave(res('appointments'),p,rec,actor,ctx,rec.status);
@@ -347,7 +353,7 @@ H['patients.assign_doctor']=async({rec,input,actor})=>{
  if(input.appointmentDate){
   const svc=String(input.service||(Array.isArray(rec.payload.interestedService)?rec.payload.interestedService[0]:rec.payload.interestedService)||'').trim();
   if(!svc)throw new HttpError(400,'Choose the service for the appointment.');
-  const a=await createRecord('appointments',{customer:rec.payload.name,patient:rec.payload.name,doctor,service:svc,dateTime:input.appointmentDate,source:Date.parse(input.appointmentDate)<=Date.now()+36e5?'Walk-in':'CRM',notes:`Booked by reception with doctor assignment (${rec.payload.patientCode||''})`},actor,{system:true,status:'confirmed'});
+  const a=await createRecord('appointments',{customer:rec.payload.name,patient:rec.payload.name,patientId:rec.payload.patientCode||'',phone:rec.payload.phone||'',age:ageOf(rec.payload.dateOfBirth),email:rec.payload.email||'',doctor,service:svc,dateTime:input.appointmentDate,source:Date.parse(input.appointmentDate)<=Date.now()+36e5?'Walk-in':'CRM',notes:`Booked by reception with doctor assignment (${rec.payload.patientCode||''})`},actor,{system:true,status:'confirmed',skipRequired:true});
   created.push(link(a));booked=` and booked for ${String(a.payload.dateTime).replace('T',' ')}`;
  }else await notify(actor,doctor,'New patient assigned',`${rec.payload.name}${rec.payload.patientCode?` (${rec.payload.patientCode})`:''}`,'appointment');
  return {patch:{assignedDoctor:doctor},created,activity:['Doctor assigned',`${doctor}${booked}`],message:`${rec.payload.name} is now under ${doctor}${booked}. They appear in the doctor's portal.`};
@@ -563,7 +569,8 @@ H['transfers.dispatch']=async({rec,actor})=>{
 };
 H['transfers.receive']=async({rec,input,actor})=>{
  const qty=Number(input.receivedQty);if(qty<0||qty>Number(rec.payload.quantity))throw new HttpError(400,`Received quantity must be between 0 and ${rec.payload.quantity}`);
- const src=await findProduct(rec.payload.product);let dest=await find('products',r=>same(r.payload.sku,src?.payload.sku)&&same(r.payload.location,rec.payload.toBranch)&&r.id!==src?.id);
+ // the source is the product at the sending branch (same rule as dispatch), not just any product with that name
+ const src=await find('products',r=>(same(r.payload.name,rec.payload.product)||same(r.payload.sku,rec.payload.product))&&(!r.payload.location||same(r.payload.location,rec.payload.fromBranch)))||await findProduct(rec.payload.product);let dest=await find('products',r=>same(r.payload.sku,src?.payload.sku)&&same(r.payload.location,rec.payload.toBranch)&&r.id!==src?.id);
  if(!dest&&src){const p:any={...src.payload};delete p.activity;p.quantity=0;p.location=rec.payload.toBranch;dest=await sys('products',p,'active',actor);}
  if(dest&&qty>0)await stockMove(dest,'transfer_in',qty,`From ${rec.payload.fromBranch}`,rec.payload.transferNo,actor);
  const variance=qty!==Number(rec.payload.quantity);
