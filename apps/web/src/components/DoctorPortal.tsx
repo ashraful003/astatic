@@ -18,7 +18,7 @@ type Q={id:string;time:string;minutes:number;patient:string;patientId:string|nul
 type Sum={doctor:string;date:string;queue:Q[];seen:{id:string;patient:string;patientId:string|null;at:string;diagnosis:string}[];followUps:{id:string;patient:string;patientId:string|null;procedure:string;date:string;overdue:boolean}[];recent:{id:string;patient:string;patientId:string|null;date:string;diagnosis:string}[];
  counts:{today:number;waiting:number;seen:number;left:number;followUps:number;patients:number};week:{visits:number;patients:number;prescriptions:number};daily:{date:string;visits:number}[]};
 type Tab='today'|'waiting'|'seen'|'follow'|'all';
-const STATUS:Record<string,[string,string]>={pending:['Booked','bg-slate-100 text-slate-600'],confirmed:['Confirmed','bg-teal/10 text-teal'],rescheduled:['Booked','bg-slate-100 text-slate-600'],checked_in:['In waiting room','bg-amber-100 text-amber-800'],in_progress:['With you','bg-violet-100 text-violet-800'],completed:['Done','bg-green-100 text-green-800'],no_show:['No-show','bg-red-100 text-red-700']};
+const STATUS:Record<string,[string,string]>={pending:['Booked','bg-slate-100 text-slate-600'],confirmed:['Confirmed','bg-teal/10 text-teal'],rescheduled:['Booked','bg-slate-100 text-slate-600'],checked_in:['In waiting room','bg-amber-100 text-amber-800'],in_progress:['With you','bg-violet-100 text-violet-800'],completed:['Done','bg-green-100 text-green-800'],follow_up:['Done · follow-up','bg-sky-100 text-sky-800'],no_show:['No-show','bg-red-100 text-red-700']};
 const greet=()=>{const h=new Date().getHours();return h<12?'Good morning':h<17?'Good afternoon':'Good evening';};
 
 export default function DoctorPortal(){
@@ -74,7 +74,7 @@ export default function DoctorPortal(){
     {tab==='all'&&<div className='relative'><Search size={14} className='absolute left-3 top-3 text-muted'/><input className='field !pl-9' aria-label='Search patients' placeholder='Search name, code or phone…' value={q} onChange={e=>setQ(e.target.value)}/></div>}
 
     {(tab==='today'||tab==='waiting')&&(queue.length===0?<Empty t={tab==='waiting'?'Nobody is in the waiting room right now.':'No appointment booked for today.'}/>
-     :<ul className='space-y-2'>{queue.map(x=>{const st=STATUS[x.status]||[x.status,'bg-slate-100 text-slate-600'];const over=x.status==='completed';
+     :<ul className='space-y-2'>{queue.map(x=>{const st=STATUS[x.status]||[x.status,'bg-slate-100 text-slate-600'];const over=x.status==='completed'||x.status==='follow_up';
       return <li key={x.id} className={`bg-white rounded-2xl border px-4 py-3 flex flex-wrap items-center gap-3 ${x.status==='checked_in'?'border-amber-300':x.status==='in_progress'?'border-violet-300':'border-slate-100'} ${over?'opacity-70':''}`}>
        <div className='w-12 shrink-0 text-center'><p className='text-base font-semibold leading-none tabular-nums'>{x.time}</p><p className='text-[10.5px] text-muted mt-1'>{x.minutes} min</p></div>
        <button type='button' disabled={!x.patientId} onClick={()=>open(x.patientId)} className='min-w-[150px] flex-1 text-left'>

@@ -7,7 +7,7 @@ import {Row,useMeta2 as useMeta} from '@/lib/meta';
 import {printAppointmentSlip} from '@/lib/printDoc';
 import {Modal,useToast} from '../ui';
 import {useAuth} from '../AuthProvider';
-import NewRxModal,{RX_FORM_ROLES} from '../NewRxModal';
+import {RX_FORM_ROLES} from '../NewRxModal';
 
 // Appointment desk (Appointments → Report): pick a status and a date range, see the matching
 // appointments with Total / New / Old / Report counts. "Follow-ups" lists patients whose
@@ -24,19 +24,19 @@ const nice=(s:string)=>s?new Date(s.slice(0,10)+'T00:00').toLocaleDateString('en
 const lc=(s:any)=>String(s||'').trim().toLowerCase();
 // age as stored, else worked out from the patient's date of birth
 const ageOf=(age:any,dob:any)=>{if(age!==''&&age!=null)return age;const d=new Date(String(dob||''));if(!dob||isNaN(+d))return '';const n=new Date();const a=n.getFullYear()-d.getFullYear()-(n<new Date(n.getFullYear(),d.getMonth(),d.getDate())?1:0);return a>=0?a:'';};
-const ST:Record<string,[string,string]>={pending:['Pending','bg-amber-50 text-amber-800'],confirmed:['Confirmed','bg-[#C9F5D6] text-slate-800'],rescheduled:['Rescheduled','bg-slate-100 text-slate-700'],checked_in:['Checked in','bg-violet-50 text-violet-800'],in_progress:['In progress','bg-blue-50 text-blue-800'],completed:['Completed','bg-green-50 text-green-800'],cancelled:['Cancelled','bg-red-50 text-red-700'],no_show:['No show','bg-red-50 text-red-700'],planned:['Planned','bg-slate-100 text-slate-700']};
+const ST:Record<string,[string,string]>={pending:['Pending','bg-amber-50 text-amber-800'],confirmed:['Confirmed','bg-[#C9F5D6] text-slate-800'],rescheduled:['Rescheduled','bg-slate-100 text-slate-700'],checked_in:['Checked in','bg-violet-50 text-violet-800'],in_progress:['In progress','bg-blue-50 text-blue-800'],completed:['Completed','bg-green-50 text-green-800'],follow_up:['Follow-up','bg-sky-50 text-sky-800'],cancelled:['Cancelled','bg-red-50 text-red-700'],no_show:['No show','bg-red-50 text-red-700'],planned:['Planned','bg-slate-100 text-slate-700']};
 
-type Item={id:string;when:string;name:string;code:string;age:any;phone:string;area:string;email:string;doctor:string;what:string;status:string;isNew:boolean;hasReport:boolean;source?:string;notes?:string;row?:Row};
+type Item={id:string;when:string;name:string;code:string;age:any;phone:string;area:string;email:string;doctor:string;what:string;status:string;isNew:boolean;hasReport:boolean;source?:string;notes?:string;row?:Row;fu?:'plan'|'task'|'encounter';remindedAt?:string};
 
-export default function AppointmentDesk({title,help}:{title?:string;help?:string}){
+export default function AppointmentDesk({title,help,onCreate,reloadKey=0}:{title?:string;help?:string;onCreate?:()=>void;reloadKey?:number}){
  const router=useRouter();const meta=useMeta();const toast=useToast();const {user}=useAuth();
  const [tick,setTick]=useState(0);const [busyId,setBusyId]=useState('');
- const [cancelFor,setCancelFor]=useState<Item|null>(null);const [reason,setReason]=useState('');const [histFor,setHistFor]=useState<Item|null>(null);const [rxFor,setRxFor]=useState<Item|null>(null);
+ const [cancelFor,setCancelFor]=useState<Item|null>(null);const [reason,setReason]=useState('');const [histFor,setHistFor]=useState<Item|null>(null);
  const today=ymd(new Date());
  const [mode,setMode]=useState<Mode>('all');const [open,setOpen]=useState(false);
  const [from,setFrom]=useState(today);const [to,setTo]=useState(today);
  const [counter,setCounter]=useState<Counter>('total');const [details,setDetails]=useState(false);const [page,setPage]=useState(1);
- const [data,setData]=useState<{appts:Row[];enc:Set<string>;plans:Row[];tasks:Row[];patients:Row[]}|null>(null);const [err,setErr]=useState('');
+ const [data,setData]=useState<{appts:Row[];enc:Set<string>;plans:Row[];tasks:Row[];patients:Row[];encs:Row[]}|null>(null);const [err,setErr]=useState('');
  const menuRef=useRef<HTMLDivElement>(null);
 
  useEffect(()=>{let stop=false;
@@ -47,10 +47,10 @@ export default function AppointmentDesk({title,help}:{title?:string;help?:string
    return out;};
   if(!meta.loaded)return;setErr('');
   Promise.all([get('appointments',true),get('encounters'),get('treatmentplans'),get('tasks'),get('patients')]).then(([appts,encs,plans,tasks,patients])=>{if(stop)return;
-   setData({appts:appts.filter(r=>r.status!=='archived'),enc:new Set(encs.filter(e=>e.status!=='archived').map(e=>String(e.payload.appointment||'')).filter(Boolean)),plans,tasks,patients:patients.filter(p=>p.status!=='archived')});}).catch(e=>!stop&&setErr(e.message));
+   setData({appts:appts.filter(r=>r.status!=='archived'),enc:new Set(encs.filter(e=>e.status!=='archived').map(e=>String(e.payload.appointment||'')).filter(Boolean)),plans,tasks,patients:patients.filter(p=>p.status!=='archived'),encs:encs.filter(e=>e.status!=='archived')});}).catch(e=>!stop&&setErr(e.message));
   return()=>{stop=true;};
   // eslint-disable-next-line react-hooks/exhaustive-deps -- meta is a new object every render; load once it is ready and on tick
- },[meta.loaded,tick]);
+ },[meta.loaded,tick,reloadKey]);
  useEffect(()=>{const c=(e:MouseEvent)=>{if(menuRef.current&&!menuRef.current.contains(e.target as Node))setOpen(false);};document.addEventListener('mousedown',c);return()=>document.removeEventListener('mousedown',c);},[]);
  useEffect(()=>{setPage(1);},[mode,from,to,counter]);
 
@@ -70,9 +70,13 @@ export default function AppointmentDesk({title,help}:{title?:string;help?:string
   // follow-ups on the coming days: treatment-plan follow-up dates + pending follow-up tasks about patients
   const out:Item[]=[];const isPatient=(n:string)=>byName.has(lc(n));
   for(const r of data.plans){const p=r.payload;const d=String(p.followUpDate||'');if(!d||!inRange(d)||['cancelled','completed','archived'].includes(r.status))continue;const pt=byName.get(lc(p.patient));
-   out.push({id:r.id,when:d,name:String(p.patient||''),code:String(p.patientCode||pt?.payload.patientCode||''),age:ageOf(pt?.payload.age,pt?.payload.dateOfBirth),phone:String(pt?.payload.phone||''),area:String(pt?.payload.address||''),email:String(pt?.payload.email||''),doctor:String(p.doctor||''),what:String(p.procedure||''),status:r.status,isNew:false,hasReport:!!p.encounter,source:'Treatment plan',notes:String(p.instructions||'')});}
+   out.push({id:r.id,when:d,name:String(p.patient||''),code:String(p.patientCode||pt?.payload.patientCode||''),age:ageOf(pt?.payload.age,pt?.payload.dateOfBirth),phone:String(pt?.payload.phone||''),area:String(pt?.payload.address||''),email:String(pt?.payload.email||''),doctor:String(p.doctor||''),what:String(p.procedure||''),status:r.status,isNew:false,hasReport:!!p.encounter,source:'Treatment plan',notes:String(p.instructions||''),fu:'plan',remindedAt:String(p.reminderSentAt||'')});}
   for(const r of data.tasks){const p=r.payload;const d=String(p.dueDate||'');if(r.status!=='pending'||!d||!inRange(d))continue;const who=String(p.relatedTo||'');if(!(['Appointment','Patient'].includes(String(p.relatedType))||isPatient(who)))continue;const pt=byName.get(lc(who));
-   out.push({id:r.id,when:d,name:who,code:String(pt?.payload.patientCode||''),age:ageOf(pt?.payload.age,pt?.payload.dateOfBirth),phone:String(pt?.payload.phone||''),area:String(pt?.payload.address||''),email:String(pt?.payload.email||''),doctor:String(p.assignee||''),what:String(p.title||''),status:'pending',isNew:false,hasReport:false,source:'Follow-up task',notes:String(p.notes||'')});}
+   out.push({id:r.id,when:d,name:who,code:String(pt?.payload.patientCode||''),age:ageOf(pt?.payload.age,pt?.payload.dateOfBirth),phone:String(pt?.payload.phone||''),area:String(pt?.payload.address||''),email:String(pt?.payload.email||''),doctor:String(p.assignee||''),what:String(p.title||''),status:'pending',isNew:false,hasReport:false,source:'Follow-up task',notes:String(p.notes||''),fu:'task',remindedAt:String(p.reminderSentAt||'')});}
+  // follow-up dates the doctor wrote on the prescription (no treatment plan behind them)
+  const planEnc=new Set(data.plans.filter(r=>!['cancelled','archived'].includes(r.status)&&r.payload.encounter).map(r=>String(r.payload.encounter)));
+  for(const r of data.encs){const p=r.payload;const d=String(p.followUpDate||'');if(!d||!inRange(d)||planEnc.has(r.id))continue;const pt=byName.get(lc(p.patient));if(!pt)continue;
+   out.push({id:r.id,when:d,name:String(p.patient||''),code:String(pt.payload.patientCode||''),age:ageOf(pt.payload.age,pt.payload.dateOfBirth),phone:String(pt.payload.phone||''),area:String(pt.payload.address||''),email:String(pt.payload.email||''),doctor:String(p.doctor||''),what:String(p.followUpNote||'Follow-up visit'),status:'pending',isNew:false,hasReport:true,source:'Prescription follow-up',notes:'',fu:'encounter',remindedAt:String(p.reminderSentAt||'')});}
   // New / Old for follow-ups: has this patient booked only once (or never) before?
   const visits=new Map<string,number>();for(const r of data.appts)visits.set(lc(r.payload.customer),(visits.get(lc(r.payload.customer))||0)+1);
   return out.map(i=>({...i,isNew:(visits.get(lc(i.name))||0)<=1})).sort((a,b)=>a.when.localeCompare(b.when));
@@ -95,7 +99,11 @@ export default function AppointmentDesk({title,help}:{title?:string;help?:string
    // update just this appointment instead of reloading everything
    const rec:Row|undefined=r.record;if(rec?.id)setData(d=>d&&{...d,appts:d.appts.map(x=>x.id===rec.id?rec:x)});else setTick(t=>t+1);return true;}
   catch(e:any){toast.push('err',e.message);return false;}finally{setBusyId('');}};
- const canEdit=meta.can('appointments','edit');const canRx=meta.can('prescriptions','create')&&RX_FORM_ROLES.includes(String(user?.role));
+ const canBook=meta.can('appointments','create');const canEdit=meta.can('appointments','edit');
+ // follow-up rows have no appointment yet: the bell reminds the patient that a visit is due
+ const remindFollowUp=async(i:Item)=>{setBusyId(i.id+'fu');
+  try{const r:any=await api('/modules/appointments/followup-reminder',{method:'POST',body:JSON.stringify({kind:i.fu,id:i.id,name:i.name,code:i.code,date:i.when.slice(0,10),what:i.what,doctor:i.doctor})});toast.push('ok',r.message||'Reminder sent');setTick(t=>t+1);}
+  catch(e:any){toast.push('err',e.message);}finally{setBusyId('');}};const canRx=true;const isDocUser=RX_FORM_ROLES.includes(String(user?.role));
  const Btn=({t,off,onClick,children,c}:{t:string;off?:string;onClick:()=>void;children:React.ReactNode;c:string})=><button type='button' title={off?`${t} — ${off}`:t} aria-label={t} disabled={!!off} onClick={e=>{e.stopPropagation();onClick();}} className={`w-10 h-10 grid place-items-center rounded-full transition ${c} ${off?'opacity-25 cursor-not-allowed':'hover:bg-white hover:shadow-sm'}`}>{children}</button>;
  const groups:[string,(Item&{n:number})[]][]=[];slice.forEach((i,n)=>{const d=i.when.slice(0,10);const g=groups[groups.length-1];if(g&&g[0]===d)g[1].push({...i,n:a+n});else groups.push([d,[{...i,n:a+n}]]);});
  const dayTitle=(d:string)=>{const x=new Date(d+'T00:00');return `${x.toLocaleDateString('en-GB',{weekday:'short'})}, ${x.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}`;};
@@ -116,7 +124,7 @@ export default function AppointmentDesk({title,help}:{title?:string;help?:string
     <input type='date' aria-label='To date' value={to} min={from} onChange={e=>e.target.value&&setTo(e.target.value)} className='bg-transparent outline-none w-[128px]'/>
     <CalendarDays size={16} className='text-slate-400 ml-1'/>
    </label>
-   <button type='button' onClick={()=>router.push('/module/appointments/appointment-list?pick=1')} className='ml-auto h-9 px-3.5 rounded-sm bg-[#1E6B2E] hover:bg-[#185a26] text-white text-[14px] flex items-center gap-2 shadow-sm'><PlusCircle size={18}/> Create Appointment</button>
+   {canBook&&<button type='button' onClick={()=>{if(onCreate)onCreate();else router.push('/module/appointments/appointment-list?pick=1');}} className='ml-auto h-9 px-3.5 rounded-sm bg-[#1E6B2E] hover:bg-[#185a26] text-white text-[14px] flex items-center gap-2 shadow-sm'><PlusCircle size={18}/> Create Appointment</button>}
   </div>
 
   {/* counters */}
@@ -164,8 +172,9 @@ export default function AppointmentDesk({title,help}:{title?:string;help?:string
         <Btn t='Cancel appointment' off={why('cancel',i)} c='text-red-600' onClick={()=>{setReason('');setCancelFor(i);}}><span className='w-[22px] h-[22px] rounded-full bg-red-600 grid place-items-center'><X size={15} className='text-white' strokeWidth={3}/></span></Btn>
        </>}
        <Btn t='Visit history' c='text-purple-700' onClick={()=>setHistFor(i)}><History size={22}/></Btn>
-       {i.row&&<Btn t='Send reminder SMS' off={b('send_sms')?'sending…':why('send_sms',i)} c='text-sky-600' onClick={()=>run(i,'send_sms')}><BellRing size={22}/></Btn>}
-       <Btn t='Write prescription' off={canRx?'':'only doctors and admins can write prescriptions'} c='text-green-700' onClick={()=>setRxFor(i)}><span className='text-[17px] font-extrabold italic leading-none'>R<sub className='text-[11px]'>x</sub></span></Btn>
+       {i.row&&<Btn t='Send reminder SMS' off={b('send_reminder')?'sending…':why('send_reminder',i)} c='text-sky-600' onClick={()=>run(i,'send_reminder')}><BellRing size={22}/></Btn>}
+       {i.fu&&<Btn t={i.remindedAt?`Send reminder SMS again (last sent ${nice(i.remindedAt.slice(0,10))})`:'Send reminder SMS'} off={b('fu')?'sending…':i.phone?'':'no phone number on record'} c='text-sky-600' onClick={()=>remindFollowUp(i)}><BellRing size={22}/></Btn>}
+       <Btn t={isDocUser?'Write prescription':'View prescription format'} off={canRx?'':'not available'} c='text-green-700' onClick={()=>router.push(`/module/prescription/write?patient=${encodeURIComponent(i.code||i.name)}&doctor=${encodeURIComponent(i.doctor||'')}`)}><span className='text-[17px] font-extrabold italic leading-none'>R<sub className='text-[11px]'>x</sub></span></Btn>
        {i.row&&<Btn t='Print appointment slip' c='text-sky-700' onClick={()=>printAppointmentSlip(i.row!,null,user?.email)}><Printer size={22}/></Btn>}
       </div>
      </div>;})}
@@ -177,6 +186,5 @@ export default function AppointmentDesk({title,help}:{title?:string;help?:string
  {histFor&&<Modal title={`Visit history — ${histFor.name}`} eyebrow={[histFor.code,histFor.phone].filter(Boolean).join(' · ')||undefined} onClose={()=>setHistFor(null)}><div className='p-5'>
   {!history.length?<p className='text-sm text-muted'>No appointments on record.</p>:<ul className='divide-y divide-slate-100'>{history.map(h=>{const st=ST[h.status]||[h.status,'bg-slate-100 text-slate-700'];return <li key={h.id} className='py-2.5 flex items-center gap-3 text-[13.5px]'><span className='w-40 shrink-0 text-slate-600'>{nice(String(h.payload.dateTime))} · {String(h.payload.dateTime||'').slice(11,16)}</span><span className='flex-1 min-w-0'><b className='font-medium'>{h.payload.service||'—'}</b><span className='block text-[12px] text-muted'>{h.payload.doctor||'—'}{data?.enc.has(h.id)?' · report written':''}</span></span><span className={`rounded-full px-2 py-0.5 text-[12px] ${st[1]}`}>{st[0]}</span></li>;})}</ul>}
   <p className='text-[12px] text-muted mt-3'>{history.length} appointment{history.length===1?'':'s'} in total.</p></div></Modal>}
- {rxFor&&<NewRxModal patient={{name:rxFor.name,code:rxFor.code}} presetDoctor={rxFor.doctor} onClose={()=>setRxFor(null)} onSaved={()=>setTick(t=>t+1)}/>}
  </div>;
 }

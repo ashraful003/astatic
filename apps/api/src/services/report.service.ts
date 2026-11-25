@@ -47,7 +47,7 @@ async function dashboardRaw(actor:Actor,scope:string){
  const d:Record<string,Row[]>={};for(const k of keys)d[k]=await loadAll(k,actor);
  const month=today().slice(0,7);const inv=d.invoices.filter(i=>!['draft','cancelled'].includes(i.status));
  const collected=d.payments.filter(p=>netPay(p)).reduce((s,p)=>s+num(p.payload.amount),0);
- const attended=d.appointments.filter(a=>['completed','checked_in','in_progress'].includes(a.status)).length,noShow=d.appointments.filter(a=>a.status==='no_show').length;
+ const attended=d.appointments.filter(a=>['completed','follow_up','checked_in','in_progress'].includes(a.status)).length,noShow=d.appointments.filter(a=>a.status==='no_show').length;
  const spent=d.campaigns.reduce((s,c)=>s+num(c.payload.spent),0);const conv=d.leads.filter(l=>l.status==='converted').length;
  const stages=['new','assigned','contacted','interested','follow_up','appointment_booked','visited','consultation_completed','offered','converted','not_interested','no_response','cancelled','lost'].map(s=>({stage:s,count:d.leads.filter(l=>l.status===s).length}));
  const srcMap=new Map<string,number>();d.leads.forEach(l=>srcMap.set(l.payload.source||'Unknown',(srcMap.get(l.payload.source||'Unknown')||0)+1));

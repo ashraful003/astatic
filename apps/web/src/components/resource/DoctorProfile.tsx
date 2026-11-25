@@ -6,7 +6,7 @@ import type {Row} from '@/lib/meta';
 
 const DAYS=['Sat','Sun','Mon','Tue','Wed','Thu','Fri'];
 const FULL:Record<string,string>={Sat:'Saturday',Sun:'Sunday',Mon:'Monday',Tue:'Tuesday',Wed:'Wednesday',Thu:'Thursday',Fri:'Friday'};
-const AP:Record<string,[string,string,string]>={pending:['Pending','#B7791F','#FDF3DC'],confirmed:['Confirmed','#1F6F8B','#E3F1F7'],checked_in:['Checked in','#6B46C1','#EEE8FA'],in_progress:['In progress','#2B6CB0','#E3EEFB'],completed:['Completed','#2F855A','#E4F4EA'],cancelled:['Cancelled','#C53030','#FCE8E8'],rescheduled:['Rescheduled','#66757A','#EEF1F2'],no_show:['No show','#9B2C2C','#F9E3E3']};
+const AP:Record<string,[string,string,string]>={pending:['Pending','#B7791F','#FDF3DC'],confirmed:['Confirmed','#1F6F8B','#E3F1F7'],checked_in:['Checked in','#6B46C1','#EEE8FA'],in_progress:['In progress','#2B6CB0','#E3EEFB'],completed:['Completed','#2F855A','#E4F4EA'],follow_up:['Follow-up','#0F6FA8','#E1F1FA'],cancelled:['Cancelled','#C53030','#FCE8E8'],rescheduled:['Rescheduled','#66757A','#EEF1F2'],no_show:['No show','#9B2C2C','#F9E3E3']};
 const OFF:Record<string,[string,string,string]>={blocked:['Blocked','#B7791F','#FDF3DC'],leave:['On leave','#C53030','#FCE8E8'],holiday:['Holiday','#6B46C1','#EEE8FA']};
 const mins=(t:any)=>{const m=/^(\d{1,2}):(\d{2})/.exec(String(t||''));return m?Number(m[1])*60+Number(m[2]):0;};
 const pad=(n:number)=>String(n).padStart(2,'0');

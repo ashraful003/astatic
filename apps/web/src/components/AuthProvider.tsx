@@ -6,7 +6,7 @@ const C=createContext<{user:User|null;loading:boolean;login:(e:string,p:string,c
 export const useAuth=()=>useContext(C);
 export function AuthProvider({children}:{children:React.ReactNode}){
  const [user,setUser]=useState<User|null>(null);const [loading,setLoading]=useState(true);
- const refresh=useCallback(async():Promise<boolean>=>{try{const r=await api<{user:User}>('/auth/me');setUser(r.user);return true;}
+ const refresh=useCallback(async():Promise<boolean>=>{try{const r=await api<{user:User}>('/auth/me');setUser(prev=>JSON.stringify(prev)===JSON.stringify(r.user)?prev:r.user);return true;} // same data = same object, so nothing downstream reloads (a must-change-password user used to loop /modules ↔ /auth/me)
   catch(e){if(e instanceof ApiError&&e.status===401){setUser(null);return true;}return false;}},[]);
  useEffect(()=>{let stop=false,t:any;
   const first=async()=>{if(stop)return;if(await refresh())setLoading(false);else t=setTimeout(first,4000);};first();

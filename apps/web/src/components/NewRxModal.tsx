@@ -7,7 +7,7 @@ import {useAuth} from './AuthProvider';
 import {Modal} from './ui';
 import RxForm,{RxVisit} from './RxForm';
 
-export const RX_FORM_ROLES=['doctor','super_admin','clinic_admin','branch_manager'];
+export const RX_FORM_ROLES=['doctor'];// only doctors write prescriptions; everyone else with access can view and print
 type Pick={id:string;name:string;code:string;phone:string};
 
 export default function NewRxModal({encounter,onClose,onSaved,patient,presetDoctor}:{encounter?:{id:string;status:string;payload:Record<string,any>}|null;onClose:()=>void;onSaved?:()=>void;patient?:{name:string;code?:string};presetDoctor?:string}){

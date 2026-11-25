@@ -104,3 +104,20 @@ table{width:100%;border-collapse:collapse}th{width:40%;text-align:left;font-size
 <div class="ft">Please arrive 10 minutes early and bring this slip.<br/>Printed ${esc(new Date().toLocaleString('en-GB'))}${user?' by '+esc(user):''}</div></div></body></html>`);
  w.document.close();w.focus();setTimeout(()=>w.print(),350);
 }
+
+// Patient list report: the patients found by the Patient List search, with what matched and the last visit.
+export function printPatientReport(rows:{code:string;name:string;age:string;gender:string;phone:string;visits:string;last:string;matched:string}[],summary:string[],orgName:string,user?:string){
+ const w=window.open('','_blank','width=1100,height=800');if(!w)return false;
+ const when=new Date().toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+ w.document.open();
+ w.document.write(`<html><head><title>Patient list report</title><style>*{box-sizing:border-box}body{font-family:'Segoe UI','Nirmala UI',Arial,sans-serif;color:#1d2a2e;margin:0;padding:20px 24px;font-size:12.5px}
+h1{font-size:20px;margin:0}.org{color:#555;margin:2px 0 10px}.sum{margin:8px 0 12px;padding:8px 10px;border:1px solid #d6dfe1;border-radius:6px;background:#f7fafa}.sum div{margin:2px 0}
+table{width:100%;border-collapse:collapse}th,td{border:1px solid #d6dfe1;padding:6px 8px;text-align:left;vertical-align:top}th{background:#eef3f4;font-size:11px;text-transform:uppercase;letter-spacing:.06em}tr{page-break-inside:avoid}
+.foot{margin-top:10px;color:#777;font-size:11px;display:flex;justify-content:space-between}.nop{margin-top:14px}.nop button{padding:8px 18px;font-size:13px;cursor:pointer}@media print{.nop{display:none}body{padding:10mm}}
+</style></head><body><h1>Patient List Report</h1><div class="org">${esc(orgName)} · ${rows.length} patient${rows.length===1?'':'s'} · ${esc(when)}</div>
+<div class="sum">${summary.length?summary.map(x=>`<div>${esc(x)}</div>`).join(''):'<div>All patients</div>'}</div>
+<table><thead><tr><th>#</th><th>Patient ID</th><th>Name</th><th>Age / Sex</th><th>Phone</th><th>Visits</th><th>Last visit</th><th>Matched</th></tr></thead><tbody>
+${rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc([r.age&&r.age+' yrs',r.gender].filter(Boolean).join(' / '))}</td><td>${esc(r.phone)}</td><td>${esc(r.visits)}</td><td>${esc(r.last)}</td><td>${esc(r.matched)}</td></tr>`).join('')}</tbody></table>
+<div class="foot"><span>${user?`Printed by ${esc(user)}`:''}</span><span>${esc(orgName)}</span></div><div class="nop"><button onclick="window.print()">Print</button></div></body></html>`);
+ w.document.close();setTimeout(()=>{try{w.focus();w.print();}catch{}},350);return true;
+}

@@ -5,6 +5,8 @@ import jwt from 'jsonwebtoken';
 import {loadOptionOverrides} from './options.service';
 import bcrypt from 'bcryptjs';
 import {ActionDef} from '../modules/registry';
+import {getOrg} from './orgsettings';
+import {smsNote} from './hooks.service';
 import {pool} from '../db/pool';
 import {audit} from './audit.service';
 import {Actor,Row,loadAll,loadOne,saveRow} from './store';
@@ -128,8 +130,8 @@ H['leads.schedule_followup']=async({rec,input,actor})=>{
 };
 H['leads.send_message']=async({rec,input,actor})=>{
  const to=input.channel==='Email'?rec.payload.email:rec.payload.phone;
- await sendMessage(actor,{channel:input.channel,to,name:rec.payload.name,message:input.message,marketing:true,consent:!!rec.payload.consent});
- return {patch:{lastContactedAt:nowIso()},status:['new','assigned'].includes(rec.status)?'contacted':undefined,activity:['Message sent',`${input.channel}: ${input.message.slice(0,80)}`],message:`Message queued on ${input.channel}. ${PROVIDER_NOTE}`};
+ const out=await sendMessage(actor,{channel:input.channel,to,name:rec.payload.name,message:input.message,marketing:true,consent:!!rec.payload.consent});
+ return {patch:{lastContactedAt:nowIso()},status:['new','assigned'].includes(rec.status)?'contacted':undefined,activity:['Message sent',`${input.channel}: ${input.message.slice(0,80)}`],message:out.delivered?`Message sent on ${input.channel}.`:`Message queued on ${input.channel}. ${PROVIDER_NOTE}`};
 };
 H['leads.convert']=async({rec,actor})=>{
  const p=rec.payload;const phone=normalizePhone(p.phone);
@@ -170,8 +172,8 @@ H['customers.add_tag']=async({rec,input})=>{
 H['customers.create_segment']=async({rec,input,actor})=>{const s=await sys('segments',{name:input.segmentName,type:'Static',rule:`id=${rec.id}`,members:1,refreshedAt:nowIso()},'active',actor);return {created:[link(s)],message:`Segment "${input.segmentName}" created`,activity:['Segment created',input.segmentName]};};
 H['customers.send_message']=async({rec,input,actor})=>{
  const to=input.channel==='Email'?rec.payload.email:rec.payload.phone;
- await sendMessage(actor,{channel:input.channel,to,name:rec.payload.name,message:input.message,marketing:true,consent:!!rec.payload.marketingConsent});
- return {activity:['Message sent',`${input.channel}: ${input.message.slice(0,80)}`],message:`Message queued on ${input.channel}. ${PROVIDER_NOTE}`};
+ const out=await sendMessage(actor,{channel:input.channel,to,name:rec.payload.name,message:input.message,marketing:true,consent:!!rec.payload.marketingConsent});
+ return {activity:['Message sent',`${input.channel}: ${input.message.slice(0,80)}`],message:out.delivered?`Message sent on ${input.channel}.`:`Message queued on ${input.channel}. ${PROVIDER_NOTE}`};
 };
 H['customers.add_feedback']=async({rec,input,actor})=>{
  const r=Number(input.rating);if(r<1||r>5)throw new HttpError(400,'Rating must be between 1 and 5');
@@ -313,11 +315,26 @@ H['appointments.confirm']=async({rec,actor})=>{
  await logDelivery(actor,'WhatsApp',rec.payload.customer,`Appointment confirmation ${String(rec.payload.dateTime).replace('T',' ')}`);
  return {status:'confirmed',activity:['Confirmed','Confirmation queued'],message:`Confirmed. ${PROVIDER_NOTE}`};
 };
+H['reportvisits.confirm']=async({rec,actor})=>{
+ if(actor.role==='doctor'&&String(rec.payload.doctor||'').trim().toLowerCase()!==String(actor.name||'').trim().toLowerCase())throw new HttpError(403,'This patient is waiting for another doctor.');
+ return {status:'reviewed',patch:{reviewedAt:nowIso(),reviewedBy:String(actor.name||actor.email||'')},activity:['Report reviewed',String(actor.name||actor.email||'')],message:`${rec.payload.patient} is off the waiting list.`};
+};
 H['appointments.send_sms']=async({rec,actor})=>{
  const p=rec.payload;const when=String(p.dateTime||'').replace('T',' ').slice(0,16);
  const text=`Dear ${p.customer}, your appointment at Revere Clinic is ${rec.status==='confirmed'?'confirmed':'booked'} for ${when}${p.doctor?` with ${p.doctor}`:''}${p.service?` (${p.service})`:''}.${p.patientId?` Patient ID: ${p.patientId}.`:''} Please arrive 10 minutes early.`;
- await sendMessage(actor,{channel:'SMS',to:String(p.phone||''),name:String(p.customer||''),message:text,subject:'Appointment confirmation'});
- return {patch:{smsSentAt:nowIso()},activity:['SMS sent',`${p.phone}: ${text.slice(0,80)}`],message:`SMS queued to ${p.phone}. ${PROVIDER_NOTE}`};
+ const out=await sendMessage(actor,{channel:'SMS',to:String(p.phone||''),name:String(p.customer||''),message:text,subject:'Appointment confirmation'});
+ return {patch:{smsSentAt:nowIso()},activity:[out.delivered?'SMS sent':'SMS queued',`${p.phone}: ${text.slice(0,80)}`],message:smsNote(out,String(p.phone||''))};
+};
+// the bell on Appointments → Report: a reminder with the day, time, doctor and service, to the number on the appointment
+H['appointments.send_reminder']=async({rec,actor})=>{
+ const p=rec.payload;const phone=String(p.phone||'').trim();if(!phone)throw new HttpError(400,'This appointment has no phone number. Add one with Edit first.');
+ const at=new Date(String(p.dateTime||''));const okDate=!isNaN(+at);
+ const day=okDate?at.toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short',year:'numeric'}):String(p.dateTime||'').slice(0,10);
+ const time=okDate?at.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'}):String(p.dateTime||'').slice(11,16);
+ const clinic=String((await getOrg()).org_name||'the clinic');
+ const text=`Reminder: Dear ${p.customer}, you have an appointment at ${clinic} on ${day} at ${time}${p.doctor?` with ${p.doctor}`:''}${p.service?` for ${p.service}`:''}. Please arrive 10 minutes early.`;
+ const out=await sendMessage(actor,{channel:'SMS',to:phone,name:String(p.customer||''),message:text,subject:'Appointment reminder'});
+ return {patch:{reminderSentAt:nowIso()},activity:[out.delivered?'Reminder SMS sent':'Reminder SMS queued',`${phone}: ${text.slice(0,90)}`],message:out.delivered?`Reminder SMS sent to ${phone}.`:`Reminder SMS queued to ${phone}. ${PROVIDER_NOTE}`};
 };
 H['appointments.reschedule']=async({rec,input,actor})=>{
  const p:any={...rec.payload,dateTime:input.dateTime};const ctx={warnings:[] as string[]};

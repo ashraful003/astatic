@@ -4,7 +4,7 @@ import {Ctx,Out,ColType,col,T,n,lc,cdate,DATE} from './engine';
 export const IV=(r:Row)=>!['draft','cancelled'].includes(r.status);
 export const PAID=(r:Row)=>(r.status==='verified'&&n(r.payload.amount)>0)||(r.status==='refunded'&&n(r.payload.amount)<0);
 export const EXP=(r:Row)=>['approved','paid'].includes(r.status);
-export const DONE=(r:Row)=>r.status==='completed';
+export const DONE=(r:Row)=>r.status==='completed'||r.status==='follow_up'; // follow_up = visit done, next visit planned
 export const fmt=(v:any,t?:ColType)=>t==='money'?`৳ ${Number(v||0).toLocaleString('en-BD',{maximumFractionDigits:2})}`:t==='pct'?`${v}%`:T(v);
 export function kv(rows:[string,any,ColType?,string?][],cards?:{label:string;value:any;type?:ColType}[],notes?:string[]):Out{
  return {summary:cards||rows.slice(0,4).map(([label,value,type])=>({label,value,type})),columns:[col('metric','Metric'),col('value','Value'),col('note','Note')],rows:rows.map(([metric,value,type,note])=>({metric,value:fmt(value,type),note:note||''})),chart:null,notes};
@@ -17,7 +17,7 @@ export function invLines(c:Ctx,type?:string){
 }
 export function visitsMap(c:Ctx){
  const m=new Map<string,string[]>();const push=(k:string,d:string)=>{const key=lc(k);if(!key)return;(m.get(key)||m.set(key,[]).get(key)!).push(d);};
- for(const a of c.all('appointments'))if(a.status==='completed')push(a.payload.customer,dateOf('appointments',a));
+ for(const a of c.all('appointments'))if(a.status==='completed'||a.status==='follow_up')push(a.payload.customer,dateOf('appointments',a));
  for(const i of c.all('invoices'))if(IV(i))push(i.payload.customer,dateOf('invoices',i));
  for(const v of m.values())v.sort();return m;
 }

@@ -7,6 +7,7 @@ export const SYSTEM:Actor={id:'system',role:'super_admin',branchId:null,email:'s
 const lc=(v:any)=>String(v??'').trim().toLowerCase();
 const same=(a:any,b:any)=>lc(a)!==''&&lc(a)===lc(b);
 export const ACTIVE_APPT=['pending','confirmed','checked_in','in_progress','rescheduled'];
+import {sendSmsNow} from './sms';
 export const PROVIDER_NOTE='Provider not configured — message logged and queued, nothing left the system.';
 export const sys=(key:string,payload:Record<string,any>,status?:string,actor:Actor=SYSTEM)=>createRecord(key,payload,actor,{system:true,status});
 export async function find(key:string,pred:(r:Row)=>boolean,actor:Actor=SYSTEM){return (await loadAll(key,actor)).find(pred)||null;}
@@ -19,8 +20,8 @@ export async function patchRow(row:Row,patch:Record<string,any>,actor:Actor,acti
 export async function notify(actor:Actor,recipient:string,title:string,message:string,type='system',priority='normal'){
  return sys('notifications',{title,type,recipient,message,priority},'unread',actor);
 }
-export async function logDelivery(actor:Actor,channel:string,recipient:string,subject:string,error=PROVIDER_NOTE){
- return sys('deliverylog',{channel,recipient,subject,providerId:'',error,sentAt:nowIso()},'queued',actor);
+export async function logDelivery(actor:Actor,channel:string,recipient:string,subject:string,error=PROVIDER_NOTE,status='queued',providerId=''){
+ return sys('deliverylog',{channel,recipient,subject,providerId,error,sentAt:nowIso()},status,actor);
 }
 export async function isSuppressed(contact:string,channel:string){
  const c=lc(contact);const n=normalizePhone(contact);
@@ -31,13 +32,18 @@ export async function sendMessage(actor:Actor,o:{channel:string;to:string;name:s
  if(await isSuppressed(o.to,o.channel))throw new HttpError(409,`${o.name} is on the suppression list (opted out). Message blocked.`);
  if(o.marketing&&!o.consent)throw new HttpError(409,`No recorded marketing consent for ${o.name}. Message blocked.`);
  let conv=await find('conversations',r=>same(r.payload.customer,o.name)&&r.payload.channel===o.channel&&['open','pending'].includes(r.status),actor);
- const msg={dir:'out',text:o.message,at:new Date().toISOString(),by:actor.email||actor.id,status:'queued'};
+ // SMS goes out through the saved gateway when there is one; otherwise it is only logged and queued
+ const sms=o.channel==='SMS'?await sendSmsNow(actor,o.to,o.message):null;const attempted=!!sms?.attempted;const delivered=!!sms?.ok;
+ const msg={dir:'out',text:o.message,at:new Date().toISOString(),by:actor.email||actor.id,status:delivered?'sent':attempted?'failed':'queued'};
  if(!conv){const c=await sys('conversations',{customer:o.name,channel:o.channel,subject:o.subject||'Outbound message',lastMessage:o.message,assignedTo:actor.email||'',consent:!!o.consent,messages:[msg]},'open',actor);
-  await logDelivery(actor,o.channel,o.to,o.subject||o.message.slice(0,60));return c;}
- conv.payload.messages=[msg,...(conv.payload.messages||[])];
- await patchRow(conv,{lastMessage:o.message},actor,['Message queued',o.channel]);
- await logDelivery(actor,o.channel,o.to,o.subject||o.message.slice(0,60));return conv;
+  conv=c;}
+ else{conv.payload.messages=[msg,...(conv.payload.messages||[])];
+  conv=await patchRow(conv,{lastMessage:o.message},actor,[delivered?'Message sent':attempted?'Message failed':'Message queued',o.channel]);}
+ await logDelivery(actor,o.channel,o.to,o.subject||o.message.slice(0,60),delivered?'':attempted?String(sms?.detail||'Failed'):PROVIDER_NOTE,delivered?'delivered':attempted?'failed':'queued',sms?.providerId||'');
+ if(attempted&&!delivered)throw new HttpError(502,`SMS could not be sent: ${sms?.detail||'the gateway refused it'}`);
+ return {conv,delivered,attempted};
 }
+export const smsNote=(r:{delivered:boolean},phone:string)=>r.delivered?`SMS sent to ${phone}.`:`SMS queued to ${phone}. ${PROVIDER_NOTE}`;
 
 export async function vatRate(){const s=await find('settings',r=>r.payload.key==='vat_rate');return Number(s?.payload.value)||0;}
 export async function recalcInvoice(p:Record<string,any>){
@@ -83,8 +89,11 @@ export async function applyDuePrices(actor:Actor){
  const due=await findAll('pricehistory',r=>r.status==='scheduled'&&String(r.payload.effectiveFrom)<=today(),actor);
  for(const h of due){const s=await find('services',r=>same(r.payload.name,h.payload.service));if(s)await patchRow(s,{price:h.payload.newPrice},SYSTEM,['Price changed',`${h.payload.oldPrice} → ${h.payload.newPrice}`]);await patchRow(h,{},SYSTEM,undefined,'applied');}
 }
+const lastList=new Map<string,number>();
 export async function beforeList(key:string,actor:Actor){
  if(process.env.NODE_ENV==='test')return;
+ // these checks are about whole days, so once every 30 seconds is plenty (they used to run on every single list request)
+ if(Date.now()-(lastList.get(key)||0)<30000)return;lastList.set(key,Date.now());
  if(key==='invoices')await syncOverdue(actor);else if(key==='customerpackages'||key==='notifications')await syncExpiry(actor);else if(key==='services')await applyDuePrices(actor);
 }
 
@@ -161,11 +170,11 @@ async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ct
   if(clash)throw new HttpError(409,`${p.customer} already has an appointment at ${String(clash.payload.dateTime).replace('T',' ')}${clash.payload.doctor?` with ${clash.payload.doctor}`:''}. One person cannot be in two places at once.`);}
  if(!override&&p.doctor){
   const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(String(p.dateTime).slice(0,10)+'T00:00').getDay()];
-  const rows=await findAll('schedules',r=>r.status==='active'&&r.payload.type==='available'&&same(r.payload.doctor,p.doctor));
+  const rows=await findAll('schedules',r=>r.status==='active'&&r.payload.type==='available'&&same(r.payload.doctor,p.doctor)&&(r.payload.day||!r.payload.dateFrom||(String(r.payload.dateFrom)<=String(p.dateTime).slice(0,10)&&String(p.dateTime).slice(0,10)<=String(r.payload.dateTo||r.payload.dateFrom))));
   const dayRows=rows.filter(r=>!r.payload.day||r.payload.day===dow);
   if(rows.length&&!dayRows.length)throw new HttpError(409,`${p.doctor} does not work on ${dow}. See their working hours on the Doctors page.`);
   const wins=dayRows.length?dayRows.map(r=>[String(r.payload.startTime||'10:00'),String(r.payload.endTime||'18:00')]):[['10:00','19:00']];
-  const mins=(t:string)=>+t.slice(0,2)*60+ +t.slice(3,5);const sm=+String(p.dateTime).slice(11,13)*60+ +String(p.dateTime).slice(14,16),em=sm+Number(p.duration);
+  const mins=(t:string)=>t.slice(0,5)==='23:59'?1440:+t.slice(0,2)*60+ +t.slice(3,5);const sm=+String(p.dateTime).slice(11,13)*60+ +String(p.dateTime).slice(14,16),em=sm+Number(p.duration);
   if(!wins.some(([a,b])=>sm>=mins(a)&&em<=mins(b)))throw new HttpError(409,`${String(p.dateTime).slice(11,16)} is outside ${p.doctor}'s working hours (${wins.map(w=>w.join('–')).join(', ')}).`);}
  if(p.doctor&&!override){
   const others=await findAll('appointments',r=>r.id!==old?.id&&ACTIVE_APPT.includes(r.status)&&same(r.payload.doctor,p.doctor));
@@ -217,6 +226,8 @@ export function assignPatch(lead:{payload:Record<string,any>}|null,to:string,act
 }
 export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|null,actor:Actor,ctx:{warnings:string[]},status:string):Promise<string|void>{
  const k=def.key;
+ // only a doctor writes a prescription: nobody else, whatever their role or permissions (the system itself is exempt for imports)
+ if(k==='prescriptions'&&!old&&actor.role!=='doctor'&&actor.id!=='system')throw new HttpError(403,'Only doctors can write prescriptions.');
  if(!old&&def.autoNumber&&!p[def.autoNumber.field])p[def.autoNumber.field]=await nextNumber(def);
  if(['leads','customers','patients','staff','suppliers','branches'].includes(k)&&p.phone)p.phone=normalizePhone(p.phone);
  if(p.email)p.email=normalizeEmail(p.email);
@@ -253,6 +264,12 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
   Object.assign(p,assignPatch(old,String(ag.payload.name),actor,actor.role==='call_center_agent'?'handover':'reassign'));}
  if(k==='leads'&&!old&&String(p.owner||'').trim()&&status==='new')return 'assigned';
  if(k==='campaigns'&&p.startDate&&p.endDate&&p.endDate<p.startDate)throw new HttpError(400,'End date cannot be before start date');
+if(k==='reportvisits'&&!old){
+  const pt=await find('patients',x=>x.status!=='archived'&&same(x.payload.name,p.patient));if(!pt)throw new HttpError(400,'Choose a patient who is registered here.');
+  const dr=await find('staff',x=>x.status==='active'&&x.payload.role==='doctor'&&same(x.payload.name,p.doctor));if(!dr)throw new HttpError(400,'Choose one of the clinic doctors.');
+  const dup=await find('reportvisits',x=>x.status==='waiting'&&same(x.payload.patient,pt.payload.name)&&same(x.payload.doctor,dr.payload.name));if(dup)throw new HttpError(409,`${pt.payload.name} is already waiting for ${dr.payload.name}.`);
+  p.patient=pt.payload.name;p.patientCode=pt.payload.patientCode||'';p.doctor=dr.payload.name;p.arrivedAt=nowIso();}
+ if(k==='appointments'&&!old&&actor.role==='doctor'&&actor.name)p.doctor=actor.name; // a doctor books into their own diary
  if(k==='appointments'){await checkAppointment(p,old,actor,ctx);if(!old)await ensurePatient(p,actor,ctx);}
  if(k==='patients'&&p.name&&(!old||!same(old.payload.name,p.name))){const twin=await find('patients',r=>r.id!==old?.id&&r.status!=='archived'&&same(r.payload.name,p.name));if(twin)throw new HttpError(409,`A patient named "${twin.payload.name}" already exists (${twin.payload.patientCode||'no code'}). Add a middle name or initial so their records do not get mixed up.`);}
  if(k==='patients'&&old&&actor.role==='doctor')throw new HttpError(403,'Patient details are filled in by the clinic admin. You can add a note or write a visit instead.');
@@ -396,7 +413,8 @@ export async function afterSave(def:ResourceDef,row:Row,old:Row|null,actor:Actor
   if(who.owner)await followTask(`Offer recommended treatment: ${what}`,p.patient,who.owner,clinicNow(Date.now()+2*36e5),actor,{relatedType:'Customer',priority:'high'});
   if(p.followUpDate)await followTask(`Treatment follow-up: ${p.procedure}`,p.patient,who.owner||String(p.doctor||''),at10(p.followUpDate),actor,{relatedType:'Customer'});
  }
- if(k==='appointments'&&!old){await emit('appointment_created',row,actor);if(row.payload.doctor)await notify(actor,row.payload.doctor,'New appointment',`${row.payload.customer} – ${row.payload.service} at ${String(row.payload.dateTime).replace('T',' ')}`,'appointment');}
+ if(k==='reportvisits'&&!old&&row.payload.doctor)await notify(actor,row.payload.doctor,'Patient waiting with reports',`${row.payload.patient} has come to show reports${row.payload.reportNote?` (${String(row.payload.reportNote).slice(0,60)})`:''}`,'appointment');
+ if(k==='appointments'&&!old){await emit('appointment_created',row,actor);if(row.payload.doctor)await notify(actor,row.payload.doctor,'New appointment',`${row.payload.customer}${row.payload.service?` – ${row.payload.service}`:""} at ${String(row.payload.dateTime).replace('T',' ')}`,'appointment');}
  if(k==='payments'&&!old&&row.status==='verified'&&row.payload.invoiceNo){const inv=await find('invoices',r=>same(r.payload.invoiceNo,row.payload.invoiceNo));if(inv)await applyPayment(inv,Number(row.payload.amount),actor,row.payload.receiptNo);}
  if(k==='schedules'&&['blocked','leave','holiday'].includes(row.payload.type)){
   const from=String(row.payload.dateFrom||''),to=String(row.payload.dateTo||from);

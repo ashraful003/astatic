@@ -6,6 +6,7 @@ import {api} from '@/lib/api';
 import {useToast} from '../ui';
 import {useAuth} from '../AuthProvider';
 import {Org,setOrg,applyTheme} from '@/lib/org';
+import SmsSettings from './SmsSettings';
 
 
 const Card=({icon:I,title,hint,children}:{icon:any;title:string;hint:string;children:React.ReactNode})=>
@@ -82,6 +83,8 @@ export default function OrgSetupView({refreshKey}:{refreshKey:number}){
     <Field label='VAT / tax %' hint='Added to every new invoice. Use 0 for no tax.'><input className='field' type='number' min={0} max={100} step='0.01' disabled={dis} value={v.vat_rate} onChange={e=>set('vat_rate',e.target.value)}/></Field>
     <Field label='Invoice prefix' hint='Starts every invoice number, e.g. INV-0001'><input className='field' disabled={dis} value={v.invoice_prefix} onChange={e=>set('invoice_prefix',e.target.value.toUpperCase())} maxLength={10}/></Field>
     <Field label='Receipt footer note' hint='A thank-you or policy line at the bottom of receipts' wide><textarea className='field' rows={2} disabled={dis} value={v.receipt_footer} onChange={e=>set('receipt_footer',e.target.value)} maxLength={300} placeholder='Thank you for choosing us!'/></Field></div></Card>
+
+  {canEdit&&<SmsSettings/>}
 
   {canEdit&&<div className={`fixed bottom-0 left-0 right-0 z-30 transition-transform ${dirty?'translate-y-0':'translate-y-full'} no-print`}>
    <div className='mx-auto max-w-[1100px] px-4 md:px-9 pb-4'><div className='bg-white border border-slate-200 shadow-xl rounded-2xl px-5 py-3 flex items-center gap-3'>

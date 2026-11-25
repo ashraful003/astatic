@@ -7,8 +7,9 @@ const OWN:Record<string,string>={leads:'owner',tasks:'assignee',calllogs:'agent'
 const OVERSEE=['super_admin','clinic_admin','branch_manager'];
 const forMe=(r:{payload:Record<string,any>},actor:Actor)=>{const to=String(r.payload.recipient||'').trim();return !to||OVERSEE.includes(actor.role)||[actor.name,actor.email,actor.role].some(x=>same_(to,x))||(to==='admin'&&OVERSEE.includes(actor.role));};
 const mine=(key:string,r:{payload:Record<string,any>},actor:Actor)=>(key!=='notifications'||actor.id==='system'||forMe(r,actor))&&(!ownScoped(actor)||!OWN[key]||same_(r.payload[OWN[key]],actor.name));
-const DOC_KEYS=new Set(['patients','appointments','encounters','prescriptions','treatmentplans','patientfiles','consents']);
+const DOC_KEYS=new Set(['patients','appointments','encounters','prescriptions','treatmentplans','patientfiles','consents','reportvisits']);
 const docCache=new Map<string,{at:number;names:Set<string>}>();
+export const forgetDoctorPatients=(actorId:string)=>{docCache.delete(actorId);};
 async function doctorNames(actor:Actor):Promise<Set<string>>{
  const hit=docCache.get(actor.id);if(hit&&Date.now()-hit.at<4000)return hit.names;
  const names=new Set<string>();
@@ -21,6 +22,8 @@ async function doctorNames(actor:Actor):Promise<Set<string>>{
 const docOk=(key:string,r:{payload:Record<string,any>},actor:Actor,names:Set<string>|null)=>{
  if(!names)return true;const p=r.payload;
  if(key==='patients')return names.has(String(p.name||'').trim().toLowerCase());
+ // the appointment list shows only the appointments booked with this doctor (not other doctors' bookings of the same patient)
+ if(key==='appointments')return same_(p.doctor,actor.name);
  return same_(p.doctor,actor.name)||names.has(String(p.patient||p.customer||'').trim().toLowerCase());
 };
 const docNames=async(key:string,actor:Actor)=>actor.role==='doctor'&&DOC_KEYS.has(key)?await doctorNames(actor):null;

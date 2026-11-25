@@ -56,7 +56,7 @@ add(
     columns:[col('key','Doctor'),col('patients','Assigned patients','num'),col('newPatients','New in period','num'),col('consultations','Consultations','num'),col('finalized','Signed','num'),col('plans','Plans written','num'),col('activePlans','Active plans','num')],rows,chart:{type:'bar',x:'key',y:['patients','consultations']}} as Out;}},
  {key:'apt-to-treatment',cat:'appointments',title:'Appointment-to-Treatment Conversion',perm:'appointments',desc:'Completed appointments in the period by doctor: how many led to a signed consultation, a treatment plan, and a paid invoice.',
   run:async c=>{await c.need('appointments','encounters','treatmentplans','invoices');
-   const done=c.rows('appointments',{where:a=>['completed','in_progress','checked_in'].includes(a.status)});
+   const done=c.rows('appointments',{where:a=>['completed','follow_up','in_progress','checked_in'].includes(a.status)});
    const rows=[...group(done,a=>T(a.payload.doctor)||'—').entries()].map(([d,as])=>{const pts=new Set(as.map(a=>lc(a.payload.patient||a.payload.customer)));
     const consulted=as.filter(a=>c.all('encounters').some(e=>e.payload.appointment===a.id&&['finalized','amended'].includes(e.status))).length;
     const planned=[...pts].filter(p=>c.all('treatmentplans').some(t=>lc(t.payload.patient)===p&&same(t.payload.doctor,d))).length;

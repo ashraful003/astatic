@@ -32,6 +32,6 @@ export function MetaProvider({children}:{children:React.ReactNode}){
 }
 export const permissionFor=(a:Action)=>a.client==='export'?'export':a.client==='print'?'print':['approve','reject','approve_closing','finalize','verify','process','confirm'].includes(a.key)?'approve':['invite','assign_role','assign_branch','reset_access','disable','enable'].includes(a.key)?'manage':a.key==='archive'?'archive':a.scope==='page'&&['open','reconcile','create'].includes(a.key)?'create':'edit';
 export function useMeta2(){const m=useMeta();const {user}=useAuth();
- const allowed=useCallback((resource:string,a:Action)=>{if(a.roles&&user&&!a.roles.includes(user.role)&&user.role!=='super_admin')return false;if(a.roles&&user?.role&&a.roles.includes(user.role))return m.can(resource,'view');return m.can(resource,permissionFor(a));},[m,user]);
+ const allowed=useCallback((resource:string,a:Action)=>{if(user&&user.role!=='doctor'&&((resource==='prescriptions'&&a.key==='create')||(resource==='encounters'&&a.key==='add_prescription')))return false;if(a.roles&&user&&!a.roles.includes(user.role)&&user.role!=='super_admin')return false;if(a.roles&&user?.role&&a.roles.includes(user.role))return m.can(resource,'view');return m.can(resource,permissionFor(a));},[m,user]);
  return {...m,allowed};
 }

@@ -25,8 +25,9 @@ export async function doctorAvailability(doctor:string,from:string,to:string,exc
   const booked=appts.filter(a=>String(a.payload.dateTime).slice(0,10)===d).map(a=>({start:String(a.payload.dateTime).slice(11,16),minutes:Number(a.payload.duration)||30}));
   const b=blocks.find(x=>String(x.payload.dateFrom||'')<=d&&d<=String(x.payload.dateTo||x.payload.dateFrom||''));
   if(b){days[d]={available:false,reason:`${b.payload.type==='leave'?'On leave':b.payload.type==='holiday'?'Holiday':'Blocked'}${b.payload.reason?`: ${b.payload.reason}`:''}`,windows:[],booked};continue;}
-  const dayRows=avail.filter(r=>!r.payload.day||r.payload.day===dow);
-  if(avail.length&&!dayRows.length){days[d]={available:false,reason:`Does not work on ${dow}`,windows:[],booked};continue;}
+  const av=avail.filter(r=>r.payload.day||!r.payload.dateFrom||(String(r.payload.dateFrom)<=d&&d<=String(r.payload.dateTo||r.payload.dateFrom)));
+  const dayRows=av.filter(r=>!r.payload.day||r.payload.day===dow);
+  if(av.length&&!dayRows.length){days[d]={available:false,reason:`Does not work on ${dow}`,windows:[],booked};continue;}
   const windows:[string,string][]=dayRows.length?dayRows.map(r=>[String(r.payload.startTime||'10:00').slice(0,5),String(r.payload.endTime||'18:00').slice(0,5)]):[['10:00','19:00']];
   days[d]={available:true,windows,booked};
  }

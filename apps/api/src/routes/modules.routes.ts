@@ -9,6 +9,9 @@ import {can,permissionsFor,AREAS,ACTIONS,areaOf,clearPermissionCache} from '../s
 import {find,findAll,patchRow,SYSTEM,ACTIVE_APPT} from '../services/hooks.service';
 import {loadOne,saveRow} from '../services/store';
 import {audit} from '../services/audit.service';
+import {ensureRxTerms} from '../services/rxterms';
+import {getOrg} from '../services/orgsettings';
+import {sendMessage,smsNote} from '../services/hooks.service';
 
 const router=Router();router.use(auth);
 const wrap=(fn:(req:Request,res:Response)=>Promise<any>)=>(req:Request,res:Response,next:NextFunction)=>fn(req,res).catch((e:any)=>{
@@ -30,6 +33,94 @@ router.post('/_options/:resource/:field',wrap(async(req,res)=>{const {resource,f
 router.patch('/_options/:resource/:field',wrap(async(req,res)=>{const {resource,field}=await optGuard(req,'edit');res.json(await renameOption(resource,field,req.body?.from,req.body?.to,req.user!));}));
 router.delete('/_options/:resource/:field',wrap(async(req,res)=>{const {resource,field}=await optGuard(req,'archive');res.json(await removeOption(resource,field,String(req.query.value||''),req.user!));}));
 
+// ── find patients by what was recorded at their visits (Patients → Patient List) ──
+const lcs=(v:any)=>String(v??'').trim().toLowerCase();
+const noteLines=(v:any)=>String(v??'').split(String.fromCharCode(10)).map(x=>x.trim()).filter(x=>x&&x!=='Not recorded');
+// "Hair loss — for 7 days (patchy)" -> "Hair loss"; keeps names that really contain brackets, e.g. "Premature Ejaculation (PE)"
+const baseName=(line:string,master:Set<string>)=>{const a=line.split(' — ')[0].trim();if(master.has(lcs(a)))return a;const b=a.replace(/\s*\([^)]*\)\s*$/,'').trim();return master.has(lcs(b))?b:a;};
+const lineHas=(lines:string[],names:string[])=>names.some(n=>{const b=lcs(n);return lines.some(l=>{const a=lcs(l);return a===b||a.startsWith(b+' (')||a.startsWith(b+' —');});});
+async function patientSearchGuard(req:Request){await guard(req,'patients','view');if(!(await can(req.user!.role,'encounters','view')))throw new HttpError(403,'Your role cannot search by visit data (diagnosis, medicines, complaints, tests).');}
+
+router.get('/patients/search-options',wrap(async(req,res)=>{
+ await patientSearchGuard(req);const u=req.user as any;
+ const [terms,enc,rx,prods]=await Promise.all([ensureRxTerms(u),allRecords('encounters',u),allRecords('prescriptions',u),allRecords('products',u)]);
+ const master=(sec:string)=>terms.filter(t=>t.status==='active'&&t.payload.section===sec&&(t.payload.kind||'term')==='term').map(t=>String(t.payload.name));
+ const build=(sec:string,field:string)=>{const m=master(sec);const set=new Set(m.map(lcs));const out=new Map<string,string>(m.map(x=>[lcs(x),x]));
+  for(const e of enc)for(const l of noteLines(e.payload[field])){const n=baseName(l,set);if(n&&!out.has(lcs(n)))out.set(lcs(n),n);}
+  return [...out.values()].sort((a,b)=>a.localeCompare(b)).slice(0,600);};
+ const meds=new Map<string,string>();for(const p of prods)if(p.status==='active'&&String(p.payload.name||'').trim())meds.set(lcs(p.payload.name),String(p.payload.name).trim());
+ for(const x of rx)if(String(x.payload.medicine||'').trim()&&!meds.has(lcs(x.payload.medicine)))meds.set(lcs(x.payload.medicine),String(x.payload.medicine).trim());
+ res.json({diagnosis:build('diagnosis','diagnosis'),complaint:build('complaint','symptoms'),investigation:build('investigation','investigations'),medicine:[...meds.values()].sort((a,b)=>a.localeCompare(b)).slice(0,800)});
+}));
+
+// shared by "Search" (list), "Report" and "Analyze" on Patients → Patient List
+type FoundVisit={patientId:string;day:string;dx:string[];cc:string[];inv:string[];meds:string[]};
+async function runPatientSearch(u:any,b:any){
+ const arr=(v:any)=>(Array.isArray(v)?v:[]).map((x:any)=>String(x||'').trim()).filter(Boolean).slice(0,50);
+ const sel={diagnosis:arr(b.diagnosis),complaint:arr(b.complaint),investigation:arr(b.investigation),medicine:arr(b.medicine)};
+ const isD=(x:any)=>/^\d{4}-\d{2}-\d{2}$/.test(String(x||''));const from=isD(b.from)?String(b.from):'';const to=isD(b.to)?String(b.to):'';
+ if(from&&to&&from>to)throw new HttpError(400,'The start date must be on or before the end date.');
+ const all=b.match==='all';
+ const [enc,rx,patients]=await Promise.all([allRecords('encounters',u),allRecords('prescriptions',u),allRecords('patients',u)]);
+ const medsByEnc=new Map<string,string[]>();for(const x of rx){if(x.status==='cancelled')continue;const k=String(x.payload.encounter||'');if(!k)continue;(medsByEnc.get(k)||medsByEnc.set(k,[]).get(k)!).push(String(x.payload.medicine||''));}
+ const cats=(Object.keys(sel) as (keyof typeof sel)[]).filter(k=>sel[k].length);
+ const byName=new Map<string,any>();for(const p of patients)if(p.status!=='archived')byName.set(lcs(p.payload.name),p);
+ const found=new Map<string,{visits:number;last:string;hits:Set<string>}>();const visits:FoundVisit[]=[];
+ for(const e of enc){if(e.status==='archived')continue;const p=byName.get(lcs(e.payload.patient));if(!p)continue;
+  const day=String(e.payload.visitDate||e.created_at).slice(0,10);if((from&&day<from)||(to&&day>to))continue;
+  const meds=medsByEnc.get(e.id)||[];const dx=noteLines(e.payload.diagnosis),cc=noteLines(e.payload.symptoms),inv=noteLines(e.payload.investigations);
+  const hit:Record<string,boolean>={diagnosis:lineHas(dx,sel.diagnosis),complaint:lineHas(cc,sel.complaint),investigation:lineHas(inv,sel.investigation),medicine:sel.medicine.some(n=>meds.some(m=>lcs(m)===lcs(n)))};
+  if(cats.length&&!(all?cats.every(k=>hit[k]):cats.some(k=>hit[k])))continue;
+  const cur=found.get(p.id)||{visits:0,last:'',hits:new Set<string>()};cur.visits++;if(day>cur.last)cur.last=day;
+  if(hit.diagnosis)dx.forEach(l=>{if(lineHas([l],sel.diagnosis))cur.hits.add(l.split(' — ')[0]);});
+  if(hit.complaint)cc.forEach(l=>{if(lineHas([l],sel.complaint))cur.hits.add(l.split(' — ')[0]);});
+  if(hit.investigation)inv.forEach(l=>{if(lineHas([l],sel.investigation))cur.hits.add(l.split(' — ')[0]);});
+  if(hit.medicine)meds.filter(m=>sel.medicine.some(n=>lcs(n)===lcs(m))).forEach(m=>cur.hits.add(m));
+  found.set(p.id,cur);visits.push({patientId:p.id,day,dx,cc,inv,meds});}
+ // nothing chosen at all = everyone
+ const live=patients.filter(p=>p.status!=='archived');
+ const ids=cats.length||from||to?[...found.keys()]:live.map(p=>p.id);
+ const details:Record<string,{visits:number;last:string;matched:string}>={};for(const [id,v] of found)details[id]={visits:v.visits,last:v.last,matched:[...v.hits].slice(0,6).join(', ')};
+ return {ids,details,visits,patients:live,from,to};
+}
+router.post('/patients/search',wrap(async(req,res)=>{
+ await patientSearchGuard(req);const r=await runPatientSearch(req.user as any,req.body||{});
+ res.json({total:r.ids.length,ids:r.ids,details:r.details});
+}));
+
+router.post('/patients/analyze',wrap(async(req,res)=>{
+ await patientSearchGuard(req);const u=req.user as any;const r=await runPatientSearch(u,req.body||{});
+ const terms=(await ensureRxTerms(u)).filter(t=>t.status==='active');
+ const master=(sec:string)=>new Set(terms.filter(t=>t.payload.section===sec&&(t.payload.kind||'term')==='term').map(t=>lcs(t.payload.name)));
+ const idSet=new Set(r.ids);const byId=new Map(r.patients.map(p=>[p.id,p]));
+ const ageOf=(p:any)=>{const d=String(p?.dateOfBirth||'').slice(0,10);if(d){const bd=new Date(d+'T00:00');if(!isNaN(+bd))return Math.floor((Date.now()-+bd)/31557600000);}const n=Number(p?.age);return p?.age!==''&&p?.age!=null&&Number.isFinite(n)&&n>=0?n:null;};
+ const gender:Record<string,number>={};const bands:Record<string,number>={'0–12':0,'13–17':0,'18–59':0,'60+':0,'Not recorded':0};
+ for(const id of r.ids){const p=byId.get(id);if(!p)continue;const g=['Female','Male','Other'].includes(p.payload.gender)?p.payload.gender:'Not recorded';gender[g]=(gender[g]||0)+1;
+  const a=ageOf(p.payload);bands[a===null?'Not recorded':a<=12?'0–12':a<=17?'13–17':a<=59?'18–59':'60+']++;}
+ // visits over time: one point per day / week / month, empty buckets kept so the shape is honest
+ const days=r.visits.map(v=>v.day).sort();const lo=r.from||days[0]||'';const hi=r.to||days[days.length-1]||'';
+ let series:{unit:string;points:{key:string;visits:number}[]}={unit:'day',points:[]};
+ if(lo&&hi){const span=Math.round((Date.parse(hi)-Date.parse(lo))/864e5)+1;const unit=span<=45?'day':span<=200?'week':'month';
+  const bucket=(d:string)=>{if(unit==='day')return d;if(unit==='month')return d.slice(0,7);const t=new Date(d+'T00:00:00Z');const dow=(t.getUTCDay()+6)%7;return new Date(t.getTime()-dow*864e5).toISOString().slice(0,10);};
+  const cnt:Record<string,number>={};for(const v of r.visits)cnt[bucket(v.day)]=(cnt[bucket(v.day)]||0)+1;
+  const keys:string[]=[];let t=Date.parse(lo+'T00:00:00Z');const end=Date.parse(hi+'T00:00:00Z');while(t<=end){const k=bucket(new Date(t).toISOString().slice(0,10));if(keys[keys.length-1]!==k)keys.push(k);t+=864e5;}
+  series={unit,points:keys.slice(-60).map(k=>({key:k,visits:cnt[k]||0}))};}
+ const per=new Map<string,number>();for(const v of r.visits)per.set(v.patientId,(per.get(v.patientId)||0)+1);
+ const once=[...per.values()].filter(n=>n===1).length,repeat=[...per.values()].filter(n=>n>1).length;
+ // first ever visit inside the period = a new patient for that period
+ const firstEver=new Map<string,string>();
+ for(const e of await allRecords('encounters',u)){if(e.status==='archived')continue;const p=r.patients.find(x=>lcs(x.payload.name)===lcs(e.payload.patient));if(!p)continue;const d=String(e.payload.visitDate||e.created_at).slice(0,10);if(!firstEver.has(p.id)||d<firstEver.get(p.id)!)firstEver.set(p.id,d);}
+ const inP=(d:string)=>(!r.from||d>=r.from)&&(!r.to||d<=r.to);
+ const newPatients=[...per.keys()].filter(id=>idSet.has(id)&&firstEver.has(id)&&inP(firstEver.get(id)!)).length;
+ const tally=(pick:(v:FoundVisit)=>string[],sec:string|null,limit=10)=>{const m=sec?master(sec):new Set<string>();const c=new Map<string,{name:string;n:number}>();
+  for(const v of r.visits)for(const raw of new Set(pick(v))){const name=sec?baseName(raw,m):raw;if(!name)continue;const k=lcs(name);const x=c.get(k)||{name,n:0};x.n++;c.set(k,x);}
+  return [...c.values()].sort((a,b)=>b.n-a.n||a.name.localeCompare(b.name)).slice(0,limit);};
+ res.json({patients:r.ids.length,withVisits:per.size,visits:r.visits.length,avgVisits:per.size?Math.round(r.visits.length/per.size*10)/10:0,newPatients,returning:repeat,
+  gender:Object.entries(gender).map(([name,n])=>({name,n})).sort((a,b)=>b.n-a.n),ages:Object.entries(bands).map(([name,n])=>({name,n})),
+  series,visitsPer:{once,repeat,none:Math.max(0,r.ids.length-per.size)},
+  top:{diagnosis:tally(v=>v.dx,'diagnosis'),complaint:tally(v=>v.cc,'complaint'),medicine:tally(v=>v.meds,null),investigation:tally(v=>v.inv,'investigation')}});
+}));
+
 router.get('/appointments/availability',wrap(async(req,res)=>{
  await guard(req,'appointments','view');
  const doctor=String(req.query.doctor||''),date=String(req.query.date||today()),svcName=String(req.query.service||'');
@@ -39,19 +130,20 @@ router.get('/appointments/availability',wrap(async(req,res)=>{
  const sched=doctor?await findAll('schedules',r=>r.status==='active'&&String(r.payload.doctor).toLowerCase()===doctor.toLowerCase()):[];
  const blocked=sched.find(s=>['blocked','leave','holiday'].includes(s.payload.type)&&String(s.payload.dateFrom||'')<=date&&date<=String(s.payload.dateTo||s.payload.dateFrom||''));
  if(blocked)return res.json({slots:[],source:'blocked',message:`${doctor} is unavailable (${blocked.payload.type}${blocked.payload.reason?': '+blocked.payload.reason:''})`});
- const availableRows=sched.filter(s=>s.payload.type==='available');
+ const availableRows=sched.filter(s=>s.payload.type==='available'&&(s.payload.day||!s.payload.dateFrom||(String(s.payload.dateFrom)<=date&&date<=String(s.payload.dateTo||s.payload.dateFrom))));
  const dayRows=availableRows.filter(s=>!s.payload.day||s.payload.day===dow);
  if(doctor&&availableRows.length&&!dayRows.length)return res.json({slots:[],source:'schedule',step:Number(availableRows[0].payload.slotMinutes)||30,message:`${doctor} does not work on ${dow}. See their working hours on the Doctors page.`});
  const windows=dayRows.map(s=>[s.payload.startTime||'10:00',s.payload.endTime||'18:00']);
  const source=windows.length?'schedule':'default';if(!windows.length)windows.push(['10:00','19:00']);
  const step=requestedStep||Number(dayRows.find(s=>Number(s.payload.slotMinutes)>0)?.payload.slotMinutes)||30;
  const booked=doctor?await findAll('appointments',r=>ACTIVE_APPT.includes(r.status)&&String(r.payload.doctor).toLowerCase()===doctor.toLowerCase()&&String(r.payload.dateTime).slice(0,10)===date):[];
- const toMin=(t:string)=>+t.slice(0,2)*60+ +t.slice(3,5);const slots:any[]=[];
- for(const [a,b] of windows)for(let m=toMin(a);m+step<=toMin(b);m+=step){
+ const toMin=(t:string)=>t.slice(0,5)==='23:59'?1440:+t.slice(0,2)*60+ +t.slice(3,5);const slots:any[]=[];const seen=new Set<string>();// overlapping windows must not repeat a time
+ for(const [a,b] of windows)for(let m=toMin(a);m+step<=toMin(b);m+=step){if(seen.has(String(m)))continue;seen.add(String(m));
   const hh=`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
   const clash=booked.find(x=>{const s=toMin(String(x.payload.dateTime).slice(11,16)),e=s+(Number(x.payload.duration)||30);return m<e&&s<m+step;});
   slots.push({time:hh,available:!clash,reason:clash?`Booked: ${clash.payload.customer}`:undefined});
  }
+ slots.sort((x,y)=>x.time.localeCompare(y.time));
  res.json({slots,source,step});
 }));
 

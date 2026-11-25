@@ -13,12 +13,13 @@ export function applyTheme(o:Org){
  if(p)st.setProperty('--c-teal',p);if(a)st.setProperty('--c-gold',a);
  if(o.org_name)document.title=`${o.org_name} | CRM`;
 }
-export function setOrg(o:Org){cache={...o};applyTheme(cache);listeners.forEach(l=>l(cache!));}
+// unchanged settings must not re-render every screen that shows them
+export function setOrg(o:Org){if(cache&&JSON.stringify(cache)===JSON.stringify(o))return;cache={...o};applyTheme(cache);listeners.forEach(l=>l(cache!));}
 
 export function useOrg(enabled=true):Org{
- const [o,setO]=useState<Org>({});
+ const [o,setO]=useState<Org>(()=>cache||{});
  useEffect(()=>{if(!enabled)return;
-  if(cache)setO(cache);
+  if(cache)setO(x=>x===cache?x:cache!);
   const l=(x:Org)=>setO(x);listeners.add(l);
   api<Org>('/system/org').then(r=>setOrg(r)).catch(()=>{});return()=>{listeners.delete(l);};},[enabled]);
  return o;

@@ -115,7 +115,7 @@ export function TodayReport({doctor,refreshKey}:{doctor:string;refreshKey:number
   api<any>(`/modules/appointments?limit=500&dateField=dateTime&from=${day}&to=${day}${f}`).then(r=>setRows(r.data)).catch(()=>setRows([]));},[doctor,refreshKey,day]);
  if(!rows)return <div className='panel mb-4 text-muted text-sm'>Loading today's report…</div>;
  const c=(s:string[])=>rows.filter(r=>s.includes(r.status)).length;
- const attended=c(['completed','checked_in','in_progress']),noShow=c(['no_show']);
+ const attended=c(['completed','follow_up','checked_in','in_progress']),noShow=c(['no_show']);
  const byDoc=new Map<string,number>();rows.forEach(r=>byDoc.set(r.payload.doctor||'Unassigned',(byDoc.get(r.payload.doctor||'Unassigned')||0)+1));
  const items:[string,number|string,string][]=[['Total today',rows.length,''],['Pending',c(['pending']),'warn'],['Confirmed',c(['confirmed','rescheduled']),''],['Checked-in / in progress',c(['checked_in','in_progress']),''],['Completed',c(['completed']),'good'],['Cancelled / no-show',c(['cancelled','no_show']),'bad'],['Show rate',attended+noShow?`${Math.round(attended/(attended+noShow)*100)}%`:'—','']];
  return <div className='panel mb-4 no-print'>

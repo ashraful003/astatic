@@ -7,6 +7,12 @@ import ReceiveDelivery from './ReceiveDelivery';
 import PatientPickModal from './PatientPickModal';
 import DoctorProfile from './DoctorProfile';
 import PatientProfile from './PatientProfile';
+import PatientFinder,{FinderResult,FinderFilters,FinderView,ScreenTabs,finderStore} from './PatientFinder';
+import PatientReport from './PatientReport';
+import PatientAnalyze from './PatientAnalyze';
+import ReportQueue from './ReportQueue';
+import {printPatientReport} from '@/lib/printDoc';
+import {useOrg} from '@/lib/org';
 import PayLayout from './PayLayout';
 import LinkedRecord from './LinkedRecord';
 import {Receipt as Receipt2,Sparkles,Tag,TrendingDown,Layers,Percent,ArrowRight,Banknote,Building2,Stethoscope,Pill,Syringe,ClipboardList,Activity,Clock as Clock2,Target,Megaphone,CreditCard,Cloud,BarChart3,Plug as Plug2,Boxes,Wallet as Wallet2,AlertTriangle,TrendingUp,PhoneCall,PhoneIncoming,PhoneMissed,CalendarCheck,Timer as Timer2,Phone as PhoneIcon,MessageCircle,Mail as MailIcon,MapPin,Clock as ClockIcon,Users,List as ListIcon,Columns3,X as XIcon,Plus,Search,Download,RefreshCw,Eye,Pencil,ChevronLeft,ChevronRight,CheckCircle2,Upload,Printer,MoreHorizontal,ArrowUpDown,Zap} from 'lucide-react';
@@ -66,7 +72,7 @@ function FloatingMenu({at,onClose,children}:{at:DOMRect;onClose:()=>void;childre
 // Lives only in this tab's memory and is cleared by the full reload on logout.
 const listCache=new Map<string,{data:Row[];total:number}>();
 
-export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
+export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{open:number;onChanged:()=>void}}){
  const meta=useMeta2();const {user}=useAuth();const toast=useToast();const router=useRouter();const sp=useSearchParams();
  const res=meta.resources[sub.resource] as Resource|undefined;
  const view=sub.view||'table';const isWS=view==='workspace';const isFU=view==='followups';const isCL=view==='calllog';const isPR=view==='productlist';const isHUB=view==='hub';const isAP=view==='applist';const isDS=view==='docschedule';const isQU=view==='queue';const isPT=view==='patientlist';const isCR=view==='clinical';const isDC=view==='doctors';const isSV=view==='servicelist';const isPK=view==='packagelist';const isBT=view==='batchlist';const isSU=view==='supplierlist';const isIV=view==='invlist';const isPY=view==='paylist';const isRF=view==='reflist';const isUS=view==='userlist';const isDB=view==='daybook';const isPO=view==='polist';const isGR=view==='goodsrecv';const isMV=view==='movelist';const isTR=view==='translist';const isLG=view==='ledger';const isMB=view==='memberlist';const isSC=view==='svccats';const isPH=view==='pricehist';const isSP=view==='svcperf';const isCust=sub.resource==='customers';
@@ -94,7 +100,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const loadDc=useCallback(()=>{if(!isDC)return;if(meta.can('schedules','view'))api<any>('/modules/schedules?limit=1000').then(r=>setDcSched(r.data)).catch(()=>{});if(meta.can('appointments','view'))api<any>('/modules/appointments?limit=1000').then(r=>setDcAppt(r.data)).catch(()=>{});},[isDC,meta.loaded]);
  const [crPersonF,setCrPersonF]=useState('');const [crStat,setCrStat]=useState('');const [crWhen,setCrWhen]=useState<'all'|'today'|'7'|'30'>('all');const [crShow,setCrShow]=useState(30);
  useEffect(()=>{setCrStat('');setCrPersonF('');setCrWhen('all');setCrShow(30);},[sub.slug]);
- const [ptGender,setPtGender]=useState('');const [ptBloodF,setPtBloodF]=useState('');const [ptStat,setPtStat]=useState('');const [ptAgeF,setPtAgeF]=useState('');const [ptFlag,setPtFlag]=useState<''|'allergy'|'alert'|'history'>('');const [ptShow,setPtShow]=useState(24);
+ const [ptGender,setPtGender]=useState('');const [ptBloodF,setPtBloodF]=useState('');const [ptStat,setPtStat]=useState('');const [ptAgeF,setPtAgeF]=useState('');const [ptFlag,setPtFlag]=useState<''|'allergy'|'alert'|'history'>('');const [ptShow,setPtShow]=useState(24);const [ptMatch,setPtMatch]=useState<FinderResult|null>(finderStore.result);const ptScreen:FinderView=sub.slug==='patient-report'?'report':sub.slug==='patient-analyze'?'analyze':'list';const [ptApplied,setPtApplied]=useState<FinderFilters|null>(finderStore.applied);const ptFilters=useRef<FinderFilters>({from:'',to:'',diagnosis:[],medicine:[],complaint:[],investigation:[],all:false});const orgInfo=useOrg(true);
  const [quDoc,setQuDoc]=useState('');const [quSvc,setQuSvc]=useState('');const [quWhen,setQuWhen]=useState<'today'|'all'>('today');
  const [dsDoc,setDsDoc]=useState('');const [dsKind,setDsKind]=useState('');const [dsDay,setDsDay]=useState('');const [dsNames,setDsNames]=useState<string[]>([]);
  const [apDoc,setApDoc]=useState('');const [apSvc,setApSvc]=useState('');const [apSrc,setApSrc]=useState('');const [apStat,setApStat]=useState('');const [apWhen,setApWhen]=useState<'all'|'today'|'tomorrow'|'week'|'month'>('all');const [apShow,setApShow]=useState(40);
@@ -131,7 +137,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  },[meta]);
  const refreshLookups=()=>{lookupCache.current={};needLookups(form&&res?res.fields:(act?.action.inputs||[]));};
  const limit=isWS||isFU||isCL||isPR||isHUB||isAP||isDS||isQU||isPT||isCR||isDC||isSV||isSC||isPH||isSP||isPK||isLG||isMB||isBT||isMV||isTR||isSU||isPO||isGR||isIV||isPY||isRF||isUS?1000:view==='table'?20:view==='gallery'?60:1000;
- const bump=()=>setTick(t=>t+1);
+ const bump=()=>{setTick(t=>t+1);embed?.onChanged();};
  useLive(()=>{if(!form&&!act&&!detail&&!importOpen)bump();},30000);
  useEffect(()=>{loadDc()},[loadDc,tick]);
  useEffect(()=>{loadPo()},[loadPo,tick]);
@@ -149,7 +155,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const apLookups=apForm?{...lookups,service:fmSvcs}:lookups;
  // Patient Name is typed (no customer dropdown); Patient ID is set from the found patient and cannot be edited
  const apLookupRes=useMemo(()=>{if(!apForm)return lookupRes;const {customer:_c,...rest}=lookupRes;return rest;},[apForm,lookupRes]);
- const apFixed=apForm?['patientId']:undefined;
+ const apFixed=apForm?(user?.role==='doctor'?['patientId','doctor']:['patientId']):undefined;
  const areaFrom=(addr:string)=>{const opts=meta.optionsFor('appointments','area');const a=addr.toLowerCase();return opts.find(o=>a.includes(o.toLowerCase()))||'';};
  const apLocked=apForm&&!fmDoc?{service:fmTyped?'Pick the doctor from the list':'Choose the doctor first'}:undefined;
  const apHints=apForm&&fmDoc&&apSvcList?{service:fmSvcs.length?`${fmSvcs.length} service${fmSvcs.length>1?'s':''} offered by ${fmDoc}`:`${fmDoc} has no services yet. Add this doctor to a service under Services.`}:undefined;
@@ -181,6 +187,8 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const editable=(r:Row)=>!!res&&!res.immutable&&canDo('edit')&&!(res.lockedStatuses?.includes(r.status)&&!res.lockedAllow?.length&&false);
 
  const opened=useRef(false);
+ // embedded in Appointments → Report: the "Create Appointment" button opens the patient search, then the form, right there
+ useEffect(()=>{if(!embed||!embed.open||!res||!meta.loaded)return;if(!canDo('create')){toast.push('err','No permission to create appointments');return;}if(meta.can('patients','view'))setPickPatient(true);else setForm({mode:'create',values:{},dirty:false});},[embed?.open]);
  useEffect(()=>{if(!res||opened.current||!meta.loaded)return;
   // ?pick=1 (from Appointments → Report "Create Appointment"): start with the patient search
   if(sp.get('pick')==='1'&&res.key==='appointments'&&canDo('create')){opened.current=true;if(meta.can('patients','view'))setPickPatient(true);else setForm({mode:'create',values:{},dirty:false});return;}
@@ -236,7 +244,8 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   else if(row)params.set('q',titleOf(row));
   router.push(`/module/${modKey}/${target}${params.toString()?`?${params}`:''}`);
  };
- const openForm=(mode:'create'|'edit',row?:Row,preset:Record<string,any>={})=>{setFormErr('');setForm({mode,row,values:mode==='edit'&&row?{...row.payload}:{...preset},dirty:false});};
+ // a doctor books only into their own diary: the doctor is fixed to them
+ const openForm=(mode:'create'|'edit',row?:Row,preset:Record<string,any>={})=>{setFormErr('');const own=mode==='create'&&res?.key==='appointments'&&user?.role==='doctor'&&user?.name?{doctor:String(user.name)}:{};setForm({mode,row,values:mode==='edit'&&row?{...row.payload}:{...preset,...own},dirty:false});};
  const startAction=(a:Action,row:Row|null,ids?:string[])=>{
   setMenu('');setFormErr('');
   if(a.client==='create'&&res.key==='prescriptions'&&rxForm){setNewRx({encounter:null});return;}
@@ -330,9 +339,9 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
 
  const bar=<div className='flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 no-print'>
   <div><div className='text-xs text-gold uppercase tracking-[.18em]'>{mod.label}</div><h2 className='text-2xl font-semibold mt-1'>{sub.label}</h2>{sub.help&&<p className='text-sm text-muted mt-1 max-w-2xl'>{sub.help}</p>}</div>
-  <div className='flex flex-wrap gap-2'>{(view==='orgsetup'?[]:pageActions).map((a,i)=>{const create=a.client==='create'&&!res.noCreate;return <button key={a.key} onClick={()=>startAction(a,null)} className={(i===0||a.tone==='primary')&&a.client!=='export'?'btn-primary':'btn-outline'}>{a.client==='create'||a.key==='invite'||a.key==='open'?<Plus size={15}/>:a.client==='import'?<Upload size={14}/>:a.client==='export'?<Download size={14}/>:a.client==='print'?<Printer size={14}/>:null}{a.label}{create?'':''}</button>})}
+  {!(isPT&&sub.slug==='patient-report')&&<div className='flex flex-wrap gap-2'>{(view==='orgsetup'?[]:pageActions).map((a,i)=>{const create=a.client==='create'&&!res.noCreate;return <button key={a.key} onClick={()=>startAction(a,null)} className={(i===0||a.tone==='primary')&&a.client!=='export'?'btn-primary':'btn-outline'}>{a.client==='create'||a.key==='invite'||a.key==='open'?<Plus size={15}/>:a.client==='import'?<Upload size={14}/>:a.client==='export'?<Download size={14}/>:a.client==='print'?<Printer size={14}/>:null}{a.label}{create?'':''}</button>})}
    {isWS&&sub.resource==='leads'&&mod.submodules.some(x=>x.slug==='distribute'&&(!x.roles||user?.role==='super_admin'||x.roles.includes(user?.role||'')))&&<button className='btn-outline' onClick={()=>router.push(`/module/${mod.key}/distribute`)}><Users size={14}/> Distribute</button>}
-   {view!=='orgsetup'&&<button className='btn-outline' onClick={bump}><RefreshCw size={14}/> Refresh</button>}</div></div>;
+   {view!=='orgsetup'&&<button className='btn-outline' onClick={bump}><RefreshCw size={14}/> Refresh</button>}</div>}</div>;
 
  const extra=view==='analytics'?<AnalyticsView res={res} sub={sub} refreshKey={tick}/>
   :view==='availability'?<AvailabilityView onPick={p=>{const a=meta.resources.appointments;if(!meta.can('appointments','create')){toast.push('err','No permission to create appointments');return;}void a;openForm('create',undefined,{doctor:p.doctor,dateTime:p.dateTime,service:p.service});}}/>
@@ -656,7 +665,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const apMissed=apCnt('cancelled')+apCnt('no_show');
  const apAny=!!(q||apDoc||apSvc||apSrc||apWhen!=='all'||apStat);
  const apClear=()=>{setQ('');setApDoc('');setApSvc('');setApSrc('');setApWhen('all');setApStat('');};
- const AP_ST:Record<string,[string,string,string]>={pending:['Pending','#B7791F','#FDF3DC'],confirmed:['Confirmed','#1F6F8B','#E3F1F7'],checked_in:['Checked in','#6B46C1','#EEE8FA'],in_progress:['In progress','#2B6CB0','#E3EEFB'],completed:['Completed','#2F855A','#E4F4EA'],cancelled:['Cancelled','#C53030','#FCE8E8'],rescheduled:['Rescheduled','#66757A','#EEF1F2'],no_show:['No show','#9B2C2C','#F9E3E3']};
+ const AP_ST:Record<string,[string,string,string]>={pending:['Pending','#B7791F','#FDF3DC'],confirmed:['Confirmed','#1F6F8B','#E3F1F7'],checked_in:['Checked in','#6B46C1','#EEE8FA'],in_progress:['In progress','#2B6CB0','#E3EEFB'],completed:['Completed','#2F855A','#E4F4EA'],follow_up:['Follow-up','#0F6FA8','#E1F1FA'],cancelled:['Cancelled','#C53030','#FCE8E8'],rescheduled:['Rescheduled','#66757A','#EEF1F2'],no_show:['No show','#9B2C2C','#F9E3E3']};
  const AP_NEXT:Record<string,[string,string]>={pending:['confirm','Confirm'],rescheduled:['confirm','Confirm'],confirmed:['check_in','Check in'],checked_in:['start_consultation','Start'],in_progress:['complete','Complete']};
  const apTitle=(d:string)=>{if(d===todayS)return 'Today';const t=new Date(nowD);t.setDate(nowD.getDate()+1);if(d===`${t.getFullYear()}-${pad2(t.getMonth()+1)}-${pad2(t.getDate())}`)return 'Tomorrow';const y=new Date(nowD);y.setDate(nowD.getDate()-1);if(d===`${y.getFullYear()}-${pad2(y.getMonth()+1)}-${pad2(y.getDate())}`)return 'Yesterday';return d?new Date(d+'T00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):'No date';};
  const apShown=apRows.slice(0,apShow);const apGroups:[string,Row[]][]=[];apShown.forEach(r=>{const d=apDay(r);const g=apGroups[apGroups.length-1];if(g&&g[0]===d)g[1].push(r);else apGroups.push([d,[r]]);});
@@ -794,34 +803,28 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
  const ptList=(v:any)=>String(v||'').split(/[,;\n]/).map(x=>x.trim()).filter(x=>x&&!/^(none|no|nil|n\/a|nka|-)(?![a-z])/i.test(x));
  const ptBands:[string,string,(a:number)=>boolean][]=[['child','Child (0–12)',a=>a<=12],['teen','Teen (13–17)',a=>a>=13&&a<=17],['adult','Adult (18–59)',a=>a>=18&&a<=59],['senior','Senior (60+)',a=>a>=60]];
  const ptBlood=[...new Set(ptAll.map(r=>String(r.payload.bloodGroup||'').trim()).filter(Boolean))].sort();
- const ptScope=ptAll.filter(r=>(!ptGender||r.payload.gender===ptGender)&&(!ptBloodF||String(r.payload.bloodGroup||'').trim()===ptBloodF)&&(!ptStat||r.status===ptStat)
-  &&(!ptAgeF||(()=>{const a=ptAge(r);const b=ptBands.find(x=>x[0]===ptAgeF);return a!==null&&!!b&&b[2](a);})())
-  &&(!ptFlag||(ptFlag==='allergy'?ptList(r.payload.allergies).length>0:ptFlag==='alert'?!!String(r.payload.alerts||'').trim():!!String(r.payload.medicalHistory||'').trim()&&!/^(none|no|nil|n\/a|-)(?![a-z])/i.test(String(r.payload.medicalHistory||'').trim())))
-  &&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase())));
+ const ptIds=ptMatch?new Set(ptMatch.ids):null;
+ const ptScope=ptAll.filter(r=>(!ptIds||ptIds.has(r.id))&&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase())));
  // newest patient first (last added = position 1); same moment → by name
  const ptRows=[...ptScope].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))||String(a.payload.name).localeCompare(String(b.payload.name)));
  const ptMonth=ptAll.filter(r=>String(r.created_at).slice(0,7)===todayS.slice(0,7)).length;
  const ptAllergy=ptAll.filter(r=>ptList(r.payload.allergies).length>0).length;const ptAlert=ptAll.filter(r=>!!String(r.payload.alerts||'').trim()).length;
- const ptAny=!!(q||ptGender||ptBloodF||ptStat||ptAgeF||ptFlag);
+ const ptAny=!!(q||ptMatch);
  const ptClear=()=>{setQ('');setPtGender('');setPtBloodF('');setPtStat('');setPtAgeF('');setPtFlag('');};
  const ptShown=ptRows.slice(0,ptShow);
+ const ptSummary=():string[]=>{const f=ptApplied;const sum:string[]=[];if(!f)return sum;
+  if(f.from||f.to)sum.push('Period: '+(f.from||'…')+' to '+(f.to||'…'));
+  ([['Diagnosis',f.diagnosis],['Medicine',f.medicine],['Chief complaints',f.complaint],['Investigations',f.investigation]] as [string,string[]][]).forEach(([l,v])=>{if(v.length)sum.push(l+': '+v.join(', '));});
+  if([f.diagnosis,f.medicine,f.complaint,f.investigation].filter(v=>v.length).length>1)sum.push('Match: '+(f.all?'all selected categories':'any selected category'));
+  return sum;};
+ const ptPlain=ptRows.map(r=>{const p=r.payload;const d=ptMatch?.details[r.id];const a=ptAge(r);return {code:String(p.patientCode||''),name:String(p.name||''),age:a!==null?String(a):'',gender:String(p.gender||''),phone:String(p.phone||''),visits:d?String(d.visits):'',last:d?d.last:'',matched:d?d.matched:''};});
+ const ptReport=()=>{if(!printPatientReport(ptPlain,ptSummary(),String((orgInfo as any).org_name||''),user?.email))toast.push('err','Pop-up blocked. Allow pop-ups for this site to print the report.');};
  const ptSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
  const GCOL:Record<string,string>={Female:'#B5547A',Male:'#2B6CB0',Other:'#6B8E9B'};
  const bookAct=res?.actions.find(a=>a.key==='book');
  const ptView=!isPT?null:<div className='space-y-5'>
-  <div className='grid grid-cols-2 lg:grid-cols-4 gap-3'>{([[Users,'Patients',ptAll.length,`${ptMonth} new this month`,'#17343B',''],[AlertTriangle,'With allergies',ptAllergy,'check before treatment','#C53030','allergy'],[AlertTriangle,'With alerts',ptAlert,'special care notes','#B7791F','alert'],[CheckCircle2,'Showing',ptRows.length,ptAny?'matching your filters':'everyone','#2F855A','']] as any[]).map(([I,l,v,h,c,go])=>{const Tag:any=go?'button':'div';return <Tag key={l} onClick={go?()=>setPtFlag(ptFlag===go?'':go):undefined} className={`text-left bg-white rounded-2xl border px-4 py-3.5 flex items-center gap-3 ${go?'hover:shadow-md transition cursor-pointer':''} ${go&&ptFlag===go?'border-teal ring-2 ring-teal/15':'border-slate-100'}`}><span className='w-10 h-10 rounded-xl grid place-items-center shrink-0' style={{background:`${c}1a`,color:c}}><I size={18}/></span><div className='min-w-0'><p className='text-[12px] text-muted'>{l}</p><p className='text-xl font-semibold leading-tight'>{v}</p><p className='text-[11.5px] text-muted truncate'>{h}</p></div></Tag>;})}</div>
-
-  <div className='bg-white rounded-2xl border border-slate-100 p-4 space-y-3 no-print'>
-   <div className='flex flex-wrap items-center gap-2'>
-    <div className='relative flex-1 min-w-[200px] max-w-sm'><Search size={15} className='absolute left-3.5 top-2.5 text-muted'/><input aria-label='Search patients' className='w-full rounded-full bg-white border border-slate-200 pl-9 pr-3 py-2 text-[13px] outline-none focus:border-teal' placeholder='Search name, phone, code, allergy…' value={q} onChange={e=>setQ(e.target.value)}/></div>
-    <select aria-label='Gender' className={ptSel} value={ptGender} onChange={e=>setPtGender(e.target.value)}><option value=''>Any gender</option><option>Female</option><option>Male</option><option>Other</option></select>
-    <select aria-label='Age' className={ptSel} value={ptAgeF} onChange={e=>setPtAgeF(e.target.value)}><option value=''>Any age</option>{ptBands.map(b=><option key={b[0]} value={b[0]}>{b[1]}</option>)}</select>
-    <select aria-label='Blood group' className={ptSel} value={ptBloodF} onChange={e=>setPtBloodF(e.target.value)}><option value=''>Any blood group</option>{ptBlood.map(b=><option key={b}>{b}</option>)}</select>
-    <select aria-label='Status' className={ptSel} value={ptStat} onChange={e=>setPtStat(e.target.value)}><option value=''>Any status</option><option value='active'>Active</option><option value='inactive'>Inactive</option></select>
-    {ptAny&&<button className='text-[13px] text-teal hover:underline inline-flex items-center gap-1' onClick={ptClear}><XIcon size={13}/> Clear filters</button>}</div>
-   <div className='inline-flex rounded-full bg-slate-50 border border-slate-200 p-1' role='group' aria-label='Medical notes'>{([['','All patients'],['allergy','Has allergies'],['alert','Has alerts'],['history','Has medical history']] as const).map(([k,l])=><button key={k||'all'} onClick={()=>setPtFlag(k)} aria-pressed={ptFlag===k} className={`px-3.5 py-1 rounded-full text-[12.5px] transition ${ptFlag===k?'bg-teal text-white shadow-sm':'text-muted hover:text-ink'}`}>{l}</button>)}</div>
-  </div>
-
+  {ptScreen!=='report'&&<PatientFinder shown={ptScreen==='list'?ptShown.length:ptRows.length} total={ptRows.length} view={ptScreen} onResult={(x,f)=>{setPtMatch(x);setPtApplied(x?f:null);setPtShow(24);}} filtersRef={ptFilters}/>}
+  {ptScreen==='report'?<ReportQueue/>:ptScreen==='analyze'?<PatientAnalyze filters={ptApplied} summary={ptSummary()}/>:<>
   {loading&&!rowsRaw.length?<div className='grid md:grid-cols-2 gap-4'>{[0,1,2,3].map(i=><div key={i} className='h-56 rounded-3xl bg-white border border-slate-100 animate-pulse'/>)}</div>
   :ptRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{ptAny?'No patients match these filters.':'No patients yet. Patients are added when a lead or customer becomes a patient, or with Import Excel.'}</div>
   :<div className='grid md:grid-cols-2 gap-4'>{ptShown.map(r=>{const p=r.payload;const age=ptAge(r);const g=String(p.gender||'');const gc=GCOL[g]||'#17343B';const al=ptList(p.allergies);const alert_=String(p.alerts||'').trim();const hist0=String(p.medicalHistory||'').trim();const hist=/^(none|no|nil|n\/a|-)(?![a-z])/i.test(hist0)?'':hist0;
@@ -836,11 +839,13 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
      {alert_&&<p className='text-[12.5px] rounded-xl bg-amber-50 text-amber-900 px-3 py-2 flex items-start gap-2'><AlertTriangle size={14} className='mt-0.5 shrink-0'/><span className='line-clamp-2'>{alert_}</span></p>}
      {al.length>0?<div className='flex flex-wrap items-center gap-1.5'><span className='text-[11.5px] text-muted mr-0.5'>Allergies</span>{al.slice(0,4).map(a=><span key={a} className='text-[12px] rounded-full px-2.5 py-0.5 bg-red-50 text-red-700'>{a}</span>)}{al.length>4&&<span className='text-[12px] text-muted'>+{al.length-4}</span>}</div>:<p className='text-[12px] text-muted'>No known allergies</p>}
      {hist?<p className='text-[12.5px] text-slate-600 line-clamp-2'><span className='text-muted'>History: </span>{hist}</p>:<p className='text-[12px] text-muted'>No medical history noted yet</p>}</div>
+    {ptMatch?.details[r.id]&&<p className='mt-3 text-[12.5px] text-slate-700 line-clamp-2'><span className='text-muted'>Last visit {ptMatch.details[r.id].last} · {ptMatch.details[r.id].visits} visit{ptMatch.details[r.id].visits===1?'':'s'}{ptMatch.details[r.id].matched?': ':''}</span>{ptMatch.details[r.id].matched}</p>}
     <footer className='flex items-center gap-2 mt-4 pt-4 border-t border-slate-100'>
      <button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>setDetail(r)}><Eye size={13}/> Profile & history</button>
      {bookAct&&meta.allowed(res!.key,bookAct)&&<button className='btn-primary !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>startAction(bookAct,r)}><CalendarCheck size={13}/> Book</button>}
      <span className='ml-auto flex items-center gap-1 no-print'>{editable(r)&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></footer></article>;})}</div>}
   {ptRows.length>ptShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setPtShow(n=>n+24)}>Show more ({ptRows.length-ptShow} left)</button></div>}
+  </>}
  </div>;
 
  const crKind=sub.slug==='diagnosis'?'diagnosis':sub.slug==='consultation'?'consultation':sub.resource;
@@ -1570,7 +1575,7 @@ export default function ResourcePage({mod,sub}:{mod:Mod;sub:Sub}){
   :view==='calendar'?<>{res.key==='appointments'&&<TodayReport doctor={calDoctor} refreshKey={tick}/>}<CalendarView res={res} rows={rows} dateField={sub.dateField||res.dateField||''} onRange={(f,t)=>setRange(r=>r[0]===f&&r[1]===t?r:[f,t])} onOpen={setDetail} filters={calendarFilters} columns={calDoctor?[calDoctor]:doctors} onSlot={(dt,doc)=>{if(canDo('create')&&!res.noCreate)openForm('create',undefined,{[sub.dateField||res.dateField||'']:dt,...((doc||calDoctor)?{doctor:doc||calDoctor}:{})})}}/></>
   :view==='gallery'?<GalleryView res={res} rows={rows} onOpen={setDetail}/>:tableView);
 
- return <div>{bar}{res.key==='customerpackages'&&view==='table'&&layout==='table'&&<div className='mb-3 no-print'>{layoutToggle}</div>}{main}
+ return <div>{!embed&&<>{isPT&&<div className='mb-5'><ScreenTabs active={ptScreen}/></div>}{bar}{res.key==='customerpackages'&&view==='table'&&layout==='table'&&<div className='mb-3 no-print'>{layoutToggle}</div>}{main}</>}
 
  {form&&<Modal title={`${form.mode==='create'?'Create':'Edit'} ${res.singular.toLowerCase()}`} eyebrow={res.label} onClose={closeForm}>
   <form onSubmit={saveForm} className='p-6'><FormFields lookups={apLookups} locked={apLocked} hints={apHints} fixed={apFixed} resourceKey={res.key} lookupRes={apLookupRes} onLookupChanged={refreshLookups} schedule={res.key==='appointments'&&String(form.values.doctor||'').trim()?{doctor:String(form.values.doctor),duration:Number(form.values.duration)||30,exclude:form.row?.id}:undefined} fields={formList(res.fields)} values={form.values} onChange={(k,v)=>setForm(f=>{if(!f)return f;const values={...f.values,[k]:v};

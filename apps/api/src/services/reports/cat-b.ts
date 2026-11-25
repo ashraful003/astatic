@@ -4,7 +4,7 @@ import {IV,PAID,DONE,invLines,visitsMap,doctorRevenue,setting,svcPrice,nm,dateOf
 
 const apCols=[col('customer','Customer'),col('service','Service'),col('doctor','Doctor'),col('dateTime','Date & time'),col('source','Source'),col('status','Status','status')];
 const byStatus=(s:string[])=>(rs:Row[])=>rs.filter(r=>s.includes(r.status)).length;
-const apMetrics=[cnt('Appointments','total'),M('confirmed','Confirmed',byStatus(['confirmed','checked_in','in_progress','completed'])),M('completed','Completed',byStatus(['completed'])),M('cancelled','Cancelled',byStatus(['cancelled'])),M('noshow','No-show',byStatus(['no_show']))];
+const apMetrics=[cnt('Appointments','total'),M('confirmed','Confirmed',byStatus(['confirmed','checked_in','in_progress','completed','follow_up'])),M('completed','Completed',byStatus(['completed','follow_up'])),M('cancelled','Cancelled',byStatus(['cancelled'])),M('noshow','No-show',byStatus(['no_show']))];
 const apGroup=(key:string,title:string,by:(r:Row)=>string,label:string,cat='appointment')=>G(key,cat,title,'appointments','appointments',{label,by,metrics:[...apMetrics,M('rate','Completion %',rs=>pc(byStatus(['completed'])(rs),rs.length),'pct','avg'),M('ns','No-show %',rs=>pc(byStatus(['no_show'])(rs),rs.length),'pct','avg')],chartY:['total','completed']});
 const apSeries=(key:string,title:string,g:'day'|'week'|'month',span:number)=>S(key,'appointment',title,'appointments',g,[{res:'appointments',metrics:apMetrics}],{chartY:['total','completed'],chartType:'bar',span});
 const apList=(key:string,title:string,st:string[],extraCols:any[]=[],extra?:(r:Row)=>Record<string,any>)=>L(key,'appointment',title,'appointments','appointments',[...apCols,...extraCols],{where:r=>st.includes(r.status),pie:'doctor',sort:(a,b)=>T(a.payload.dateTime).localeCompare(T(b.payload.dateTime)),extra});
@@ -13,8 +13,8 @@ add(
  apGroup('apt-doctor','Doctor-wise Appointment Report',r=>nm(r.payload.doctor),'Doctor'),apGroup('apt-service','Service-wise Appointment Report',r=>nm(r.payload.service),'Service'),apGroup('apt-source','Source-wise Appointment Report',r=>nm(r.payload.source),'Source'),
  apList('apt-confirmed','Confirmed Appointment Report',['confirmed','checked_in','in_progress']),apList('apt-pending','Pending Appointment Report',['pending']),
  apList('apt-cancelled','Cancelled Appointment Report',['cancelled'],[col('cancelReason','Reason')]),
- apList('apt-rescheduled','Rescheduled Appointment Report',['rescheduled','confirmed','pending','completed'],[col('times','Times rescheduled','num'),col('original','Original date')],r=>({times:(r.payload.rescheduleHistory||[]).length,original:T((r.payload.rescheduleHistory||[]).slice(-1)[0]?.from||'')})),
- apList('apt-noshow','No-show Report',['no_show']),apList('apt-completed','Completed Appointment Report',['completed']),
+ apList('apt-rescheduled','Rescheduled Appointment Report',['rescheduled','confirmed','pending','completed','follow_up'],[col('times','Times rescheduled','num'),col('original','Original date')],r=>({times:(r.payload.rescheduleHistory||[]).length,original:T((r.payload.rescheduleHistory||[]).slice(-1)[0]?.from||'')})),
+ apList('apt-noshow','No-show Report',['no_show']),apList('apt-completed','Completed Appointment Report',['completed','follow_up']),
  {key:'apt-utilization',cat:'appointment',title:'Appointment Utilization Report',perm:'appointments',span:14,run:async c=>{
   await c.need('appointments','schedules','staff');const days:string[]=[];for(let d=c.f.from;d<=c.f.to&&days.length<400;d=addDays(d,1))days.push(d);
   const docs=c.all('staff').filter(s=>s.payload.role==='doctor'&&s.status!=='inactive').map(s=>T(s.payload.name));const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];

@@ -6,7 +6,18 @@ export function apiBase(){
  return CONFIGURED;
 }
 export class ApiError extends Error{data:any;status:number;constructor(m:string,status:number,data:any){super(m);this.data=data;this.status=status;}}
-export async function api<T=any>(path:string,options:RequestInit={}):Promise<T>{
+const inflight=new Map<string,Promise<any>>();const recent=new Map<string,{at:number;body:any}>();
+const copy=(b:any)=>b===undefined||b===null?b:typeof structuredClone==='function'?structuredClone(b):JSON.parse(JSON.stringify(b));
+// pages, the header and the bell ask for the same data at the same moment: send it once
+export function api<T=any>(path:string,options:RequestInit={}):Promise<T>{
+ const method=String(options.method||'GET').toUpperCase();
+ if(method!=='GET'||options.signal){recent.clear();return request<T>(path,options);}
+ const hit=recent.get(path);if(hit&&Date.now()-hit.at<3000)return Promise.resolve(copy(hit.body));
+ const live=inflight.get(path);if(live)return live.then(copy);
+ const p=request<T>(path,options).then(b=>{recent.set(path,{at:Date.now(),body:b});return b;}).finally(()=>{inflight.delete(path);});
+ inflight.set(path,p);return p.then(copy);
+}
+async function request<T=any>(path:string,options:RequestInit={}):Promise<T>{
  const headers:Record<string,string>={'Content-Type':'application/json','X-Requested-With':'revere',...(options.headers as any||{})};
  let response:Response;
  try{response=await fetch(`${apiBase()}${path}`,{...options,headers,credentials:'include',cache:'no-store'});}
