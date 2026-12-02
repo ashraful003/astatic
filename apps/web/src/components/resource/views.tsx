@@ -1,6 +1,6 @@
 'use client';
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
-import {ChevronLeft,ChevronRight,Printer,Upload,GitMerge,Save,Download,Image as ImageIcon} from 'lucide-react';
+import {ChevronLeft,ChevronRight,ChevronsLeft,ChevronsRight,Crosshair,Eye,EyeOff,Printer,Upload,GitMerge,Save,Download,Image as ImageIcon} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useMeta,Resource,Row,Sub} from '@/lib/meta';
 import {money,pretty,tone,titleCase,downloadCsv,fmtDate} from '@/lib/format';
@@ -26,7 +26,9 @@ export function KanbanView({res,rows,onOpen,onMove,renderMenu}:{res:Resource;row
 
 const iso=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const addDays=(d:Date,n:number)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x;};
-export function CalendarView({res,rows,dateField,onRange,onOpen,onSlot,filters,columns}:{res:Resource;rows:Row[];dateField:string;onRange:(from:string,to:string)=>void;onOpen:(r:Row)=>void;onSlot:(dt:string,doctor?:string)=>void;filters?:React.ReactNode;columns?:string[]}){
+export function CalendarView({res,rows:allRows,dateField,onRange,onOpen,onSlot,filters,columns,summary,extra}:{res:Resource;rows:Row[];dateField:string;onRange:(from:string,to:string)=>void;onOpen:(r:Row)=>void;onSlot:(dt:string,doctor?:string)=>void;filters?:React.ReactNode;columns?:string[];summary?:React.ReactNode;extra?:React.ReactNode}){
+ const [showOff,setShowOff]=useState(false);const [showSum,setShowSum]=useState(false);
+ const rows=useMemo(()=>res.key==='appointments'&&!showOff?allRows.filter(r=>!['cancelled','no_show'].includes(r.status)):allRows,[allRows,showOff,res.key]);
  const [mode,setMode]=useState<'day'|'week'|'month'>(res.key==='appointments'?'day':'month');const [cursor,setCursor]=useState(()=>new Date());
  const range=useMemo(()=>{
   if(mode==='day')return [iso(cursor),iso(cursor)];
@@ -44,11 +46,29 @@ export function CalendarView({res,rows,dateField,onRange,onOpen,onSlot,filters,c
  const label=mode==='month'&&!rolling?cursor.toLocaleDateString('en-GB',{month:'long',year:'numeric'}):mode!=='day'?`${fmtDate(range[0])} – ${fmtDate(range[1])}`:fmtDate(iso(cursor));
  const time=(r:Row)=>String(r.payload[dateField]||'').slice(11,16);
  const chip=(r:Row)=><button key={r.id} onClick={e=>{e.stopPropagation();onOpen(r)}} title={`${titleOf(res,r)} — ${pretty(r.status)}`} className={`w-full text-left truncate text-[11px] rounded-md px-1.5 py-0.5 mb-0.5 border ${tone(r.status)==='good'?'bg-green-50 border-green-100 text-green-800':tone(r.status)==='bad'?'bg-red-50 border-red-100 text-red-700':tone(r.status)==='warn'?'bg-amber-50 border-amber-100 text-amber-800':'bg-slate-50 border-slate-100'}`}>{time(r)&&<b>{time(r)} </b>}{titleOf(res,r)}</button>;
- return <div className='panel'>
-  <div className='flex flex-wrap items-center gap-2 justify-between mb-4 no-print'>
+ const pab=res.key==='appointments';const longDay=cursor.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+ return <div className={pab?'':'panel'}>
+  {pab&&<><div className='no-print mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5'>
+   <div className='flex items-center gap-3'>
+    <button type='button' role='switch' aria-checked={showOff} onClick={()=>setShowOff(v=>!v)} title={showOff?'Hide cancelled and no-show':'Show cancelled and no-show'} className='inline-flex items-center gap-2 text-[12.5px] text-slate-600'><span className={`relative h-6 w-11 rounded-full transition ${showOff?'bg-[#1E9BD7]':'bg-slate-300'}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${showOff?'left-[22px]':'left-0.5'}`}/></span><span className='hidden sm:inline'>Cancelled</span></button>
+    <button type='button' aria-pressed={showSum} onClick={()=>setShowSum(v=>!v)} title={showSum?"Hide today's report":"Show today's report"} className='grid h-8 w-8 place-items-center rounded-full text-[#1E9BD7] hover:bg-[#E8F5FC]'>{showSum?<EyeOff size={17}/>:<Eye size={17}/>}</button>
+    {filters}</div>
+   <div className='flex items-center justify-center gap-1'>
+    <button className='grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100' aria-label={mode==='day'?'Previous day':'Previous'} onClick={()=>step(-1)}><ChevronLeft size={18}/></button>
+    <button className='grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100' aria-label='Back one week' onClick={()=>setCursor(c=>addDays(c,-7))}><ChevronsLeft size={18}/></button>
+    <label className='relative cursor-pointer rounded-lg px-3 py-1 text-[15px] font-semibold text-slate-800 hover:bg-slate-50'>{mode==='day'?longDay:label}<input type='date' aria-label='Go to date' value={iso(cursor)} onChange={e=>{if(e.target.value)setCursor(new Date(e.target.value+'T00:00'));}} className='absolute inset-0 cursor-pointer opacity-0'/></label>
+    <button className='grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100' aria-label='Forward one week' onClick={()=>setCursor(c=>addDays(c,7))}><ChevronsRight size={18}/></button>
+    <button className='grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100' aria-label={mode==='day'?'Next day':'Next'} onClick={()=>step(1)}><ChevronRight size={18}/></button></div>
+   <div className='flex flex-wrap items-center justify-end gap-2'>
+    <button type='button' onClick={()=>setCursor(new Date())} title='Go to today' aria-label='Go to today' className='grid h-9 w-9 place-items-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50'><Crosshair size={16}/></button>
+    <button type='button' onClick={()=>window.print()} title='Print' aria-label='Print' className='grid h-9 w-9 place-items-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50'><Printer size={16}/></button>
+    <select aria-label='Calendar view' value={mode} onChange={e=>setMode(e.target.value as any)} className='h-9 rounded-lg border border-slate-200 bg-white px-3 text-[13.5px] font-medium text-slate-700'><option value='day'>Day</option><option value='week'>Week</option><option value='month'>Month</option></select>
+    {extra}</div>
+  </div>{showSum&&summary}</>}
+  {!pab&&<div className='flex flex-wrap items-center gap-2 justify-between mb-4 no-print'>
    <div className='flex items-center gap-2'><button className='btn-outline' onClick={()=>setCursor(new Date())}>Today</button><button className='icon-btn' aria-label='Previous' onClick={()=>step(-1)}><ChevronLeft size={16}/></button><button className='icon-btn' aria-label='Next' onClick={()=>step(1)}><ChevronRight size={16}/></button><b className='text-sm ml-1'>{label}</b></div>
    <div className='flex flex-wrap items-center gap-2'>{filters}<div className='inline-flex rounded-xl border border-slate-200 overflow-hidden'>{(['day','week','month'] as const).map(m=><button key={m} onClick={()=>setMode(m)} className={`px-3 py-1.5 text-xs capitalize ${mode===m?'bg-teal text-white':'bg-white text-muted'}`}>{m}</button>)}</div><button className='btn-outline' onClick={()=>window.print()}><Printer size={14}/> Print</button></div>
-  </div>
+  </div>}
   {mode==='month'&&res.key!=='appointments'?<div className='grid grid-cols-7 text-[10px] uppercase tracking-wider text-muted mb-1'>{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=><div key={d} className='px-2 py-1'>{d}</div>)}</div>:null}
   {mode==='day'&&res.key==='appointments'?<DayGrid res={res} rows={rows} dateField={dateField} day={range[0]} columns={columns||[]} onOpen={onOpen} onSlot={onSlot}/>
   // Week / Month for appointments: the same doctor-column time grid as Day, one per date (month = that month's own dates)

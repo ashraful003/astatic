@@ -1,3 +1,4 @@
+import publicRoutes from './routes/public.routes';
 import './asyncErrors';
 import {isDbDown,DB_DOWN_MESSAGE} from './db/errors';
 import express from 'express';import compression from 'compression';import cors from 'cors';import helmet from 'helmet';import rateLimit from 'express-rate-limit';
@@ -22,6 +23,7 @@ app.use('/api',(req,res,next)=>{
 });
 app.use('/api/auth/login',rateLimit({windowMs:15*60*1000,limit:Number(process.env.LOGIN_FAIL_LIMIT)||15,skipSuccessfulRequests:true,keyGenerator:(req:any)=>`${req.ip}|${String(req.body?.email||'').trim().toLowerCase()}`,standardHeaders:true,legacyHeaders:false,message:{message:'Too many failed sign-in attempts. Please wait 15 minutes and try again.'}}));
 app.use('/api/auth',authRoutes);
+app.use('/api/public',publicRoutes);
 app.use('/api/modules',moduleRoutes);
 app.use('/api/system',systemRoutes);
 app.use('/api/doctor',doctorRoutes);

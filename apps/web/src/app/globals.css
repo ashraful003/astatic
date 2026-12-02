@@ -14,6 +14,7 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}
 .stat-card{background:#fff;border:1px solid #e9eeee;border-radius:16px;padding:19px;box-shadow:0 2px 10px rgba(25,50,55,.025)}
 .stat{background:#fff;border:1px solid #e9eeee;border-radius:13px;padding:13px 15px}.stat span{font-size:11px;color:#66757a;display:block}.stat b{font-size:18px;display:block;margin-top:5px}
 table th{font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:#829095;background:#fafbfb;padding:12px 10px;border-bottom:1px solid #edf0f0;white-space:nowrap}
+table.plain th{font-size:12.5px;text-transform:none;letter-spacing:0;color:#3D6FA8;background:transparent;padding:0 12px 8px 0;font-weight:600;border-bottom:0}
 table td{font-size:12px;padding:13px 10px;border-bottom:1px solid #f0f2f2;color:#435257}
 .status{display:inline-flex;align-items:center;border-radius:999px;padding:4px 9px;font-size:10px;text-transform:capitalize;font-weight:600}
 .status.good{background:#eaf6ef;color:#247348}.status.warn{background:#fff5df;color:#946515}.status.neutral{background:#eef1f2;color:#657277}

@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';import {pool} from '../db/pool';
+import jwt from 'jsonwebtoken';import {pool} from '../db/pool';import {permCtx} from '../services/permissions';
 
 export const SECRET=()=>process.env.JWT_SECRET||'dev-only-secret';
 export const COOKIE='revere_session';
@@ -26,14 +26,14 @@ export function auth(req:Request,res:Response,next:NextFunction){
  let u:any;try{u=jwt.verify(token,SECRET()) as any;}catch{return res.status(401).json({message:'Invalid or expired session'});}
  if(u.jti&&revoked.has(u.jti))return res.status(401).json({message:'You have been signed out. Please sign in again.'});
  if(!bearer&&cookie&&!['GET','HEAD','OPTIONS'].includes(req.method)&&req.get('x-requested-with')!=='revere')return res.status(403).json({message:'Request blocked (missing browser check).'});
- if(process.env.NODE_ENV==='test'){req.user=u;return next();}
+ if(process.env.NODE_ENV==='test'){req.user=u;return permCtx.run({userId:String(u.id)},next);}
  const apply=(s:Seen)=>{
   if(!s.ok)return res.status(401).json({message:'Your access has been switched off. Please contact the clinic admin.'});
   if(Number(u.v||0)!==s.epoch)return res.status(401).json({message:'Your password was changed or you were signed out everywhere. Please sign in again.'});
   const allowed=MUST_CHANGE_OK.some(p=>req.originalUrl.replace('/api','').startsWith(p));
   if(s.must&&!allowed)return res.status(403).json({message:'Please choose a new password before you continue.',mustChangePassword:true});
   if(s.mfaNeeded&&!allowed)return res.status(403).json({message:'Please turn on two-step sign-in before you continue.',mfaSetupRequired:true});
-  req.user={...u,role:s.role,jti:u.jti,exp:u.exp};return next();
+  req.user={...u,role:s.role,jti:u.jti,exp:u.exp};return permCtx.run({userId:String(u.id)},next);
  };
  const c=seen.get(u.id);
  if(c&&Date.now()-c.at<10000)return apply(c);

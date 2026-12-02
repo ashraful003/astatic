@@ -22,6 +22,6 @@ export default function PayLayout({row,method,setMethod,children}:{row:Row;metho
     {Number(p.tax)>0&&<div className='flex justify-between'><dt className='text-muted'>VAT</dt><dd>{money(Number(p.tax))}</dd></div>}
     <div className='flex justify-between font-semibold'><dt>Total</dt><dd>{money(Number(p.total||0))}</dd></div>
     <div className='flex justify-between'><dt className='text-muted'>Paid so far</dt><dd>{money(Number(p.paid||0))}</dd></div>
-    <div className='flex justify-between font-semibold text-red-600 text-base'><dt>Due</dt><dd>{money(due)}</dd></div></dl>
+    <div className='flex justify-between font-semibold text-red-600 text-base'><dt>Outstanding</dt><dd>{money(due)}</dd></div></dl>
   </aside></div>;
 }

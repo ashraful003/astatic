@@ -59,7 +59,7 @@ export async function printInvoice(inv:Row){
    ${credit>0?`<tr><td>Credit / refund adjustment</td><td>− ${money(credit)}</td></tr>`:''}
    <tr class="grand"><td>Total</td><td>${money(p.total)}</td></tr>
    <tr><td>Paid</td><td class="green">${money(p.paid)}</td></tr>
-   <tr class="bal"><td>Balance due</td><td class="${Number(p.balance)>0?'red':'green'}">${money(p.balance)}</td></tr></table></div>
+   <tr class="bal"><td>Outstanding</td><td class="${Number(p.balance)>0?'red':'green'}">${money(p.balance)}</td></tr></table></div>
   ${pays.length?`<h3>Payments received</h3><table class="pay"><thead><tr><th>Date</th><th>Receipt</th><th>Method</th><th>Reference</th><th style="text-align:right">Amount</th></tr></thead><tbody>${pays.map(x=>`<tr><td>${dmyT(x.payload.paidAt)}</td><td>${esc(x.payload.receiptNo||'')}</td><td>${esc(METHOD[x.payload.method]||x.payload.method)}</td><td>${esc(x.payload.reference||'')}</td><td style="text-align:right">${Number(x.payload.amount)<0?'− ':''}${money(Math.abs(Number(x.payload.amount)))}</td></tr>`).join('')}</tbody></table>`:''}
   ${p.notes?`<div class="note"><b>Notes:</b> ${esc(p.notes)}</div>`:''}
   <div class="sign"><div>Customer signature</div><div>Authorised signature</div></div>${footer(org)}`;
@@ -79,7 +79,7 @@ export async function printReceipt(pay:Row){
   <div class="meta"><div><div class="lbl">${refund?'Paid back to':'Received from'}</div><p><b style="font-size:15px">${esc(p.customer||'—')}</b></p>${p.invoiceNo?`<p>Against invoice <b>${esc(p.invoiceNo)}</b></p>`:''}</div><div><div class="lbl">Method</div><p><b>${esc(METHOD[p.method]||p.method)}</b></p>${p.reference?`<p>Ref: ${esc(p.reference)}</p>`:''}</div></div>
   <div style="text-align:center;margin:18px 0;padding:14px;border:2px dashed #cfd8dc;border-radius:12px"><div class="lbl">${refund?'Amount refunded':'Amount received'}</div><div class="big">${money(Math.abs(Number(p.amount)))}</div>${pay.status==='verified'||refund?'':`<div class="red" style="font-weight:700">${esc(pretty(pay.status)).toUpperCase()} — not yet confirmed</div>`}</div>
   ${inv?`<table class="pay"><tbody><tr><td>Invoice total</td><td style="text-align:right">${money(inv.payload.total)}</td></tr><tr><td>Total paid so far</td><td style="text-align:right">${money(inv.payload.paid)}</td></tr><tr><td><b>Balance</b></td><td style="text-align:right"><b class="${Number(inv.payload.balance)>0?'red':'green'}">${money(inv.payload.balance)}</b></td></tr></tbody></table>`:''}
-  <p style="margin-top:12px;color:#66757a;font-size:11.5px">${p.verifiedBy?`Received by ${esc(p.verifiedBy)}`:''}</p>${footer(org)}</div>`;
+  <p style="margin-top:12px;color:#66757a;font-size:11.5px">${p.takenBy?`Received by ${esc(p.takenBy)}`:p.verifiedBy?`Received by ${esc(p.verifiedBy)}`:''}</p>${footer(org)}</div>`;
   finish(w,`Receipt ${p.receiptNo||''}`,body);
  }catch(e:any){w.document.body.innerHTML=`<p style="color:#c53030">Could not prepare the receipt: ${esc(e.message)}</p>`;}
 }

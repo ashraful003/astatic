@@ -4,11 +4,12 @@ import {getLists} from '../services/applists.service';
 import {resourcesForUi,overridesForUi,effectiveOptions,addOption,renameOption,removeOption} from '../services/options.service';
 import {auth} from '../middleware/auth';
 import {listRecords,getRecord,createRecord,updateRecord,deleteRecord,allRecords,validate,HttpError,normalizePhone,normalizeEmail,res as resDef,maskRow,today} from '../services/record.service';
-import {runAction,bulkAction,permissionFor} from '../services/action.service';
-import {can,permissionsFor,AREAS,ACTIONS,areaOf,clearPermissionCache} from '../services/permissions';
+import {runAction,bulkAction,permissionFor,createSale,replaceInvoiceLines,saveInvoiceItems,invoicePayments,invoicePayLink,addInvoicePayment,editInvoicePayment,voidInvoicePayment} from '../services/action.service';
+import {can,permissionsFor,AREAS,ACTIONS,areaOf,clearPermissionCache,effectiveMatrices,userOverrides,clearOverrideCache} from '../services/permissions';
 import {find,findAll,patchRow,SYSTEM,ACTIVE_APPT} from '../services/hooks.service';
-import {loadOne,saveRow} from '../services/store';
+import {loadOne,saveRow,loadAll,insertRow,removeRow} from '../services/store';
 import {audit} from '../services/audit.service';
+import {pool} from '../db/pool';
 import {ensureRxTerms} from '../services/rxterms';
 import {getOrg} from '../services/orgsettings';
 import {sendMessage,smsNote} from '../services/hooks.service';
@@ -25,7 +26,7 @@ async function guard(req:Request,key:string,action:string){
 }
 const parseJson=(v:any)=>{try{return v?JSON.parse(String(v)):undefined}catch{return undefined}};
 
-router.get('/',wrap(async(req,res)=>{res.json({modules:MODULES,resources:await resourcesForUi(),roles:ROLES,permissions:await permissionsFor(req.user!.role),areas:AREAS,actions:ACTIONS,optionOverrides:await overridesForUi(),editableOptions:EDITABLE_OPTIONS,lists:await getLists()});}));
+router.get('/',wrap(async(req,res)=>{res.json({modules:MODULES,resources:await resourcesForUi(),roles:ROLES,permissions:await permissionsFor(req.user!.role,req.user!.id),areas:AREAS,actions:ACTIONS,optionOverrides:await overridesForUi(),editableOptions:EDITABLE_OPTIONS,lists:await getLists()});}));
 
 const optGuard=async(req:Request,action:string)=>{const r=String(req.params.resource);if(!resourceByKey(r))throw new HttpError(404,'Unknown module');await guard(req,r,action);return {resource:r,field:String(req.params.field)};};
 router.get('/_options/:resource/:field',wrap(async(req,res)=>{const {resource,field}=await optGuard(req,'view');const e=await effectiveOptions(resource,field);res.json({list:e.list,editable:EDITABLE_OPTIONS.includes(`${resource}.${field}`)});}));
@@ -83,6 +84,33 @@ async function runPatientSearch(u:any,b:any){
  const details:Record<string,{visits:number;last:string;matched:string}>={};for(const [id,v] of found)details[id]={visits:v.visits,last:v.last,matched:[...v.hits].slice(0,6).join(', ')};
  return {ids,details,visits,patients:live,from,to};
 }
+router.post('/invoices/sale',wrap(async(req,res)=>{await guard(req,'invoices','create');const inv=await createSale(req.user as any,req.body||{});res.status(201).json({id:inv.id,invoiceNo:inv.payload.invoiceNo,total:inv.payload.total});}));
+router.put('/invoices/:id/lines',wrap(async(req,res)=>{await guard(req,'invoices','edit');const inv=await replaceInvoiceLines(req.user as any,String(req.params.id),req.body||{});res.json({id:inv.id,total:inv.payload.total});}));
+router.put('/invoices/:id/items',wrap(async(req,res)=>{await guard(req,'invoices','edit');const inv=await saveInvoiceItems(req.user as any,String(req.params.id),req.body||{});res.json({id:inv.id,status:inv.status,total:inv.payload.total});}));
+router.post('/invoices/:id/pay-link',wrap(async(req,res)=>{await guard(req,'invoices','edit');res.json(await invoicePayLink(req.user as any,String(req.params.id),req.body?.channel?String(req.body.channel):undefined));}));
+router.get('/invoices/:id/payments',wrap(async(req,res)=>{await guard(req,'invoices','view');res.json(await invoicePayments(req.user as any,String(req.params.id)));}));
+router.post('/invoices/:id/payments',wrap(async(req,res)=>{await guard(req,'invoices','edit');await guard(req,'payments','create');const p=await addInvoicePayment(req.user as any,String(req.params.id),req.body||{});res.status(201).json({id:p.id,receiptNo:p.payload.receiptNo,status:p.status});}));
+router.put('/invoices/:id/payments/:pid',wrap(async(req,res)=>{await guard(req,'invoices','edit');const p=await editInvoicePayment(req.user as any,String(req.params.id),String(req.params.pid),req.body||{});res.json({id:p.id});}));
+router.delete('/invoices/:id/payments/:pid',wrap(async(req,res)=>{await guard(req,'invoices','edit');res.json(await voidInvoicePayment(req.user as any,String(req.params.id),String(req.params.pid),String(req.query.reason||req.body?.reason||'')));}));
+router.get('/patients/card',wrap(async(req,res)=>{
+ await guard(req,'patients','view');const u=req.user as any;
+ const id=String(req.query.id||''),name=lcs(req.query.name);
+ const pts=await allRecords('patients',u);const p=pts.find(x=>x.id===id)||pts.find(x=>lcs(x.payload.name)===name||lcs(x.payload.patientCode)===name);
+ const who=p?lcs(p.payload.name):name;if(!who)throw new HttpError(404,'Patient not found');
+ const mine=(r:any)=>[r.payload.patient,r.payload.customer].some((v:any)=>lcs(v)===who);
+ const part=async(key:string)=>(await can(u.role,key,'view'))?(await allRecords(key,u)).filter(mine).map(r=>({id:r.id,status:r.status,created_at:r.created_at,...r.payload,activity:undefined})):null;
+ const [appointments,invoices,encounters,prescriptions,treatmentplans,customerpackages,payments,packageledger]=await Promise.all(['appointments','invoices','encounters','prescriptions','treatmentplans','customerpackages','payments','packageledger'].map(part));
+ // notes written on the patient (activity entries called "Note") and everything said to or about them
+ const notes=p?(Array.isArray(p.payload.activity)?p.payload.activity:[]).filter((a:any)=>a.action==='Note').map((a:any)=>({at:a.at,by:a.by,text:a.note||''})):[];
+ const phone=normalizePhone(p?.payload.phone||'');const email=lcs(p?.payload.email);
+ const comms:any[]=[];
+ if(await can(u.role,'conversations','view'))for(const r of await allRecords('conversations',u))if([r.payload.customer,r.payload.linkedCustomer,r.payload.profileName].some((v:any)=>lcs(v)===who))comms.push({id:r.id,kind:'message',channel:r.payload.channel||'Inbox',title:r.payload.subject||`Conversation on ${r.payload.channel||'inbox'}`,text:r.payload.lastMessage||'',status:r.status,at:r.payload.lastInboundAt||r.updated_at});
+ if(await can(u.role,'calllogs','view'))for(const r of await allRecords('calllogs',u))if(lcs(r.payload.lead)===who||(phone&&normalizePhone(r.payload.phone||'')===phone))comms.push({id:r.id,kind:'call',channel:r.payload.channel||'Phone',title:`Call — ${pretty_(r.payload.outcome||r.status)}`,text:r.payload.summary||'',status:r.status,at:r.payload.calledAt||r.created_at,by:r.payload.agent||''});
+ if(await can(u.role,'deliverylog','view'))for(const r of await allRecords('deliverylog',u)){const to=lcs(r.payload.recipient);if((phone&&normalizePhone(r.payload.recipient||'')===phone)||(email&&to===email)||to===who)comms.push({id:r.id,kind:'sent',channel:r.payload.channel||'Message',title:r.payload.subject||'Message sent',text:r.payload.error||'',status:r.status,at:r.payload.sentAt||r.created_at});}
+ comms.sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+ res.json({patient:p?{id:p.id,status:p.status,created_at:p.created_at,...p.payload,activity:undefined}:{name:req.query.name},appointments,invoices,encounters,prescriptions,treatmentplans,customerpackages,payments,packageledger,notes,communications:comms.slice(0,200)});
+}));
+const pretty_=(s:string)=>String(s||'').replace(/_/g,' ');
 router.post('/patients/search',wrap(async(req,res)=>{
  await patientSearchGuard(req);const r=await runPatientSearch(req.user as any,req.body||{});
  res.json({total:r.ids.length,ids:r.ids,details:r.details});
@@ -147,6 +175,46 @@ router.get('/appointments/availability',wrap(async(req,res)=>{
  res.json({slots,source,step});
 }));
 
+// Team page: everyone with a login, the permissions their role gives them, timesheets and leave
+router.get('/team',wrap(async(req,res)=>{
+ await guard(req,'users','view');const u=req.user!;
+ // people who can sign in (the login table), so a person's own permissions follow their login
+ let users:any[]=[];
+ if(process.env.NODE_ENV!=='test'){const [rows]:any=await pool.query('SELECT u.id,u.name,u.email,u.role,u.status,u.last_login,b.name branch FROM users u LEFT JOIN branches b ON b.id=u.branch_id'+(u.role!=='super_admin'&&u.branchId?' WHERE u.branch_id=? OR u.branch_id IS NULL':''),u.role!=='super_admin'&&u.branchId?[u.branchId]:[]);
+  users=rows.map((r:any)=>({id:r.id,status:r.status,name:r.name,email:r.email,role:r.role,branch:r.branch||'',lastLogin:r.last_login?new Date(r.last_login).toISOString():''})).sort((a:any,b:any)=>String(a.name).localeCompare(String(b.name)));}
+ const ov=await userOverrides();const overrides=Object.fromEntries(users.filter(x=>ov[x.id]).map(x=>[x.id,ov[x.id]]));
+ const roles=(await allRecords('roles',u)).map(r=>({id:r.id,roleKey:r.payload.roleKey,label:r.payload.label||r.payload.roleKey,description:r.payload.description||''}));
+ const matrix=await effectiveMatrices();
+ const staffView=await can(u.role,'attendance','view');
+ const timesheets=staffView?(await allRecords('attendance',u)).sort((a,b)=>String(b.payload.date).localeCompare(String(a.payload.date))).slice(0,500).map(r=>({id:r.id,status:r.status,...r.payload,activity:undefined})):null;
+ const leave=(await can(u.role,'schedules','view'))?(await allRecords('schedules',u)).filter(r=>['leave','holiday'].includes(r.payload.type)&&r.status!=='archived').sort((a,b)=>String(b.payload.dateFrom||'').localeCompare(String(a.payload.dateFrom||''))).map(r=>({id:r.id,...r.payload,activity:undefined})):null;
+ res.json({users,roles,matrix,overrides,me:u.id,areas:AREAS,actions:ACTIONS,canManage:await can(u.role,'roles','manage'),timesheets,leave});
+}));
+// Team → Schedule: every active staff member and their working hours / leave (the schedules table)
+router.get('/team/schedule',wrap(async(req,res)=>{
+ await guard(req,'schedules','view');const u=req.user!;
+ const staff=(await allRecords('staff',u)).filter(r=>r.status!=='inactive'&&r.status!=='archived').map(r=>({id:r.id,name:r.payload.name,role:r.payload.role||'',designation:r.payload.designation||'',branch:r.payload.branch||'',status:r.status})).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+ const shifts=(await allRecords('schedules',u)).filter(r=>r.status==='active').map(r=>({id:r.id,...r.payload,activity:undefined}));
+ const branches=(await allRecords('branches',u)).filter(r=>r.status==='active').map(r=>String(r.payload.name||'')).filter(Boolean);
+ res.json({staff,shifts,branches,canCreate:await can(u.role,'schedules','create'),canEdit:await can(u.role,'schedules','edit'),canArchive:await can(u.role,'schedules','archive')});
+}));
+// one person's own permissions: {areas:{area:[actions]|null}} (null = follow the role again for that area)
+router.put('/team/:userId/permissions',wrap(async(req,res)=>{
+ await guard(req,'roles','manage');const u=req.user!;const uid=String(req.params.userId);
+ const [rows]:any=process.env.NODE_ENV==='test'?[[{id:uid,role:'doctor',name:'Test'}]]:await pool.query('SELECT id,name,role FROM users WHERE id=?',[uid]);const who=rows[0];
+ if(!who)throw new HttpError(404,'Team member not found');
+ if(who.role==='super_admin')throw new HttpError(409,'Super Admin always has full access and cannot be changed.');
+ const body=req.body?.areas||{};const all=await loadAll('userpermissions',SYSTEM);const row=all.find(r=>r.payload.userId===uid);
+ const areas:Record<string,string[]>={...(row?.payload.areas||{})};
+ for(const a of AREAS){if(!(a.key in body))continue;const v=body[a.key];if(v===null){delete areas[a.key];continue;}
+  areas[a.key]=(Array.isArray(v)?v:[]).filter((x:string)=>(ACTIONS as readonly string[]).includes(x));}
+ if(uid===u.id&&areas.admin&&!(areas.admin.includes('view')&&areas.admin.includes('manage')))throw new HttpError(409,'You cannot take away your own access to manage permissions.');
+ if(row){row.payload={...row.payload,areas,name:who.name};if(Object.keys(areas).length)await saveRow(row,u);else await removeRow(row);}
+ else if(Object.keys(areas).length)await insertRow('userpermissions',{userId:uid,name:who.name,areas},'active',u);
+ clearOverrideCache();
+ await audit(u.id,u.branchId,'PERMISSIONS','users',uid,{person:who.name,areas:Object.keys(body)});
+ res.json({ok:true,areas});
+}));
 router.put('/roles/:id/permissions',wrap(async(req,res)=>{
  await guard(req,'roles','manage');
  const row=await loadOne('roles',String(req.params.id),req.user!);if(!row)throw new HttpError(404,'Role not found');

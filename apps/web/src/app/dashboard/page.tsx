@@ -3,6 +3,7 @@ import {useEffect,useMemo,useState} from 'react';import Link from 'next/link';
 import {Plus,UserPlus,HeartPulse,CalendarDays,BarChart3,ChevronRight,AlertCircle,Package,Wallet,CalendarX,TrendingUp,TrendingDown,Minus,Banknote,Receipt,Users,PhoneCall,CalendarCheck,Sparkles,CalendarRange} from 'lucide-react';
 import Shell from '@/components/Shell';import MyWork from '@/components/MyWork';import DoctorPortal from '@/components/DoctorPortal';import {api} from '@/lib/api';import {useMeta} from '@/lib/meta';import {useAuth} from '@/components/AuthProvider';import {money,pretty,tone,fmtDate} from '@/lib/format';
 import {BarChart,LineChart,PieChart} from '@/components/reports/charts';
+import HomeToday from '@/components/HomeToday';
 import {useLive} from '@/lib/live';
 
 const greet=()=>{const h=new Date().getHours();return h<12?'Good morning':h<17?'Good afternoon':'Good evening';};
@@ -90,6 +91,8 @@ function ClinicDashboard(){
     {canReports&&<Link href='/module/reports' className='btn-outline'><BarChart3 size={14}/> All reports</Link>}</div></div>
 
   {error&&<div role='alert' className='bg-red-50 text-red-700 rounded-xl p-3 text-sm mb-4'>{error}</div>}
+
+  <HomeToday/>
 
   {canReports&&<div className='bg-white rounded-2xl border border-slate-100 p-3 mb-5 flex flex-wrap items-center gap-2'>
    <CalendarRange size={16} className='text-muted ml-1'/>

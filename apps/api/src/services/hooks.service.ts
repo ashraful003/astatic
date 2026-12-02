@@ -49,7 +49,10 @@ export async function vatRate(){const s=await find('settings',r=>r.payload.key==
 export async function recalcInvoice(p:Record<string,any>){
  const lines=Array.isArray(p.lines)?p.lines:[];
  p.subtotal=money(lines.reduce((s:number,l:any)=>s+Number(l.amount||0),0));
- const taxable=Math.max(0,p.subtotal-Number(p.discount||0));p.tax=money(taxable*(await vatRate())/100);
+ // lines edited with their own tax rate are taxed line by line; older invoices use the clinic VAT rate
+ const perLine=lines.some((l:any)=>l.taxRate!==undefined&&l.taxRate!==null&&l.taxRate!=='');
+ if(perLine){for(const l of lines)l.tax=money(Number(l.amount||0)*Number(l.taxRate||0)/100);p.tax=money(lines.reduce((s:number,l:any)=>s+Number(l.tax||0),0));}
+ else{const taxable=Math.max(0,p.subtotal-Number(p.discount||0));p.tax=money(taxable*(await vatRate())/100);}
  const credit=Array.isArray(p.creditNotes)?p.creditNotes.reduce((s:number,c:any)=>s+Number(c.amount||0),0):0;
  p.total=money(p.subtotal-Number(p.discount||0)+p.tax-credit);p.paid=money(p.paid||0);p.balance=money(p.total-p.paid);
 }
@@ -270,7 +273,10 @@ if(k==='reportvisits'&&!old){
   const dup=await find('reportvisits',x=>x.status==='waiting'&&same(x.payload.patient,pt.payload.name)&&same(x.payload.doctor,dr.payload.name));if(dup)throw new HttpError(409,`${pt.payload.name} is already waiting for ${dr.payload.name}.`);
   p.patient=pt.payload.name;p.patientCode=pt.payload.patientCode||'';p.doctor=dr.payload.name;p.arrivedAt=nowIso();}
  if(k==='appointments'&&!old&&actor.role==='doctor'&&actor.name)p.doctor=actor.name; // a doctor books into their own diary
- if(k==='appointments'){await checkAppointment(p,old,actor,ctx);if(!old)await ensurePatient(p,actor,ctx);}
+ if(k==='appointments'){await checkAppointment(p,old,actor,ctx);if(!old)await ensurePatient(p,actor,ctx);
+  // the booking carries the patient's contact details, so the calendar card can show them
+  if(!p.email||!p.phone){const nm=p.customer||p.patient;const pt=await find('patients',r=>r.status!=='archived'&&((!!p.patientId&&r.payload.patientCode===p.patientId)||(!!nm&&same(r.payload.name,nm))));
+   if(pt){if(!p.email&&pt.payload.email)p.email=pt.payload.email;if(!p.phone&&pt.payload.phone)p.phone=pt.payload.phone;if(!p.patientId&&pt.payload.patientCode)p.patientId=pt.payload.patientCode;}}}
  if(k==='patients'&&p.name&&(!old||!same(old.payload.name,p.name))){const twin=await find('patients',r=>r.id!==old?.id&&r.status!=='archived'&&same(r.payload.name,p.name));if(twin)throw new HttpError(409,`A patient named "${twin.payload.name}" already exists (${twin.payload.patientCode||'no code'}). Add a middle name or initial so their records do not get mixed up.`);}
  if(k==='patients'&&old&&actor.role==='doctor')throw new HttpError(403,'Patient details are filled in by the clinic admin. You can add a note or write a visit instead.');
  if(k==='users'&&(p.role==='super_admin'||old?.payload.role==='super_admin')&&actor.role!=='super_admin'&&actor.id!=='system')throw new HttpError(403,'Only the Owner can create, promote or change an Owner login.');

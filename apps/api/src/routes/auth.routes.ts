@@ -51,7 +51,13 @@ router.get('/me',auth,async(req,res)=>{
  res.json({user:rows[0]?shape(rows[0]):req.user});
 });
 
-const PREF_KEYS:Record<string,(v:any)=>boolean>={bellSound:v=>typeof v==='boolean',rxPaper:v=>['a4','a5','slip'].includes(v),navClosed:v=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length<50&&Object.values(v).every(x=>typeof x==='boolean')};
+const PREF_KEYS:Record<string,(v:any)=>boolean>={bellSound:v=>typeof v==='boolean',rxPaper:v=>['a4','a5','slip'].includes(v),navClosed:v=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length<50&&Object.values(v).every(x=>typeof x==='boolean'),
+ // Leads list: chosen columns and saved views
+ userColumns:v=>Array.isArray(v)&&v.length<=20&&v.every((x:any)=>typeof x==='string'&&x.length<40),
+ leadColumns:v=>Array.isArray(v)&&v.length<=20&&v.every((x:any)=>typeof x==='string'&&x.length<40),
+ leadViews:v=>Array.isArray(v)&&v.length<=20&&v.every((x:any)=>x&&typeof x==='object'&&typeof x.name==='string'&&x.name.length<=60&&typeof x.state==='object'&&JSON.stringify(x).length<2000),
+ // patient card Summary: widget order and the widgets switched off
+ cardWidgets:v=>{const W=['aan','stats','upcoming','rx','services','invoices'];const ok=(a:any)=>a===undefined||(Array.isArray(a)&&a.length<=W.length&&a.every((x:any)=>W.includes(x)));return !!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>['order','hidden'].includes(k))&&ok(v.order)&&ok(v.hidden);}};
 router.put('/preferences',auth,async(req,res)=>{try{
  const body=req.body||{};const patch:Record<string,any>={};
  for(const [k,v] of Object.entries(body)){if(!PREF_KEYS[k]||!PREF_KEYS[k](v))return res.status(400).json({message:`Invalid preference: ${k}`});patch[k]=v;}

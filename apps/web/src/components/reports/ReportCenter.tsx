@@ -69,6 +69,8 @@ export default function ReportCenter({category}:{category?:string}){
  useEffect(()=>{const t=setTimeout(run,300);return()=>clearTimeout(t)},[run,tick]);
  useEffect(()=>{if(sel)window.history.replaceState(null,'',`${window.location.pathname}?r=${sel}`);},[sel]);
  const menuRef=useRef<HTMLDivElement>(null);
+ // every export is kept in Analytics → Exports
+ const logExport=(format:string)=>{if(data)void api('/system/analytics/exports',{method:'POST',body:JSON.stringify({report:`std:${data.key}`,title:data.title,format,rows:data.rowCount})}).catch(()=>{});};
  useEffect(()=>{const h=(e:MouseEvent)=>{if(menuRef.current&&!menuRef.current.contains(e.target as Node))setMenu(false)};document.addEventListener('mousedown',h);return()=>document.removeEventListener('mousedown',h);},[]);
 
  const filters:[string,string,string,(v:string)=>void][]=[['Branch',branch,'branch',setBranch],['Employee',employee,'employee',setEmployee],['Doctor',doctor,'doctor',setDoctor],['Service',service,'service',setService],['Package',pkg,'package',setPkg],['Search',q,'q',setQ],['Inactive days',days,'days',setDays]];
@@ -116,7 +118,7 @@ export default function ReportCenter({category}:{category?:string}){
      <button className='btn-outline !px-3' aria-label='Refresh report' title='Refresh' onClick={()=>setTick(t=>t+1)}><RefreshCw size={15} className={loading?'animate-spin':''}/></button>
      <div className='relative' ref={menuRef}><button className='btn-primary' disabled={!data} aria-haspopup='menu' aria-expanded={menu} onClick={()=>setMenu(m=>!m)}><Download size={15}/> Export <ChevronDown size={14}/></button>
       {menu&&data&&<div role='menu' className='absolute right-0 mt-2 w-52 bg-white border border-slate-200 rounded-xl shadow-xl z-30 py-1.5'>
-       {[[FileText,'PDF (print to PDF)',()=>window.print()],[FileSpreadsheet,'Excel (.xls)',()=>downloadXls(filename('xls'),data.title,data.columns,rows)],[Download,'CSV',()=>downloadCsv(filename('csv'),data.columns,rows)],[Printer,'Print',()=>window.print()]].map(([I,l,f]:any)=><button key={l} role='menuitem' className='w-full flex items-center gap-2.5 px-4 py-2 text-[13px] hover:bg-cream/50 text-left' onClick={()=>{setMenu(false);f();}}><I size={15} className='text-teal'/>{l}</button>)}</div>}</div>
+       {[[FileText,'PDF (print to PDF)',()=>{logExport('pdf');window.print();}],[FileSpreadsheet,'Excel (.xls)',()=>{logExport('excel');downloadXls(filename('xls'),data.title,data.columns,rows);}],[Download,'CSV',()=>{logExport('csv');downloadCsv(filename('csv'),data.columns,rows);}],[Printer,'Print',()=>{logExport('print');window.print();}]].map(([I,l,f]:any)=><button key={l} role='menuitem' className='w-full flex items-center gap-2.5 px-4 py-2 text-[13px] hover:bg-cream/50 text-left' onClick={()=>{setMenu(false);f();}}><I size={15} className='text-teal'/>{l}</button>)}</div>}</div>
     </div>
    </div>
 

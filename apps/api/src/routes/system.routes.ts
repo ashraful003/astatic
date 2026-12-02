@@ -2,6 +2,9 @@
 import {Router} from 'express';import {auth} from '../middleware/auth';import {pool} from '../db/pool';
 import {getOrg,saveOrg} from '../services/orgsettings';import {getSmsPublic,saveSms,sendSmsNow} from '../services/sms';import {logDelivery} from '../services/hooks.service';import * as reorder from '../services/reorder.service';import {overview,distribute,setAutoAssign,agentReport,saveSettings,reassign} from '../services/distribution';import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
 import {MODULES,resourceByKey} from '../modules/registry';import {listRecords} from '../services/record.service';
+import * as an from '../services/analytics.service';
+import {endOfDay,cashRegister} from '../services/eod.service';
+import {stockOverview,bigSpenders} from '../services/stock.service';
 const router=Router();
 router.get('/search',auth,async(req,res)=>{try{
  const q=String(req.query.q||'').trim();if(q.length<2)return res.json({hits:[]});
@@ -55,5 +58,25 @@ router.get('/agent-report',auth,async(req,res)=>{try{if(!needManager(req,res))re
 router.post('/distribution/auto',auth,async(req,res)=>{try{if(!needManager(req,res))return;await setAutoAssign(!!req.body?.on,req.user!);res.json({autoAssign:!!req.body?.on});}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not save the setting'});}});
 router.post('/distribution/settings',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await saveSettings(req.user!,req.body||{}));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not save the distribution settings'});}});
 router.post('/distribution/reassign',auth,async(req,res)=>{try{if(!needManager(req,res))return;res.json(await reassign(req.user!,String(req.body?.from||''),String(req.body?.to||''),!!req.body?.onlyUntouched));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not reassign the leads'});}});
+// Analytics hub (each user's favourites, folders, custom reports and exports)
+const A=(fn:(req:any)=>Promise<any>,code=200)=>async(req:any,res:any)=>{try{res.status(code).json(await fn(req));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Something went wrong in Analytics'});}};
+router.get('/analytics',auth,A(req=>an.overview(req.user)));
+router.get('/leads/meta',auth,A(req=>an.leadsMeta(req.user)));
+router.get('/reports/big-spenders',auth,A(req=>bigSpenders(req.user,{from:String(req.query.from||''),to:String(req.query.to||''),segment:String(req.query.segment||'')})));
+router.get('/stock/overview',auth,A(req=>stockOverview(req.user)));
+router.get('/cash-register',auth,A(req=>cashRegister(req.user,String(req.query.date||''))));
+router.get('/eod',auth,A(req=>endOfDay(req.user,String(req.query.date||''),String(req.query.branch||''))));
+router.post('/analytics/favourites',auth,A(req=>an.toggleFavourite(req.user,String(req.body?.report||''))));
+router.post('/analytics/folders',auth,A(req=>an.createFolder(req.user,String(req.body?.name||'')),201));
+router.patch('/analytics/folders/:id',auth,A(req=>an.renameFolder(req.user,String(req.params.id),String(req.body?.name||''))));
+router.delete('/analytics/folders/:id',auth,A(req=>an.deleteFolder(req.user,String(req.params.id))));
+router.post('/analytics/folders/:id/items',auth,A(req=>an.folderItem(req.user,String(req.params.id),String(req.body?.report||''),true)));
+router.delete('/analytics/folders/:id/items',auth,A(req=>an.folderItem(req.user,String(req.params.id),String(req.query.report||''),false)));
+router.post('/analytics/custom/run',auth,A(req=>an.runCustom(req.user,req.body||{})));
+router.post('/analytics/custom',auth,A(req=>an.saveCustom(req.user,req.body||{}),201));
+router.put('/analytics/custom/:id',auth,A(req=>an.saveCustom(req.user,req.body||{},String(req.params.id))));
+router.delete('/analytics/custom/:id',auth,A(req=>an.deleteCustom(req.user,String(req.params.id))));
+router.post('/analytics/views',auth,A(req=>an.logView(req.user,String(req.body?.report||''))));
+router.post('/analytics/exports',auth,A(req=>an.logExport(req.user,req.body||{}),201));
 export default router;
 

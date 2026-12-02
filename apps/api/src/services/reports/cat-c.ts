@@ -66,7 +66,7 @@ add(
  payList('fin-bank','Bank Transaction Report',r=>['bank_transfer','card','online_gateway'].includes(r.payload.method)),
  G('fin-payment-method','finance','Payment Method Report','invoices','payments',{label:'Method',by:r=>nm(r.payload.method),where:PAID,metrics:[cnt('Payments'),sumM('amount','Amount','amount'),M('share','Share %',(rs,c)=>pc(rs.reduce((s,r)=>s+n(r.payload.amount),0),c.rows('payments',{where:PAID}).reduce((s,r)=>s+n(r.payload.amount),0)),'pct','none'),M('avg','Avg payment',rs=>avg(rs.map(r=>n(r.payload.amount))),'money','avg')],sort:'amount',chart:'pie',chartY:['amount']}),
  payList('fin-bkash','bKash Transaction Report',r=>r.payload.method==='bkash'),payList('fin-nagad','Nagad Transaction Report',r=>r.payload.method==='nagad'),
- {key:'fin-due',cat:'finance',title:'Outstanding Customer Due',perm:'invoices',run:async c=>{
+ {key:'fin-due',cat:'finance',title:'Outstanding Customer Report',perm:'invoices',run:async c=>{
   await c.need('invoices');const by=group(c.live('invoices',r=>IV(r)&&n(r.payload.balance)>0),r=>nm(r.payload.customer));
   const rows=[...by.entries()].map(([customer,v])=>{const age=(r:Row)=>Math.max(0,Math.floor((Date.now()-Date.parse(T(r.payload.dueDate)||r.created_at))/864e5));const bal=(f:(a:number)=>boolean)=>r2(v.filter(r=>f(age(r))).reduce((s,r)=>s+n(r.payload.balance),0));
    return {customer,invoices:v.length,due:r2(v.reduce((s,r)=>s+n(r.payload.balance),0)),b0:bal(a=>a<=30),b31:bal(a=>a>30&&a<=60),b61:bal(a=>a>60&&a<=90),b90:bal(a=>a>90),oldest:Math.max(...v.map(age))};}).sort((a,b)=>b.due-a.due);

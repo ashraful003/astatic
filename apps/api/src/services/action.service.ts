@@ -11,7 +11,7 @@ import {pool} from '../db/pool';
 import {audit} from './audit.service';
 import {Actor,Row,loadAll,loadOne,saveRow} from './store';
 import {HttpError,res,validate,normalizePhone,normalizeEmail,today,nowIso,money,maskRow} from './record.service';
-import {SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,followTask,personOf,pickAgent,agentLoads,assignPatch,cashExpected,PROVIDER_NOTE,ageOf} from './hooks.service';
+import {ACTIVE_APPT,SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,followTask,personOf,pickAgent,agentLoads,assignPatch,cashExpected,PROVIDER_NOTE,ageOf} from './hooks.service';
 import {createRecord} from './record.service';
 import {sendSocial,SOCIAL_CHANNELS,captureLead,platformOfLabel,handleWebhook,buildTestPayload,graph,subscribeAccount,checkPermissions,newVerifyToken,socialLog} from './social.service';
 
@@ -58,10 +58,162 @@ async function stockMove(prod:Row,type:string,qty:number,reason:string,ref:strin
  return next;
 }
 const findProduct=(name:string)=>find('products',r=>same(r.payload.name,name)||same(r.payload.sku,name));
+// Point of sale: one invoice for a basket of services and packages (packages start once the invoice is paid)
+type SaleLine={kind?:string;name?:string;quantity?:any;unitPrice?:any;discount?:any;employee?:string};
+async function priceLine(l:SaleLine){
+ const kind=l.kind==='package'?'package':'service';const name=String(l.name||'').trim();if(!name)throw new HttpError(400,'Every item needs a name.');
+ const cat=kind==='package'?await find('packages',r=>r.status==='published'&&same(r.payload.name,name)):await find('services',r=>r.status==='active'&&same(r.payload.name,name));
+ if(!cat)throw new HttpError(400,`"${name}" is not an active ${kind} in the catalogue.`);
+ const q=Math.max(1,Math.min(50,Math.floor(Number(l.quantity)||1)));const listed=Number(cat.payload.price)||0;
+ const u=l.unitPrice===''||l.unitPrice===undefined||l.unitPrice===null||!Number.isFinite(Number(l.unitPrice))?listed:Math.max(0,Number(l.unitPrice));
+ const d=Math.min(q*u,Math.max(0,Number(l.discount)||0));
+ return {cat,line:{description:String(cat.payload.name),itemType:kind,quantity:q,unitPrice:money(u),discount:money(d),amount:money(q*u-d),employee:String(l.employee||'').slice(0,80),category:String(cat.payload.category||''),...(kind==='package'?{sessions:Number(cat.payload.sessions)||0}:{})}};
+}
+export async function createSale(actor:Actor,body:any){
+ const customer=String(body?.customer||'').trim();if(!customer)throw new HttpError(400,'Choose the patient first.');
+ const items:SaleLine[]=Array.isArray(body?.lines)?body.lines:[];if(!items.length)throw new HttpError(400,'Add at least one service or package.');if(items.length>50)throw new HttpError(400,'Too many items in one sale (50 maximum).');
+ const priced=[];for(const l of items)priced.push(await priceLine(l));
+ const pt=await find('patients',r=>same(r.payload.name,customer));
+ const inv=await sys('invoices',{customer,patient:customer,patientCode:pt?.payload.patientCode||'',branch:'',issueDate:today(),dueDate:today(),salesperson:who(actor),...(body.appointment?{appointment:String(body.appointment)}:{})},undefined,actor);
+ inv.payload.lines=priced.map(x=>x.line);await recalcInvoice(inv.payload);await patchRow(inv,{},actor,['Sale',`${priced.length} item(s)`]);
+ for(const {cat,line} of priced)if(line.itemType==='package')for(let i=0;i<line.quantity;i++){const n=Number(cat.payload.sessions)||0;
+  const cp=await sys('customerpackages',{customer,package:cat.payload.name,purchased:n,redeemed:0,adjustments:0,expired:0,refunded:0,available:n,purchaseDate:today(),expiryDate:clinicToday(Date.now()+(Number(cat.payload.validityDays)||365)*864e5),invoiceNo:inv.payload.invoiceNo,awaitingPayment:true,terms:cat.payload.publishedTerms||''},'suspended',actor);
+  await ledger(cp,'purchase',n,n,inv.payload.invoiceNo,actor);}
+ await syncJourney('invoices',inv,'draft',actor);
+ return inv;
+}
+// a draft invoice's service lines can still change (packages already sold stay as they are)
+export async function replaceInvoiceLines(actor:Actor,id:string,body:any){
+ const inv=await loadOne('invoices',id,actor);if(!inv)throw new HttpError(404,'Invoice not found');
+ if(inv.status!=='draft')throw new HttpError(409,'Only a draft invoice can be edited. Finalized invoices change through payments, credit notes or refunds.');
+ const keep=(Array.isArray(inv.payload.lines)?inv.payload.lines:[]).filter((l:any)=>l.itemType==='package');
+ const items:SaleLine[]=(Array.isArray(body?.lines)?body.lines:[]).filter((l:SaleLine)=>l.kind!=='package');if(items.length+keep.length>50)throw new HttpError(400,'Too many items (50 maximum).');
+ const priced=[];for(const l of items)priced.push((await priceLine(l)).line);
+ const p:any={...inv.payload,lines:[...keep,...priced]};await recalcInvoice(p);
+ return patchRow(inv,p,actor,['Items updated',`${p.lines.length} item(s)`]);
+}
+// Edit Invoice → Items: change employee, price, quantity, discount (with reason) and tax per line, add
+// services, custom charges and tips. Sold package sessions and stock already taken out stay as they are.
+export const TAX_RATES=[0,5,7.5,10,15];
+export async function saveInvoiceItems(actor:Actor,id:string,body:any){
+ const inv=await loadOne('invoices',id,actor);if(!inv)throw new HttpError(404,'Invoice not found');
+ if(!['draft','finalized','partially_paid','overdue'].includes(inv.status))throw new HttpError(409,`This invoice is ${inv.status.replace('_',' ')}, so its items can no longer change. Use a credit note or refund instead.`);
+ const draft=inv.status==='draft';const old:any[]=Array.isArray(inv.payload.lines)?inv.payload.lines:[];
+ const input:any[]=Array.isArray(body?.lines)?body.lines:[];if(!input.length)throw new HttpError(400,'An invoice needs at least one item.');if(input.length>50)throw new HttpError(400,'Too many items (50 maximum).');
+ const kept=new Set<number>();const lines:any[]=[];
+ const num=(v:any,lbl:string)=>{const x=Number(v);if(!Number.isFinite(x)||x<0)throw new HttpError(400,`${lbl} must be zero or more.`);return x;};
+ for(const l of input){
+  const rate=Number(l.taxRate??0);if(!TAX_RATES.includes(rate))throw new HttpError(400,'Choose a valid tax rate.');
+  const employee=String(l.employee||'').trim().slice(0,80);const reason=String(l.discountReason||'').trim().slice(0,120);
+  let base:any;let qty=Math.floor(num(l.quantity??1,'Quantity'));if(qty<1||qty>50)throw new HttpError(400,'Quantity must be between 1 and 50.');
+  if(l.ref!==undefined&&l.ref!==null&&l.ref!==''){const i=Number(l.ref);const o=old[i];if(!o||kept.has(i))throw new HttpError(400,'An item on this invoice changed. Reload and try again.');kept.add(i);base={...o};
+   const lockQty=o.itemType==='package'||(o.itemType==='product'&&!draft);if(lockQty&&qty!==(Number(o.quantity)||1))throw new HttpError(409,`The quantity of “${o.description}” cannot change — ${o.itemType==='package'?'its sessions are already sold':'its stock is already taken out'}.`);}
+  else{const kind=String(l.kind||'service');const name=String(l.name||'').trim();
+   if(kind==='service'){const cat=await find('services',r=>r.status==='active'&&same(r.payload.name,name));if(!cat)throw new HttpError(400,`“${name||'This item'}” is not an active service.`);base={description:String(cat.payload.name),itemType:'service',category:String(cat.payload.category||''),unitPrice:Number(cat.payload.price)||0};}
+   else if(kind==='product'){if(!draft)throw new HttpError(409,'Products can only be added to a draft invoice, because stock is taken out when it is finalized.');const prod=await find('products',r=>r.status==='active'&&same(r.payload.name,name));if(!prod)throw new HttpError(400,`“${name||'This product'}” is not an active product.`);base={description:String(prod.payload.name),itemType:'product',unitPrice:Number(prod.payload.sellingPrice)||0};}
+   else if(kind==='tip'){if(!employee)throw new HttpError(400,'Choose who the tip is for.');base={description:'Tip',itemType:'charge',tip:true};}
+   else if(kind==='charge'){if(!name)throw new HttpError(400,'Give the charge a description.');base={description:name.slice(0,120),itemType:'charge'};}
+   else throw new HttpError(400,'Packages are sold from New Sale, so their sessions are set up.');}
+  const u=l.unitPrice===''||l.unitPrice===undefined||l.unitPrice===null?Number(base.unitPrice)||0:num(l.unitPrice,'Unit price');
+  const gross=money(u*qty);const disc=money(Math.min(gross,num(l.discount??0,'Discount')));
+  if(disc>0&&base.tip)throw new HttpError(400,'Tips cannot be discounted.');
+  lines.push({...base,quantity:qty,unitPrice:money(u),discount:disc,discountReason:disc>0?reason:'',amount:money(gross-disc),taxRate:base.tip?0:rate,employee});
+ }
+ old.forEach((o,i)=>{if(kept.has(i))return;if(o.itemType==='package')throw new HttpError(409,`“${o.description}” cannot be removed — its sessions are already sold. Use a refund instead.`);if(o.itemType==='product'&&!draft)throw new HttpError(409,`“${o.description}” cannot be removed — its stock is already taken out. Use a refund instead.`);});
+ const p:any={...inv.payload,lines};await recalcInvoice(p);
+ const paid=Number(inv.payload.paid)||0;if(p.total<paid-0.005)throw new HttpError(409,`The new total (৳${p.total}) is less than what the patient has already paid (৳${paid}). Use a refund or credit note instead.`);
+ const was=inv.status;
+ const status=draft?'draft':paid>0&&p.balance<=0.005?'paid':paid>0?'partially_paid':inv.status==='overdue'?'overdue':'finalized';
+ const saved=await patchRow(inv,{lines:p.lines,subtotal:p.subtotal,tax:p.tax,total:p.total,balance:p.balance},actor,['Items edited',`${lines.length} item(s), total ৳${p.total}`],status);
+ if(status==='paid'&&was!=='paid'){for(const w of await findAll('customerpackages',r=>r.payload.awaitingPayment===true&&same(r.payload.invoiceNo,inv.payload.invoiceNo)))await patchRow(w,{awaitingPayment:false},actor,['Activated','Invoice paid'],'active');}
+ return saved;
+}
+// Edit Invoice → Payments: list, add, correct (who took it, method, date) and void the payments on one invoice
+const PAY_METHODS=['cash','bank_transfer','bkash','nagad','card','online_gateway'];
+const NEEDS_REF=['bkash','nagad','card','bank_transfer'];
+const LIVE_PAY=['verified','pending'];
+async function invoicePaymentsOf(inv:Row){return (await findAll('payments',r=>same(r.payload.invoiceNo,inv.payload.invoiceNo)&&LIVE_PAY.includes(r.status))).sort((a,b)=>String(a.payload.paidAt||a.created_at).localeCompare(String(b.payload.paidAt||b.created_at)));}
+const dt=(v:any)=>{const s=String(v||'').trim();if(!s)return '';const d=new Date(s);if(isNaN(+d))throw new HttpError(400,'Enter a valid payment date');if(+d>Date.now()+5*60000)throw new HttpError(400,'The payment date cannot be in the future');return d.toISOString();};
+export async function invoicePayments(actor:Actor,id:string){
+ const inv=await loadOne('invoices',id,actor);if(!inv)throw new HttpError(404,'Invoice not found');
+ const pays=await invoicePaymentsOf(inv);
+ const staff=(await findAll('staff',r=>r.status!=='inactive')).map(r=>String(r.payload.name||'')).filter(Boolean).sort((a,b)=>a.localeCompare(b));
+ const branches=(await findAll('branches',r=>r.status==='active')).map(r=>String(r.payload.name||'')).filter(Boolean);
+ const services=(await findAll('services',r=>r.status==='active')).map(r=>({name:String(r.payload.name||''),price:Number(r.payload.price)||0,category:String(r.payload.category||'')})).sort((x,y)=>x.name.localeCompare(y.name));
+ const products=(await findAll('products',r=>r.status==='active')).map(r=>({name:String(r.payload.name||''),price:Number(r.payload.sellingPrice)||0,stock:Number(r.payload.quantity)||0})).sort((x,y)=>x.name.localeCompare(y.name));
+ return {invoice:{id:inv.id,status:inv.status,...inv.payload,activity:undefined,payToken:undefined},activity:(Array.isArray(inv.payload.activity)?inv.payload.activity:[]).slice(0,40),hasPayLink:!!inv.payload.payToken,payments:pays.map(r=>({id:r.id,status:r.status,...r.payload,activity:undefined})),staff,branches,services,products,taxRates:TAX_RATES};
+}
+// Payment link: a private page for one invoice that the client can open. Made once per invoice and
+// reused; "send" also logs the delivery on the chosen channel.
+const PAYABLE=['finalized','partially_paid','overdue'];
+export async function invoicePayLink(actor:Actor,id:string,channel?:string){
+ const inv=await loadOne('invoices',id,actor);if(!inv)throw new HttpError(404,'Invoice not found');
+ if(!PAYABLE.includes(inv.status))throw new HttpError(409,inv.status==='draft'?'Finalize the invoice before sharing a payment link.':'This invoice has nothing left to pay.');
+ let token=String(inv.payload.payToken||'');const fresh=!token;if(fresh)token=randomBytes(16).toString('hex');
+ const web=String(process.env.WEB_ORIGIN||'http://localhost:3001').split(',')[0].replace(/\/$/,'');const url=`${web}/pay/${token}`;
+ let message='Payment link ready.';
+ if(channel){if(!['Email','WhatsApp','SMS'].includes(channel))throw new HttpError(400,'Choose Email, WhatsApp or SMS');const c=await contactOf(inv.payload.customer,channel);
+  if(!c.to)throw new HttpError(409,`${inv.payload.customer} has no ${channel==='Email'?'email address':'phone number'} on file.`);
+  await logDelivery(actor,channel,c.to,`Pay invoice ${inv.payload.invoiceNo}: ${url}`);
+  await patchRow(inv,{payToken:token,lastSentAt:nowIso()},actor,['Payment link sent',`${channel} to ${c.to}`]);message=`Payment link queued on ${channel} to ${c.to}. ${PROVIDER_NOTE}`;}
+ else if(fresh)await patchRow(inv,{payToken:token},actor,['Payment link created','']);
+ return {url,message};
+}
+// what the client sees on the payment page — no login, only this invoice, only what they need
+export async function publicInvoice(token:string){
+ if(!/^[a-f0-9]{32}$/.test(token))throw new HttpError(404,'This payment link is not valid.');
+ const inv=await find('invoices',r=>r.payload.payToken===token);if(!inv)throw new HttpError(404,'This payment link is not valid.');
+ const gw=await find('integrations',r=>r.payload.category==='Payments'&&r.status==='configured');
+ const p=inv.payload;
+ return {invoiceNo:p.invoiceNo,customer:String(p.customer||'').split(/\s+/)[0],issueDate:p.issueDate||'',dueDate:p.dueDate||'',status:inv.status,
+  lines:(p.lines||[]).map((l:any)=>({description:l.description,quantity:Number(l.quantity)||1,amount:Number(l.amount)||0})),subtotal:Number(p.subtotal)||0,discount:Number(p.discount)||0,tax:Number(p.tax)||0,total:Number(p.total)||0,paid:Number(p.paid)||0,balance:Number(p.balance)||0,
+  gateway:gw?String(gw.payload.provider):''};
+}
+export async function addInvoicePayment(actor:Actor,id:string,body:any){
+ const inv=await loadOne('invoices',id,actor);if(!inv)throw new HttpError(404,'Invoice not found');
+ if(['cancelled','refunded'].includes(inv.status))throw new HttpError(409,`This invoice is ${inv.status} and cannot take payments.`);
+ if(inv.status==='paid'||Number(inv.payload.balance)<=0.005)throw new HttpError(409,'This invoice is already fully paid.');
+ const amount=money(Number(body?.amount));if(!(amount>0))throw new HttpError(400,'Enter the amount being paid.');
+ const method=String(body?.method||'');if(!PAY_METHODS.includes(method))throw new HttpError(400,'Choose how the patient paid.');
+ if(inv.status==='draft'){if(!(inv.payload.lines||[]).length)throw new HttpError(400,'Add at least one item before taking a payment.');await runAction('invoices',inv.id,'finalize',{},actor);}
+ const fresh=await loadOne('invoices',id,actor);if(fresh&&amount>Number(fresh.payload.balance)+0.005)throw new HttpError(400,`Amount exceeds the outstanding balance (৳${fresh.payload.balance}).`);
+ const p=await createRecord('payments',{invoiceNo:inv.payload.invoiceNo,customer:inv.payload.customer,amount,method,reference:String(body?.reference||'').trim(),takenBy:String(body?.takenBy||'').trim(),paidAt:dt(body?.paidAt)||undefined},actor,{system:true});
+ return p;
+}
+export async function editInvoicePayment(actor:Actor,id:string,pid:string,body:any){
+ const inv=await loadOne('invoices',id,actor);if(!inv)throw new HttpError(404,'Invoice not found');
+ const pay=await loadOne('payments',pid,actor);if(!pay||!same(pay.payload.invoiceNo,inv.payload.invoiceNo)||!LIVE_PAY.includes(pay.status))throw new HttpError(404,'Payment not found on this invoice');
+ const patch:Record<string,any>={};const said:string[]=[];
+ if(body?.takenBy!==undefined&&String(body.takenBy).trim()!==String(pay.payload.takenBy||'')){patch.takenBy=String(body.takenBy).trim();said.push(`paid by ${patch.takenBy||'—'}`);}
+ if(body?.method!==undefined&&body.method!==pay.payload.method){if(!PAY_METHODS.includes(body.method))throw new HttpError(400,'Unknown payment method');patch.method=body.method;said.push(`method ${pay.payload.method} → ${body.method}`);}
+ if(body?.reference!==undefined&&String(body.reference).trim()!==String(pay.payload.reference||'')){patch.reference=String(body.reference).trim();said.push('reference');}
+ if(body?.paidAt!==undefined&&body.paidAt&&body.paidAt!==pay.payload.paidAt){patch.paidAt=dt(body.paidAt);said.push(`date ${String(patch.paidAt).replace('T',' ').slice(0,16)}`);}
+ if(!said.length)return pay;
+ const method=patch.method??pay.payload.method;const ref=String(patch.reference??pay.payload.reference??'').trim();
+ if(NEEDS_REF.includes(method)&&!ref)throw new HttpError(400,`Enter the ${String(method).replace('_',' ')} transaction ID or reference.`);
+ const out=await patchRow(pay,patch,actor,['Payment corrected',said.join(', ')]);
+ await patchRow(inv,{},actor,['Payment corrected',`${pay.payload.receiptNo}: ${said.join(', ')}`]);
+ return out;
+}
+export async function voidInvoicePayment(actor:Actor,id:string,pid:string,reason:string){
+ const inv=await loadOne('invoices',id,actor);if(!inv)throw new HttpError(404,'Invoice not found');
+ const pay=await loadOne('payments',pid,actor);if(!pay||!same(pay.payload.invoiceNo,inv.payload.invoiceNo)||!LIVE_PAY.includes(pay.status))throw new HttpError(404,'Payment not found on this invoice');
+ const why=String(reason||'').trim()||'Removed from the invoice';const amt=Number(pay.payload.amount)||0;const wasVerified=pay.status==='verified';
+ await patchRow(pay,{voidReason:why,voidedBy:who(actor)},actor,['Voided',why],'voided');
+ if(wasVerified){
+  const p:any={...inv.payload,paid:money(Math.max(0,Number(inv.payload.paid)-amt))};await recalcInvoice(p);
+  const status=p.paid<=0.005?'finalized':p.balance<=0.005?'paid':'partially_paid';
+  await patchRow(inv,{paid:p.paid,balance:p.balance,total:p.total},actor,['Payment voided',`${pay.payload.receiptNo} ৳${amt}: ${why}`],status);
+  const cust=await find('customers',r=>same(r.payload.name,inv.payload.customer));if(cust)await patchRow(cust,{lifetimeValue:Math.max(0,money(Number(cust.payload.lifetimeValue||0)-amt))},actor);
+  if(status!=='paid'){const held=await findAll('customerpackages',r=>r.status==='active'&&same(r.payload.invoiceNo,inv.payload.invoiceNo)&&!Number(r.payload.redeemed));
+   for(const h of held)await patchRow(h,{awaitingPayment:true},actor,['On hold','Invoice payment was voided'],'suspended');}
+ }
+ return {ok:true};
+}
 async function sellPackage(pkg:Row,customer:string,method:string|undefined,actor:Actor){
  const price=Number(pkg.payload.price)||0;
  const inv=await sys('invoices',{customer,branch:'',dueDate:today()},undefined,actor);
- const line={description:`${pkg.payload.name} (v${pkg.payload.version||1})`,itemType:'package',quantity:1,unitPrice:price,amount:price};
+ const line:any={description:`${pkg.payload.name} (v${pkg.payload.version||1})`,itemType:'package',quantity:1,unitPrice:price,amount:price};if(Number(pkg.payload.taxRate)>0)line.taxRate=Number(pkg.payload.taxRate);
  inv.payload.lines=[line];await recalcInvoice(inv.payload);await patchRow(inv,{},actor,['Package sold',pkg.payload.name],'finalized');
  await syncJourney('invoices',inv,'draft',actor);
  const cp=await sys('customerpackages',{customer,package:pkg.payload.name,purchased:Number(pkg.payload.sessions)||0,redeemed:0,adjustments:0,expired:0,refunded:0,available:Number(pkg.payload.sessions)||0,purchaseDate:today(),
@@ -326,6 +478,17 @@ H['appointments.send_sms']=async({rec,actor})=>{
  return {patch:{smsSentAt:nowIso()},activity:[out.delivered?'SMS sent':'SMS queued',`${p.phone}: ${text.slice(0,80)}`],message:smsNote(out,String(p.phone||''))};
 };
 // the bell on Appointments → Report: a reminder with the day, time, doctor and service, to the number on the appointment
+H['appointments.checkout']=async({rec,actor})=>{
+ const customer=String(rec.payload.customer||rec.payload.patient||'').trim();if(!customer)throw new HttpError(400,'This appointment has no patient name.');
+ const open=await find('invoices',r=>String(r.payload.appointment||'')===rec.id&&!['cancelled','refunded'].includes(r.status));
+ if(open)return {message:`Invoice ${open.payload.invoiceNo} is already open for this appointment.`,created:[link(open)]};
+ const svc=rec.payload.service?await find('services',r=>same(r.payload.name,rec.payload.service)):null;
+ const pt=await find('patients',r=>same(r.payload.name,customer));
+ const inv=await sys('invoices',{customer,patient:customer,patientCode:pt?.payload.patientCode||'',branch:rec.payload.branch||'',issueDate:today(),dueDate:today(),appointment:rec.id,salesperson:who(actor)},undefined,actor);
+ if(rec.payload.service){const price=Number(svc?.payload.price)||0;inv.payload.lines=[{description:String(rec.payload.service),itemType:'service',quantity:1,unitPrice:price,amount:price,category:svc?.payload.category||'',doctor:rec.payload.doctor||''}];await recalcInvoice(inv.payload);await patchRow(inv,{},actor,['Checkout',`From appointment ${String(rec.payload.dateTime||'').replace('T',' ')}`]);}
+ await syncJourney('invoices',inv,'draft',actor);
+ return {message:`Invoice ${inv.payload.invoiceNo} created for ${customer}. Add items, then finalize and collect payment.`,created:[link(inv)],activity:['Checkout',String(inv.payload.invoiceNo||'')]};
+};
 H['appointments.send_reminder']=async({rec,actor})=>{
  const p=rec.payload;const phone=String(p.phone||'').trim();if(!phone)throw new HttpError(400,'This appointment has no phone number. Add one with Edit first.');
  const at=new Date(String(p.dateTime||''));const okDate=!isNaN(+at);
@@ -343,6 +506,17 @@ H['appointments.reschedule']=async({rec,input,actor})=>{
  return {patch:{dateTime:input.dateTime,duration:p.duration,rescheduleHistory:hist},status:'rescheduled',activity:['Rescheduled',`${String(rec.payload.dateTime).replace('T',' ')} → ${String(input.dateTime).replace('T',' ')} (${input.reason})`],message:'Rescheduled. The original booking is kept in history.'};
 };
 H['appointments.cancel']=async({input,actor,rec})=>{await notify(actor,rec.payload.doctor||'receptionist','Appointment cancelled',`${rec.payload.customer}: ${input.reason}`,'appointment');return {patch:{cancelReason:input.reason},status:'cancelled',activity:['Cancelled',input.reason],message:'Cancelled and slot released'};};
+// bring back a cancelled or missed booking, as long as the doctor is still free at that time
+H['appointments.reinstate']=async({rec,actor})=>{
+ const start=Date.parse(String(rec.payload.dateTime||''));const dur=Number(rec.payload.duration)||30;
+ if(Number.isFinite(start)){const clash=await find('appointments',r=>r.id!==rec.id&&ACTIVE_APPT.includes(r.status)&&same(r.payload.doctor,rec.payload.doctor)&&(()=>{const s2=Date.parse(String(r.payload.dateTime||''));const e2=s2+(Number(r.payload.duration)||30)*60000;return Number.isFinite(s2)&&s2<start+dur*60000&&e2>start;})());
+  if(clash)throw new HttpError(409,`${rec.payload.doctor} already has ${clash.payload.customer} at ${String(clash.payload.dateTime).replace('T',' ')}. Reschedule this booking instead.`);}
+ const was=rec.status;return {patch:{cancelReason:''},status:'confirmed',activity:['Reinstated',was==='no_show'?'Was a no-show':`Was cancelled${rec.payload.cancelReason?': '+rec.payload.cancelReason:''}`],message:'Appointment reinstated'};};
+// a note on the booking itself, stamped with who wrote it and when
+H['appointments.add_note']=async({rec,input,actor})=>{const note=String(input.note||'').trim();if(!note)throw new HttpError(400,'Write the note first.');
+ return {patch:{notes:`${rec.payload.notes?rec.payload.notes+'\n':''}[${clinicNow().replace('T',' ')} · ${actor.name||who(actor)}] ${note}`},activity:['Note added',note.slice(0,80)],message:'Note added'};};
+// Team → Timesheets: mark a day present, absent, late or on leave
+H['attendance.set_status']=async({rec,input})=>{const st=String(input.status||'');if(!['present','absent','late','leave'].includes(st))throw new HttpError(400,'Choose present, absent, late or leave.');return {status:st,activity:['Status set',`${rec.status} → ${st}`],message:`Marked ${st}`};};
 H['appointments.check_in']=async()=>({patch:{checkedInAt:nowIso()},status:'checked_in',activity:['Checked in',nowIso().replace('T',' ')]});
 H['appointments.start_consultation']=async({rec,actor})=>{
  let enc=await find('encounters',r=>r.payload.appointment===rec.id);const created:any[]=[];
@@ -441,6 +615,11 @@ H['packages.preview']=async({rec})=>{
 H['packages.sell']=async({rec,input,actor})=>{
  const cust=await find('customers',r=>r.status==='active'&&(same(r.payload.name,input.customer)||normalizePhone(r.payload.phone)===normalizePhone(input.customer)));
  if(!cust)throw new HttpError(404,`Customer "${input.customer}" not found`);
+ // the package's own availability rules
+ const p=rec.payload,day=today();
+ if(p.availableFrom&&day<String(p.availableFrom))throw new HttpError(409,`${p.name} goes on sale on ${p.availableFrom}`);
+ if(p.availableTo&&day>String(p.availableTo))throw new HttpError(409,`${p.name} stopped selling on ${p.availableTo}`);
+ if(Number(p.maxPerClient)>0){const had=(await loadAll('customerpackages',actor)).filter(r=>same(r.payload.customer,cust.payload.name)&&same(r.payload.package,p.name)&&!['refunded','cancelled'].includes(r.status)).length;if(had>=Number(p.maxPerClient))throw new HttpError(409,`${cust.payload.name} already has ${had} of ${p.name} (limit ${p.maxPerClient} per client)`);}
  const {cp,inv,paid}=await sellPackage(rec,cust.payload.name,input.paymentMethod,actor);
  return {created:[link(cp),link(inv)],activity:['Sold',`${cust.payload.name} — ${inv.payload.invoiceNo}`],message:paid?`Sold. Invoice ${inv.payload.invoiceNo} paid; package activated.`:`Sold. Invoice ${inv.payload.invoiceNo} issued; package activates once the invoice is paid.`};
 };
@@ -686,7 +865,7 @@ H['refunds.process']=async({rec,actor})=>{
 };
 H['cashsessions.open']=async({input,actor})=>{
  if(await find('cashsessions',r=>r.status==='open'&&same(r.payload.register,input.register)))throw new HttpError(409,`Register "${input.register}" is already open`);
- const s=await sys('cashsessions',{register:input.register,openedBy:who(actor),openingFloat:Number(input.openingFloat),cashIn:0,cashOut:0,expected:Number(input.openingFloat),openedAt:nowIso()},'open',actor);
+ const s=await sys('cashsessions',{register:input.register,openedBy:who(actor),openingFloat:Number(input.openingFloat),branch:String(input.branch||''),cashIn:0,cashOut:0,expected:Number(input.openingFloat),openedAt:nowIso()},'open',actor);
  return {created:[link(s)],message:`Register "${input.register}" opened with float ৳${input.openingFloat}`};
 };
 const cashMove=(dir:1|-1)=>async({rec,input}:Ctx):Promise<Out>=>{

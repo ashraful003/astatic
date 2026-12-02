@@ -1,4 +1,7 @@
 import {Actor,loadAll} from './store';
+import {AsyncLocalStorage} from 'async_hooks';
+// who is making the current request, so a person's own permission overrides apply on top of their role
+export const permCtx=new AsyncLocalStorage<{userId:string}>();
 export const ACTIONS=['view','create','edit','archive','approve','export','print','manage'] as const;
 export const AREAS:{key:string;label:string;resources:string[]}[]=[
  {key:'organization',label:'Organization & settings',resources:['branches','integrations','settings','jobs','backups','dropdownoptions']},
@@ -49,14 +52,28 @@ async function matrices(){
    map[r.payload.roleKey]=stored;}}catch{}
  cache={at:Date.now(),map};return map;
 }
+// per-person overrides (Team page): for an area listed here, the person's own list replaces their role's
+let ocache:{at:number;map:Record<string,M>}|null=null;
+export const clearOverrideCache=()=>{ocache=null;};
+export async function userOverrides(){
+ if(ocache&&Date.now()-ocache.at<30000)return ocache.map;
+ const map:Record<string,M>={};
+ try{for(const r of await loadAll('userpermissions',SYS))if(r.payload.userId&&r.payload.areas&&typeof r.payload.areas==='object')map[String(r.payload.userId)]=r.payload.areas;}catch{}
+ ocache={at:Date.now(),map};return map;
+}
 export async function can(role:string,resource:string,action:string){
  if(role==='super_admin')return true;
  if(RESOURCE_GRANTS[role]?.[resource]?.includes(action))return true;
- const m=(await matrices())[role];return !!m?.[areaOf(resource)]?.includes(action);
+ const area=areaOf(resource);const uid=permCtx.getStore()?.userId;
+ if(uid){const o=(await userOverrides())[uid];if(o&&Array.isArray(o[area]))return o[area].includes(action);}
+ const m=(await matrices())[role];return !!m?.[area]?.includes(action);
 }
 const RESOURCE_GRANTS:Record<string,Record<string,string[]>>={call_center_agent:{treatmentplans:['view']}};
-export async function permissionsFor(role:string){
- const m=(await matrices())[role]||{};const out:Record<string,string[]>={};
+export async function permissionsFor(role:string,userId?:string){
+ const m={...((await matrices())[role]||{})};const out:Record<string,string[]>={};
+ const o=userId?(await userOverrides())[userId]:undefined;if(o)for(const a of AREAS)if(Array.isArray(o[a.key]))m[a.key]=o[a.key];
  for(const a of AREAS)for(const r of a.resources)out[r]=role==='super_admin'?ALL:[...new Set([...(m[a.key]||[]),...(RESOURCE_GRANTS[role]?.[r]||[])])];
  return out;
 }
+// the live permission matrix of every role (stored changes over the defaults), for the Team page
+export async function effectiveMatrices(){return {...(await matrices())};}
