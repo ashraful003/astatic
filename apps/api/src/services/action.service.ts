@@ -50,7 +50,7 @@ async function ledger(rec:Row,type:string,sessions:number,balance:number,ref:str
  return sys('packageledger',{customerPackage:rec.id,customer:rec.payload.customer,entryType:type,sessions,balanceAfter:balance,reference:ref,actor:who(actor),entryDate:nowIso(),at:Date.now()},'posted',actor);
 }
 const avail=(p:any)=>Number(p.purchased||0)+Number(p.adjustments||0)-Number(p.redeemed||0)-Number(p.expired||0)-Number(p.refunded||0);
-async function stockMove(prod:Row,type:string,qty:number,reason:string,ref:string,actor:Actor){
+export async function stockMove(prod:Row,type:string,qty:number,reason:string,ref:string,actor:Actor){
  const next=Number(prod.payload.quantity||0)+qty;if(next<0)throw new HttpError(409,`Stock cannot go negative (${prod.payload.quantity} on hand)`);
  await patchRow(prod,{quantity:next},actor);
  await sys('stockmovements',{product:prod.payload.name,movementType:type,quantity:qty,balanceAfter:next,reason,reference:ref,actor:who(actor),movedAt:nowIso()},'posted',actor);
@@ -60,18 +60,28 @@ async function stockMove(prod:Row,type:string,qty:number,reason:string,ref:strin
 const findProduct=(name:string)=>find('products',r=>same(r.payload.name,name)||same(r.payload.sku,name));
 // Point of sale: one invoice for a basket of services and packages (packages start once the invoice is paid)
 type SaleLine={kind?:string;name?:string;quantity?:any;unitPrice?:any;discount?:any;employee?:string};
+const SALE_KINDS=['service','package','product','membership','giftcard'];
 async function priceLine(l:SaleLine){
- const kind=l.kind==='package'?'package':'service';const name=String(l.name||'').trim();if(!name)throw new HttpError(400,'Every item needs a name.');
- const cat=kind==='package'?await find('packages',r=>r.status==='published'&&same(r.payload.name,name)):await find('services',r=>r.status==='active'&&same(r.payload.name,name));
- if(!cat)throw new HttpError(400,`"${name}" is not an active ${kind} in the catalogue.`);
- const q=Math.max(1,Math.min(50,Math.floor(Number(l.quantity)||1)));const listed=Number(cat.payload.price)||0;
+ const kind=SALE_KINDS.includes(String(l.kind))?String(l.kind):'service';const name=String(l.name||'').trim();if(!name)throw new HttpError(400,'Every item needs a name.');
+ const cat=kind==='package'?await find('packages',r=>r.status==='published'&&same(r.payload.name,name))
+  :kind==='product'?await find('products',r=>r.status==='active'&&(same(r.payload.name,name)||same(r.payload.sku,name)))
+  :kind==='membership'?await find('membershipplans',r=>r.status==='active'&&same(r.payload.name,name))
+  :kind==='giftcard'?await find('giftcards',r=>r.status==='on_sale'&&same(r.payload.name,name))
+  :await find('services',r=>r.status==='active'&&same(r.payload.name,name));
+ if(!cat)throw new HttpError(400,`"${name}" is not available as a ${kind==='giftcard'?'gift card':kind} in the catalogue.`);
+ const q=kind==='membership'?1:Math.max(1,Math.min(50,Math.floor(Number(l.quantity)||1)));
+ const listed=Number(kind==='product'?cat.payload.sellingPrice:kind==='giftcard'?cat.payload.amount:cat.payload.price)||0;
+ if(kind==='product'){const onHand=Number(cat.payload.quantity||0);if(q>onHand)throw new HttpError(409,`Not enough stock for ${cat.payload.name}: ${onHand} on hand.`);}
  const u=l.unitPrice===''||l.unitPrice===undefined||l.unitPrice===null||!Number.isFinite(Number(l.unitPrice))?listed:Math.max(0,Number(l.unitPrice));
  const d=Math.min(q*u,Math.max(0,Number(l.discount)||0));
- return {cat,line:{description:String(cat.payload.name),itemType:kind,quantity:q,unitPrice:money(u),discount:money(d),amount:money(q*u-d),employee:String(l.employee||'').slice(0,80),category:String(cat.payload.category||''),...(kind==='package'?{sessions:Number(cat.payload.sessions)||0}:{})}};
+ return {cat,line:{description:String(cat.payload.name),itemType:kind,quantity:q,unitPrice:money(u),discount:money(d),amount:money(q*u-d),employee:String(l.employee||'').slice(0,80),category:String(cat.payload.category||''),
+  ...(kind==='package'?{sessions:Number(cat.payload.sessions)||0}:{}),
+  ...(kind==='membership'?{tier:String(cat.payload.tier||'Silver'),durationMonths:Number(cat.payload.durationMonths)||12,points:Number(cat.payload.points)||0}:{}),
+  ...(kind==='giftcard'?{voucherValue:Number(cat.payload.amount)||0,validityMonths:Number(cat.payload.validityMonths)||12}:{})}};
 }
 export async function createSale(actor:Actor,body:any){
  const customer=String(body?.customer||'').trim();if(!customer)throw new HttpError(400,'Choose the patient first.');
- const items:SaleLine[]=Array.isArray(body?.lines)?body.lines:[];if(!items.length)throw new HttpError(400,'Add at least one service or package.');if(items.length>50)throw new HttpError(400,'Too many items in one sale (50 maximum).');
+ const items:SaleLine[]=Array.isArray(body?.lines)?body.lines:[];if(!items.length)throw new HttpError(400,'Add at least one item.');if(items.length>50)throw new HttpError(400,'Too many items in one sale (50 maximum).');
  const priced=[];for(const l of items)priced.push(await priceLine(l));
  const pt=await find('patients',r=>same(r.payload.name,customer));
  const inv=await sys('invoices',{customer,patient:customer,patientCode:pt?.payload.patientCode||'',branch:'',issueDate:today(),dueDate:today(),salesperson:who(actor),...(body.appointment?{appointment:String(body.appointment)}:{})},undefined,actor);
@@ -86,7 +96,7 @@ export async function createSale(actor:Actor,body:any){
 export async function replaceInvoiceLines(actor:Actor,id:string,body:any){
  const inv=await loadOne('invoices',id,actor);if(!inv)throw new HttpError(404,'Invoice not found');
  if(inv.status!=='draft')throw new HttpError(409,'Only a draft invoice can be edited. Finalized invoices change through payments, credit notes or refunds.');
- const keep=(Array.isArray(inv.payload.lines)?inv.payload.lines:[]).filter((l:any)=>l.itemType==='package');
+ const keep=(Array.isArray(inv.payload.lines)?inv.payload.lines:[]).filter((l:any)=>l.itemType==='package'||l.itemType==='charge');
  const items:SaleLine[]=(Array.isArray(body?.lines)?body.lines:[]).filter((l:SaleLine)=>l.kind!=='package');if(items.length+keep.length>50)throw new HttpError(400,'Too many items (50 maximum).');
  const priced=[];for(const l of items)priced.push((await priceLine(l)).line);
  const p:any={...inv.payload,lines:[...keep,...priced]};await recalcInvoice(p);
@@ -187,6 +197,7 @@ export async function editInvoicePayment(actor:Actor,id:string,pid:string,body:a
  if(body?.takenBy!==undefined&&String(body.takenBy).trim()!==String(pay.payload.takenBy||'')){patch.takenBy=String(body.takenBy).trim();said.push(`paid by ${patch.takenBy||'—'}`);}
  if(body?.method!==undefined&&body.method!==pay.payload.method){if(!PAY_METHODS.includes(body.method))throw new HttpError(400,'Unknown payment method');patch.method=body.method;said.push(`method ${pay.payload.method} → ${body.method}`);}
  if(body?.reference!==undefined&&String(body.reference).trim()!==String(pay.payload.reference||'')){patch.reference=String(body.reference).trim();said.push('reference');}
+ if(body?.note!==undefined&&String(body.note).trim().slice(0,500)!==String(pay.payload.note||'')){patch.note=String(body.note).trim().slice(0,500);said.push('note');}
  if(body?.paidAt!==undefined&&body.paidAt&&body.paidAt!==pay.payload.paidAt){patch.paidAt=dt(body.paidAt);said.push(`date ${String(patch.paidAt).replace('T',' ').slice(0,16)}`);}
  if(!said.length)return pay;
  const method=patch.method??pay.payload.method;const ref=String(patch.reference??pay.payload.reference??'').trim();
@@ -771,6 +782,13 @@ H['transfers.receive']=async({rec,input,actor})=>{
  if(dest&&qty>0)await stockMove(dest,'transfer_in',qty,`From ${rec.payload.fromBranch}`,rec.payload.transferNo,actor);
  const variance=qty!==Number(rec.payload.quantity);
  return {patch:{received:qty},status:variance?'variance':'received',activity:['Received',`${qty}/${rec.payload.quantity}`],message:variance?`Variance of ${Number(rec.payload.quantity)-qty} recorded — resolve it to close the transfer.`:'Transfer received'};
+};
+H['productionruns.complete']=async({rec,actor})=>{
+ const name=rec.payload.outputProduct||(await find('recipes',r=>same(r.payload.name,rec.payload.recipe)))?.payload.outputProduct;
+ const prod=name?await findProduct(String(name)):null;if(!prod)throw new HttpError(400,`The finished product "${name||'(none)'}" is not in your inventory. Add it under Stock → Inventory first.`);
+ const qty=Number(rec.payload.quantity);if(!(qty>0))throw new HttpError(400,'Quantity must be more than zero');
+ await stockMove(prod,'receipt',qty,`Production: ${rec.payload.recipe}`,`PR-${String(rec.id).slice(0,6).toUpperCase()}`,actor);
+ return {patch:{outputProduct:prod.payload.name},status:'done',activity:['Completed',`${qty} × ${prod.payload.name} added to stock`],message:`${qty} × ${prod.payload.name} added to stock`};
 };
 H['purchaseorders.add_item']=async({rec,input})=>{
  const lines=[...(rec.payload.lines||[]),{product:input.product,quantity:Number(input.quantity),unitCost:Number(input.unitCost),received:0}];

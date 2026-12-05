@@ -69,6 +69,15 @@ export async function applyPayment(inv:Row,amount:number,actor:Actor,ref=''){
  if(status==='paid'){
   const waiting=await findAll('customerpackages',r=>r.payload.awaitingPayment===true&&same(r.payload.invoiceNo,p.invoiceNo));
   for(const w of waiting)await patchRow(w,{awaitingPayment:false},actor,['Activated','Invoice paid'],'active');
+  // memberships and gift cards bought on this invoice take effect once it is paid
+  let fulfilled=false;
+  for(const l of (Array.isArray(p.lines)?p.lines:[])){if(l.fulfilled)continue;
+   if(l.itemType==='membership'){const end=new Date();end.setMonth(end.getMonth()+(Number(l.durationMonths)||12));
+    await sys('memberships',{customer:p.customer,tier:l.tier||'Silver',points:Number(l.points)||0,benefits:`Plan: ${l.description} (invoice ${p.invoiceNo})`,startDate:today(),endDate:end.toISOString().slice(0,10)},'active',actor);l.fulfilled=true;fulfilled=true;}
+   else if(l.itemType==='giftcard'){const g=await find('giftcards',r=>lc(r.payload.name)===lc(l.description));
+    if(g)await patchRow(g,{sold:(Number(g.payload.sold)||0)+(Number(l.quantity)||1)},actor);l.fulfilled=true;fulfilled=true;}}
+  if(fulfilled)await patchRow(inv,{lines:p.lines},actor,['Fulfilled','Memberships and gift cards on this invoice are now active']);
+  try{await (await import('./loyalty.service')).earnForInvoice(p,actor);}catch(e:any){console.error('[loyalty] could not post points',e?.message||e);}
  }
  await emit('payment_received',inv,actor);
 }
@@ -343,6 +352,7 @@ if(k==='reportvisits'&&!old){
   p.customer=p.customer||inv.payload.customer;p.requestedBy=actor.email||actor.id;return 'requested';
  }
  if(k==='transfers'&&!old){
+  if(Array.isArray(p.lines)&&p.lines.length){if(same(p.fromBranch,p.toBranch))throw new HttpError(400,'Choose a different location to send the stock to.');p.createdBy=p.createdBy||actor.email||actor.id;return 'draft';}
   if(same(p.fromBranch,p.toBranch))throw new HttpError(400,'Source and destination branch must be different');
   if(Number(p.quantity)<=0)throw new HttpError(400,'Quantity must be greater than zero');
   const prod=await find('products',r=>(same(r.payload.name,p.product)||same(r.payload.sku,p.product))&&(!r.payload.location||same(r.payload.location,p.fromBranch)||true));
@@ -350,7 +360,7 @@ if(k==='reportvisits'&&!old){
   if(Number(prod.payload.quantity)<Number(p.quantity))throw new HttpError(409,`Insufficient stock (${prod.payload.quantity} available)`);
   p.requestedBy=actor.email||actor.id;p.received=0;return 'requested';
  }
- if(k==='purchaseorders'&&!old){p.lines=[];p.total=0;p.orderDate=p.orderDate||today();return 'draft';}
+ if(k==='purchaseorders'&&!old){p.lines=[];p.total=0;p.orderDate=p.orderDate||today();p.createdBy=p.createdBy||actor.email||actor.id;return 'draft';}
  if(k==='tasks'&&!old&&String(p.dueDate||'')==='')throw new HttpError(400,'Due date is required');
  if(k==='memberships'&&p.endDate&&p.startDate&&p.endDate<p.startDate)throw new HttpError(400,'End date cannot be before start date');
  if(k==='feedback'&&p.rating!==undefined&&(Number(p.rating)<1||Number(p.rating)>5))throw new HttpError(400,'Rating must be between 1 and 5');

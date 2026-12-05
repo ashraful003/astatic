@@ -2,7 +2,7 @@
 // Edit Invoice → Items (Pabau-style line editor): employee, item, unit price, quantity, discount with
 // reason, tax and total per line, plus Add Line Item / Add Tip and the invoice totals.
 import React,{useEffect,useState} from 'react';
-import {ChevronDown,Gift,Lock,Plus,Trash2} from 'lucide-react';
+import {ChevronDown,DollarSign,Gift,Lock,Plus,Trash2,X} from 'lucide-react';
 
 export type ItemRow={key:string;ref?:number;kind:'service'|'package'|'product'|'charge'|'tip';name:string;employee:string;unitPrice:string;quantity:string;disc:string;custom:string;reason:string;taxRate:string;lockQty?:boolean;locked?:boolean};
 export type Catalog={services:{name:string;price:number;category:string}[];products:{name:string;price:number;stock:number}[];taxRates:number[];staff:string[]};
@@ -21,7 +21,7 @@ export const toRows=(lines:any[],draft:boolean):ItemRow[]=>lines.map((l,i)=>{con
 export const toBody=(rows:ItemRow[])=>rows.map(r=>({...(r.ref!==undefined?{ref:r.ref}:{kind:r.kind,name:r.name}),employee:r.employee,unitPrice:n(r.unitPrice),quantity:Math.max(1,Math.floor(n(r.quantity)||1)),discount:calc(r).discount,discountReason:r.reason,taxRate:n(r.taxRate)}));
 
 export default function InvoiceItems({rows,setRows,cat,editable,draft,lockNote,invoice}:{rows:ItemRow[];setRows:(f:(r:ItemRow[])=>ItemRow[])=>void;cat:Catalog;editable:boolean;draft:boolean;lockNote:string;invoice:any}){
- const [menu,setMenu]=useState(false);
+ const [menu,setMenu]=useState(false);const [tip,setTip]=useState<{amount:string;mode:'tk'|'pct';staff:string}|null>(null);
  useEffect(()=>{if(!menu)return;const c=()=>setMenu(false);window.addEventListener('click',c);return()=>window.removeEventListener('click',c);},[menu]);
  const upd=(k:string,p:Partial<ItemRow>)=>setRows(rs=>rs.map(r=>r.key===k?{...r,...p}:r));
  const add=(kind:ItemRow['kind'])=>{setMenu(false);const s=cat.services[0];
@@ -40,7 +40,7 @@ export default function InvoiceItems({rows,setRows,cat,editable,draft,lockNote,i
       <button type='button' role='menuitem' onClick={()=>add('service')} className='block w-full px-4 py-2.5 text-left text-[14px] hover:bg-slate-50'><b className='font-semibold'>Service</b><span className='block text-[12.5px] text-slate-500'>From the service list</span></button>
       <button type='button' role='menuitem' disabled={!draft} onClick={()=>add('product')} className='block w-full px-4 py-2.5 text-left text-[14px] hover:bg-slate-50 disabled:opacity-50'><b className='font-semibold'>Product</b><span className='block text-[12.5px] text-slate-500'>{draft?'Stock is taken out when finalized':'Only on a draft invoice'}</span></button>
       <button type='button' role='menuitem' onClick={()=>add('charge')} className='block w-full px-4 py-2.5 text-left text-[14px] hover:bg-slate-50'><b className='font-semibold'>Custom charge</b><span className='block text-[12.5px] text-slate-500'>Any other amount, with a description</span></button></div>}</div>
-    <button type='button' onClick={()=>add('tip')} className='inline-flex h-11 items-center gap-2 rounded-full bg-[#1565C0] px-5 text-[14.5px] font-semibold text-white hover:brightness-110'><Plus size={17}/> Add Tip</button></div>
+    <button type='button' onClick={()=>setTip({amount:'',mode:'tk',staff:''})} className='inline-flex h-11 items-center gap-2 rounded-full bg-[#1565C0] px-5 text-[14.5px] font-semibold text-white hover:brightness-110'><Plus size={17}/> Add Tip</button></div>
    :<span className='inline-flex items-center gap-1.5 text-[13px] text-slate-500'><Lock size={14}/>{lockNote}</span>}</div>
   <div className='overflow-x-auto'><div className='min-w-[1010px]'>
    <div className='grid grid-cols-[158px_minmax(190px,1.6fr)_108px_66px_150px_138px_128px_32px] gap-2.5 px-3 pb-2 text-[12.5px] font-semibold text-[#3D6FA8]'><span>Employee</span><span>Item</span><span>Unit price</span><span>Quantity</span><span>Discount</span><span>Tax</span><span>Total price</span><span/></div>
@@ -68,5 +68,17 @@ export default function InvoiceItems({rows,setRows,cat,editable,draft,lockNote,i
    <div><dt className='text-[13px] text-slate-500'>Total tax</dt><dd className='text-[17px] font-semibold tabular-nums text-slate-900'>{tk(tax)}</dd></div>
    {credit>0&&<div><dt className='text-[13px] text-slate-500'>Credit notes</dt><dd className='text-[17px] font-semibold tabular-nums text-red-600'>{tk(-credit)}</dd></div>}
    <div><dt className='text-[13px] text-slate-500'>Invoice Total</dt><dd className='text-[19px] font-bold tabular-nums text-[#1565C0]'>{tk(total)}</dd></div></dl>
+ {tip&&(()=>{const base=Math.max(0,gross-disc);const amt=tip.mode==='pct'?Math.round(base*n(tip.amount))/100:n(tip.amount);const ok=amt>=1&&!!tip.staff;
+   const saveTip=()=>{if(!ok)return;setRows(rs=>[...rs,{key:newKey(),kind:'tip',name:'Tip',employee:tip.staff,unitPrice:String(amt),quantity:'1',disc:'none',custom:'',reason:'',taxRate:'0'}]);setTip(null);};
+   return <div className='fixed inset-0 z-[80] grid place-items-center bg-slate-900/40 p-4' onMouseDown={e=>{if(e.target===e.currentTarget)setTip(null);}}><div role='dialog' aria-modal='true' aria-label='Add Tip' className='w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-2xl'>
+    <div className='flex items-start gap-3'><span className='grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#E8F1FD] text-[#1976D2]'><DollarSign size={18}/></span><div className='flex-1'><p className='text-[11px] font-semibold uppercase tracking-wider text-slate-500'>Tips</p><h3 className='text-[17px] font-semibold'>Add Tip</h3><p className='text-[13px] text-slate-500'>Record a gratuity on this invoice and choose who earned it.</p></div><button type='button' aria-label='Close' onClick={()=>setTip(null)} className='grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100'><X size={17}/></button></div>
+    <label className='mt-5 block text-[13px] font-semibold text-slate-700' htmlFor='tip-amt'>Tip Amount</label>
+    <div className='mt-1.5 flex gap-2'><input id='tip-amt' type='number' min={0} step='0.01' autoFocus value={tip.amount} placeholder='0' onChange={e=>setTip({...tip,amount:e.target.value})} className={inp}/>
+     <div className='flex shrink-0 overflow-hidden rounded-lg border border-slate-200'>{([['tk','৳'],['pct','%']] as const).map(([k,l])=><button key={k} type='button' aria-pressed={tip.mode===k} onClick={()=>setTip({...tip,mode:k})} className={`w-10 text-[14px] font-semibold ${tip.mode===k?'bg-[#1976D2] text-white':'bg-white text-slate-600'}`}>{l}</button>)}</div></div>
+    <p className='mt-1 text-[12.5px] text-slate-500'>Adds {tk(amt)} to this invoice.</p>
+    <label className='mt-4 block text-[13px] font-semibold text-slate-700' htmlFor='tip-staff'>Staff Tipped</label>
+    <Sel id='tip-staff' value={tip.staff} onChange={e=>setTip({...tip,staff:e.target.value})}><option value=''>Select Staff</option>{cat.staff.map(x=><option key={x}>{x}</option>)}</Sel>
+    {!ok&&<p className='mt-4 rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-800'>{amt<1?'Enter a tip of at least 1 to continue.':'Choose who earned the tip to continue.'}</p>}
+    <div className='mt-5 flex justify-end gap-2'><button type='button' onClick={()=>setTip(null)} className='btn-outline'>Cancel</button><button type='button' disabled={!ok} onClick={saveTip} className='rounded-xl bg-[#1976D2] px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-50'>Save</button></div></div></div>;})()}
  </section>;
 }

@@ -13,8 +13,9 @@ const short=(d:string)=>new Date(d+'T00:00').toLocaleDateString('en-GB',{day:'nu
 const tk=(v:number)=>`৳${v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 
 export default function StockOverview(){
- const [d,setD]=useState<Data|null>(null);const [err,setErr]=useState('');
- useEffect(()=>{api<Data>('/system/stock/overview').then(setD).catch(e=>setErr(e.message));},[]);
+ const [d,setD]=useState<Data|null>(null);const [err,setErr]=useState('');const [span,setSpan]=useState(30);
+ useEffect(()=>{let live=true;api<Data>(`/system/stock/overview?days=${span}`).then(x=>{if(live)setD(x);}).catch(e=>{if(live)setErr(e.message);});return()=>{live=false;};},[span]);
+ const Span=<div className='flex justify-end'><div role='group' aria-label='Period' className='inline-flex rounded-xl bg-slate-100/70 p-1'>{[7,30,90].map(x=><button key={x} type='button' aria-pressed={span===x} onClick={()=>setSpan(x)} className={`rounded-lg px-3.5 py-1.5 text-[14px] ${span===x?'bg-white font-semibold text-slate-900 shadow-sm':'text-slate-600 hover:text-slate-900'}`}>{x} days</button>)}</div></div>;
  if(err)return <p role='alert' className='rounded-xl bg-red-50 px-4 py-3 text-[14px] text-red-700'>{err}</p>;
  if(!d)return <div className='grid gap-4'><div className='grid gap-4 md:grid-cols-4'>{[0,1,2,3].map(i=><div key={i} className='h-36 animate-pulse rounded-2xl bg-white'/>)}</div><div className='h-[420px] animate-pulse rounded-2xl bg-white'/></div>;
  const it=d.items;
@@ -25,6 +26,7 @@ export default function StockOverview(){
   {link&&href&&<Link href={href} className='mt-auto pt-2 text-[14px] font-medium text-[#1976D2] hover:underline'>{link}</Link>}</div>;
  const o=d.orders;
  return <div className='space-y-4'>
+  {Span}
   <div className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4'>
    <Kpi title='All items' value={it.all} icon={<LayoutGrid size={18}/>} sub={it.lastCount?`Last stock count adjustment on ${fmtDate(it.lastCount)}`:'No stock count recorded yet'} link='View items' href='/module/products/product-list'/>
    <Kpi title='Out of stock' value={it.out} icon={<AlertCircle size={18}/>} tone={it.out?'bg-red-50 text-red-600':undefined} link='View report' href='/module/reports/reports?r=inv-low'/>
@@ -33,16 +35,16 @@ export default function StockOverview(){
   </div>
   <div className='grid gap-4 xl:grid-cols-[1fr_360px]'>
    <section className='rounded-2xl border border-slate-200 bg-white p-5' aria-label='Stock movements, last 30 days'>
-    <div className='flex items-start justify-between'><div><h3 className='text-[16px] font-semibold text-slate-900'>Stock movements</h3><p className='mt-1 text-[28px] font-semibold tabular-nums text-slate-900'>{d.movements.total.toLocaleString()}</p></div><p className='text-[14px] text-slate-600'>Last 30 days</p></div>
+    <div className='flex items-start justify-between'><div><h3 className='text-[16px] font-semibold text-slate-900'>Stock movements</h3><p className='mt-1 text-[28px] font-semibold tabular-nums text-slate-900'>{d.movements.total.toLocaleString()}</p></div><p className='text-[14px] text-slate-600'>Last {span} days</p></div>
     <Line days={d.movements.days}/>
     <details className='mt-2 text-[13px] text-slate-600'><summary className='cursor-pointer text-[#1976D2]'>Show as table</summary>
      <div className='mt-2 max-h-56 overflow-y-auto'><table className='plain w-full text-left'><thead><tr><th>Date</th><th className='text-right'>Movements</th><th className='text-right'>Units in</th><th className='text-right'>Units out</th></tr></thead><tbody>{d.movements.days.map(x=><tr key={x.date} className='border-t border-slate-100'><td className='py-1.5'>{fmtDate(x.date)}</td><td className='text-right tabular-nums'>{x.count}</td><td className='text-right tabular-nums'>{x.in}</td><td className='text-right tabular-nums'>{x.out}</td></tr>)}</tbody></table></div></details>
    </section>
    <section className='flex flex-col rounded-2xl border border-slate-200 bg-white p-5' aria-label='Purchase orders'>
-    <h3 className='text-[17px] font-semibold text-slate-900'>Purchase orders</h3>
+    <div className='flex items-center justify-between'><h3 className='text-[17px] font-semibold text-slate-900'>Purchase orders</h3><Link href='/module/suppliers/purchase-orders' className='text-[13.5px] text-slate-500 hover:text-[#1976D2]'>All orders</Link></div>
     {!o?<p className='mt-4 text-[14px] text-slate-500'>Your role cannot see purchase orders.</p>:<>
-     <dl className='mt-3 divide-y divide-slate-100 text-[15px]'>{([['Open',o.open],['Processing',o.processing],['Sent',o.sent],['Received',o.received],['Complete',o.complete],['Items received (Last 30 days)',o.itemsReceived30]] as [string,number][]).map(([l,v])=><div key={l} className='flex items-center justify-between py-3'><dt className='text-slate-700'>{l}</dt><dd className='font-semibold tabular-nums text-slate-900'>{v.toLocaleString()}</dd></div>)}
-      <div className='flex items-center justify-between py-3'><dt className='font-semibold text-slate-900'>Total spend (Last 30 days)</dt><dd className='font-semibold tabular-nums text-slate-900'>{tk(o.spend30)}</dd></div></dl>
+     <dl className='mt-3 divide-y divide-slate-100 text-[15px]'>{([['Open',o.open],['Processing',o.processing],['Sent',o.sent],['Received',o.received],['Complete',o.complete],[`Items received (Last ${span} days)`,o.itemsReceived30]] as [string,number][]).map(([l,v])=><div key={l} className='flex items-center justify-between py-3'><dt className='text-slate-700'>{l}</dt><dd className='font-semibold tabular-nums text-slate-900'>{v.toLocaleString()}</dd></div>)}
+      <div className='flex items-center justify-between py-3'><dt className='font-semibold text-slate-900'>Total spend (Last {span} days)</dt><dd className='font-semibold tabular-nums text-slate-900'>{tk(o.spend30)}</dd></div></dl>
      <Link href='/module/suppliers/purchase-orders' className='mt-auto pt-3 text-right text-[14px] font-medium text-[#1976D2] hover:underline'>View all orders</Link></>}
    </section>
   </div>

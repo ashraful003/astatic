@@ -1,9 +1,9 @@
 'use client';
-import Link from 'next/link';import {usePathname,useRouter} from 'next/navigation';import React,{useEffect,useMemo,useState} from 'react';import {useAuth} from './AuthProvider';import {apiBase} from '@/lib/api';import {useOrg} from '@/lib/org';import {useMeta} from '@/lib/meta';import {api} from '@/lib/api';import {useToast,Modal} from './ui';
-import {Contact,Target,ChartColumnBig,UsersRound,ShoppingCart,Search,Bell,Menu,X,ChevronDown,ChevronLeft,Circle,LogOut,UserRound,LayoutDashboard,ListChecks,Stethoscope,BarChart3,Boxes,BriefcaseMedical,Building2,CalendarCheck,CalendarDays,ClipboardList,HeartPulse,Package,Receipt,Settings,ShieldCheck,Sparkles,Users,ClipboardPen,PanelLeftClose,PanelLeftOpen} from 'lucide-react';
+import Link from 'next/link';import {usePathname,useRouter,useSearchParams} from 'next/navigation';import React,{Suspense,useEffect,useMemo,useState} from 'react';import {useAuth} from './AuthProvider';import {apiBase} from '@/lib/api';import {useOrg} from '@/lib/org';import {useMeta} from '@/lib/meta';import {api} from '@/lib/api';import {useToast,Modal} from './ui';
+import {Contact,Target,ChartColumnBig,UsersRound,ShoppingCart,Search,Bell,Menu,X,ChevronDown,ChevronLeft,Circle,LogOut,UserRound,LayoutDashboard,ListChecks,Stethoscope,BarChart3,Boxes,BriefcaseMedical,Building2,CalendarCheck,CalendarDays,ClipboardList,HeartPulse,Package,Receipt,Settings,ShieldCheck,Sparkles,Users,ClipboardPen,PanelLeftClose,PanelLeftOpen,Megaphone,Wallet,House,Inbox,ChevronRight,Ellipsis,CircleHelp,CalendarPlus,UserPlus,Plus,BriefcaseBusiness,FlaskConical,Mail,Pill,CreditCard,Syringe,Share2,Video,PenLine,Globe,FileText,Pencil,Pin,PinOff,Check} from 'lucide-react';
 // the prescription symbol: a bold "Rx"
 const RxIcon=({size=17}:{size?:number})=><svg width={size} height={size} viewBox='0 0 24 24' fill='none' aria-hidden='true'><text x='12' y='17' textAnchor='middle' fontSize='15' fontWeight='700' fill='currentColor' fontFamily='ui-serif, Georgia, serif' fontStyle='italic'>Rx</text></svg>;
-const Icons:Record<string,React.ComponentType<{size?:number}>>={Rx:RxIcon,Contact,Target,ChartColumnBig,UsersRound,ShoppingCart,LayoutDashboard,ClipboardPen,ListChecks,Stethoscope,BarChart3,Boxes,BriefcaseMedical,Building2,CalendarCheck,CalendarDays,ClipboardList,HeartPulse,Package,Receipt,Settings,ShieldCheck,Sparkles,Users};
+const Icons:Record<string,React.ComponentType<{size?:number}>>={Rx:RxIcon,Megaphone,Wallet,Contact,Target,ChartColumnBig,UsersRound,ShoppingCart,LayoutDashboard,ClipboardPen,ListChecks,Stethoscope,BarChart3,Boxes,BriefcaseMedical,Building2,CalendarCheck,CalendarDays,ClipboardList,HeartPulse,Package,Receipt,Settings,ShieldCheck,Sparkles,Users};
 function NavIcon({name,size=16}:{name:string;size?:number}){const I=Icons[name]||Circle;return <I size={size}/>;}
 function GlobalSearch(){
  const meta=useMeta();const router=useRouter();const [q,setQ]=useState('');const [hits,setHits]=useState<any[]>([]);const [open,setOpen]=useState(false);const [busy,setBusy]=useState(false);const [cur,setCur]=useState(0);
@@ -17,7 +17,9 @@ function GlobalSearch(){
  useEffect(()=>{setCur(0);},[q,hits.length]);
  const pickIt=(i:number)=>{const it=items[i];if(!it)return;setOpen(false);setQ('');it.go();};
  const show=open&&q.trim().length>=2;
- return <div className='relative hidden md:block'><div className='relative w-64'><Search size={14} className='absolute left-3 top-3 text-muted'/><input aria-label='Search workspace' placeholder='Search anything…' value={q} onChange={e=>{setQ(e.target.value);setOpen(true);}} onFocus={()=>setOpen(true)} onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();setCur(c=>Math.min(items.length-1,c+1));}else if(e.key==='ArrowUp'){e.preventDefault();setCur(c=>Math.max(0,c-1));}else if(e.key==='Enter')pickIt(cur);else if(e.key==='Escape')setOpen(false);}}/></div>
+ const inRef=React.useRef<HTMLInputElement>(null);
+ useEffect(()=>{const k=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();inRef.current?.focus();setOpen(true);}};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k);},[]);
+ return <div className='relative hidden w-full max-w-[460px] md:block'><div className='relative w-full'><Search size={14} className='absolute left-3 top-3 text-muted'/><kbd className='pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-slate-200 bg-white px-1.5 text-[11px] text-slate-400'>Ctrl K</kbd><input ref={inRef} aria-label='Search workspace' placeholder='Ask Revere anything…' value={q} onChange={e=>{setQ(e.target.value);setOpen(true);}} onFocus={()=>setOpen(true)} onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();setCur(c=>Math.min(items.length-1,c+1));}else if(e.key==='ArrowUp'){e.preventDefault();setCur(c=>Math.max(0,c-1));}else if(e.key==='Enter')pickIt(cur);else if(e.key==='Escape')setOpen(false);}}/></div>
   {show&&<><div className='fixed inset-0 z-30' onClick={()=>setOpen(false)}/><div className='absolute right-0 mt-1 w-[360px] bg-white border border-slate-200 rounded-2xl shadow-xl z-40 max-h-[420px] overflow-y-auto' role='listbox'>
    {items.length===0?<p className='text-sm text-muted px-4 py-5 text-center'>{busy?'Searching…':`Nothing found for “${q.trim()}”. Try fewer or different words.`}</p>
    :items.map((it,i)=><button key={it.key} role='option' aria-selected={i===cur} className={`w-full text-left px-4 py-2.5 border-b border-slate-50 ${i===cur?'bg-cream/60':'hover:bg-cream/40'}`} onMouseEnter={()=>setCur(i)} onClick={()=>pickIt(i)}><p className='text-sm font-medium truncate'>{it.title}</p><p className='text-[11px] text-muted truncate'>{it.sub}</p></button>)}</div></>}</div>;
@@ -93,63 +95,141 @@ function Bell2(){
   {open&&<><div className='fixed inset-0 z-30' onClick={()=>setOpen(false)}/><div className='absolute right-0 mt-1 w-[340px] max-w-[92vw] bg-white border border-slate-200 rounded-2xl shadow-xl z-40 overflow-hidden'><div className='flex justify-between items-center px-4 py-3 border-b border-slate-100'><b className='text-sm'>Notifications{n>0&&<span className='ml-2 text-[11px] font-medium bg-gold/15 text-gold rounded-full px-2 py-0.5'>{n} new</span>}</b><span className='flex items-center gap-3'><button className='text-xs text-muted hover:text-teal' aria-pressed={sound} onClick={toggleSound} title='Play a sound when something new arrives'>{sound?'🔔 Sound on':'🔕 Sound off'}</button>{n>0&&<button className='text-xs text-teal hover:underline' onClick={readAll}>Mark all read</button>}</span></div>
    <div className='max-h-[380px] overflow-y-auto'>{items.length===0?<p className='text-sm text-muted p-6 text-center'>You're all caught up.</p>:items.map(i=><button key={i.id} onClick={()=>openOne(i)} className='w-full text-left flex gap-3 px-4 py-3 border-b border-slate-50 hover:bg-cream/50'><span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${i.payload.priority==='high'||i.payload.priority==='critical'?'bg-red-500':'bg-gold'}`}/><span className='min-w-0 flex-1'><span className='block text-sm font-medium truncate'>{i.payload.title}</span><span className='block text-xs text-muted line-clamp-2'>{i.payload.message}</span><span className='block text-[11px] text-muted/80 mt-0.5'>{ago(i.created_at)}</span></span><span role='button' tabIndex={0} aria-label='Mark as read' title='Mark as read' onClick={e=>readOne(e,i)} onKeyDown={e=>{if(e.key==='Enter')readOne(e as any,i);}} className='self-start text-[11px] text-muted hover:text-teal shrink-0'>✓ Read</span></button>)}</div></div></>}</div>;
 }
-// the desktop sidebar starts as an icon rail; clicking an icon opens it. Kept across page changes, a full reload starts closed again.
+// Left sidebar and top bar, laid out like the reference video: Home, Calendar, Team, Leads, Clients, Analytics, Stock, Marketing, Money, Activities, Inbox, then More, Setup and Help at the bottom.
+// The sidebar starts as an icon rail; clicking an icon opens it. Kept across page changes, a full reload starts closed again.
 let railOpen=false;
+type NavChild={label:string;href:string};
+type NavItem={key:string;label:string;icon:React.ComponentType<{size?:number}>;href:string;children?:NavChild[];starts:string[]};
+const CAL='/module/appointments/calendar';
+const BLUE='#1976D2';
+
+function childOn(c:NavChild,path:string,sp:URLSearchParams){
+ const [p,q]=c.href.split('?');if(path!==p)return false;
+ if(!q)return !sp.get('tab');
+ const want=new URLSearchParams(q);let ok=true;want.forEach((v,k)=>{if(sp.get(k)!==v)ok=false;});return ok;
+}
+
+function NavTree({items,compact,onOpen,showFly,hideFly,keepFly}:{items:NavItem[];compact:boolean;onOpen:()=>void;showFly:(it:NavItem,el:HTMLElement)=>void;hideFly:()=>void;keepFly:()=>void}){
+ const path=usePathname();const sp=useSearchParams();
+ const isOn=(it:NavItem)=>it.starts.some(s=>s==='/dashboard'?path==='/dashboard':path===s||path.startsWith(s+'/')||(s.endsWith('/')&&path.startsWith(s)));
+ return <ul className={compact?'space-y-1':'space-y-0.5'}>{items.map(it=>{const on=isOn(it);const I=it.icon;
+  return <li key={it.key} onMouseEnter={compact&&it.children?e=>showFly(it,e.currentTarget):undefined} onMouseLeave={compact&&it.children?hideFly:undefined}>
+   <Link href={it.href} title={it.label} aria-label={it.label} aria-current={on?'page':undefined} onClick={compact?(e:React.MouseEvent)=>{e.preventDefault();onOpen();}:undefined}
+    className={`group relative flex items-center ${compact?'mx-auto h-10 w-10 justify-center':'gap-3 px-3 py-2'} rounded-lg text-[14px] transition ${on?'bg-[#E8F1FC] font-semibold text-[#1976D2]':'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}>
+    <span className={`shrink-0 ${on?'text-[#1976D2]':'text-slate-500 group-hover:text-slate-800'}`}><I size={18}/></span>{!compact&&<span className='truncate'>{it.label}</span>}
+    {!compact&&it.children&&<ChevronRight size={14} className={`ml-auto text-slate-400 transition-transform ${on?'rotate-90':''}`}/>}</Link>
+   {!compact&&it.children&&on&&<ul className='ml-[21px] mt-0.5 space-y-0.5 border-l border-slate-200 pb-1 pl-3'>{it.children.map(c=>{const co=childOn(c,path,sp);return <li key={c.href}><Link href={c.href} aria-current={co?'page':undefined} className={`block rounded-md px-2 py-1.5 text-[13.5px] transition ${co?'font-semibold text-[#1976D2]':'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}>{c.label}</Link></li>;})}</ul>}
+  </li>;})}</ul>;
+}
+
+function CreateMenu(){
+ const meta=useMeta();const [open,setOpen]=useState(false);const ref=React.useRef<HTMLDivElement>(null);
+ useEffect(()=>{if(!open)return;const off=(e:MouseEvent)=>{if(ref.current&&!ref.current.contains(e.target as Node))setOpen(false);};const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};document.addEventListener('mousedown',off);document.addEventListener('keydown',esc);return()=>{document.removeEventListener('mousedown',off);document.removeEventListener('keydown',esc);};},[open]);
+ const rows:[string,string,React.ComponentType<{size?:number}>,boolean][]=[
+  ['Appointment','/module/appointments/appointment-list?new=1',CalendarPlus,meta.can('appointments','create')],
+  ['Lead','/leads?new=1',UserPlus,meta.can('leads','create')],
+  ['Sale','/module/invoices/invoice-list?new=1',Receipt,meta.can('invoices','create')],
+  ['Activity','/activities?create=1',ListChecks,meta.can('tasks','create')]];
+ const shown=rows.filter(r=>r[3]);if(!shown.length)return null;
+ return <div ref={ref} className='relative'>
+  <button type='button' aria-haspopup='menu' aria-expanded={open} onClick={()=>setOpen(o=>!o)} className='inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[14px] font-semibold text-[#1976D2] hover:bg-[#E8F1FC]'><span className='grid h-5 w-5 place-items-center rounded-full bg-[#1976D2] text-white'><Plus size={13}/></span>Create</button>
+  {open&&<div role='menu' className='absolute right-0 z-50 mt-1 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl'>{shown.map(([label,href,I])=><Link key={label} role='menuitem' href={href} onClick={()=>setOpen(false)} className='flex items-center gap-2.5 px-4 py-2 text-[14px] text-slate-700 hover:bg-slate-50'><span className='text-slate-500'><I size={16}/></span>{label}</Link>)}</div>}
+ </div>;
+}
+
+type MoreItem={label:string;sub:string;href:string;icon:React.ComponentType<{size?:number}>;isNew?:boolean};
+// the More menu: a panel beside the sidebar; Customize pins items into the sidebar itself (saved on the user's account)
+function MorePanel({onClose,items,pins,onPins}:{onClose:()=>void;items:MoreItem[];pins:string[];onPins:(p:string[])=>void}){
+ const [edit,setEdit]=useState(false);
+ React.useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};document.addEventListener('keydown',k);return()=>document.removeEventListener('keydown',k);},[onClose]);
+ return <><div className='fixed inset-0 z-[60]' onClick={onClose}/><div role='dialog' aria-label='More' className='fixed bottom-0 left-0 top-0 z-[61] flex w-[264px] flex-col border-r border-slate-200 bg-white shadow-2xl xl:left-[var(--rail-w,64px)]'>
+  <p className='px-5 pb-2 pt-5 text-[15px] font-semibold text-slate-900'>More</p>
+  {edit&&<p className='mx-4 mb-2 rounded-lg bg-[#E8F1FC] px-3 py-2 text-[12.5px] text-[#1F4E86]'>Pin the items you use most. Pinned items show in the sidebar under Inbox.</p>}
+  <ul className='min-h-0 flex-1 overflow-y-auto px-2 pb-2'>{items.map(m=>{const I=m.icon;const pinned=pins.includes(m.href);
+   const body=<><span className='mt-0.5 text-slate-600'><I size={17}/></span><span className='min-w-0 flex-1'><span className='block text-[14px] font-semibold text-slate-900'>{m.label}</span><span className='block text-[12px] leading-4 text-slate-500'>{m.sub}</span></span>{m.isNew&&!edit&&<span className='mt-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-slate-500'>NEW</span>}</>;
+   return <li key={m.href}>{edit?<button type='button' onClick={()=>onPins(pinned?pins.filter(p=>p!==m.href):[...pins,m.href])} aria-pressed={pinned} className='flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left hover:bg-slate-50'>{body}<span className={`mt-1 grid h-6 w-6 place-items-center rounded-md ${pinned?'bg-[#1976D2] text-white':'border border-slate-300 text-slate-400'}`}>{pinned?<Pin size={13}/>:<PinOff size={13}/>}</span></button>
+    :<Link href={m.href} onClick={onClose} className='flex items-start gap-3 rounded-lg px-3 py-2 hover:bg-slate-50'>{body}</Link>}</li>;})}</ul>
+  <div className='border-t border-slate-200 px-2 py-2'><button type='button' onClick={()=>setEdit(e=>!e)} className='flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left hover:bg-slate-50'><span className='mt-0.5 text-slate-600'>{edit?<Check size={17}/>:<Pencil size={17}/>}</span><span><span className='block text-[14px] font-semibold text-slate-900'>{edit?'Done':'Customize'}</span><span className='block text-[12.5px] text-slate-500'>{edit?'Close pinning':'Choose what lives in your sidebar'}</span></span></button></div>
+ </div></>;
+}
+
 export default function Shell({children,title}:{children:React.ReactNode;title:string}){
- const [fly,setFly]=useState<{it:any;left:number;top:number}|null>(null);const flyT=React.useRef<any>(null);
- const showFly=(it:any,el:HTMLElement)=>{clearTimeout(flyT.current);const b=el.getBoundingClientRect();setFly({it,left:b.right+8,top:Math.max(8,Math.min(b.top-6,window.innerHeight-280))});};
+ // page content renders after mount: it is built from data the browser loads, so the server copy never matched it (hydration errors)
+ const [mounted,setMounted]=useState(false);useEffect(()=>setMounted(true),[]);
+ const [fly,setFly]=useState<{it:NavItem;left:number;top:number}|null>(null);const flyT=React.useRef<any>(null);
+ const showFly=(it:NavItem,el:HTMLElement)=>{clearTimeout(flyT.current);const b=el.getBoundingClientRect();setFly({it,left:b.right+8,top:Math.max(8,Math.min(b.top-6,window.innerHeight-320))});};
  const hideFly=()=>{clearTimeout(flyT.current);flyT.current=setTimeout(()=>setFly(null),180);};const keepFly=()=>clearTimeout(flyT.current);
- const path=usePathname();const {user,loading,savePrefs}=useAuth();const meta=useMeta();const SHORT:Record<string,string>=meta.lists.menuLabels||{};const GROUPS:{name:string;items:string[]}[]=meta.lists.menuGroups||[];const router=useRouter();const [drawer,setDrawer]=useState(false);const [rail,setRailState]=useState(railOpen);const setRail=(v:boolean)=>{railOpen=v;setRailState(v);};
- useEffect(()=>{if(!loading&&!user)router.replace('/login')},[loading,user,router]);useEffect(()=>setDrawer(false),[path]);
- const org=useOrg(!!user);const closed:Record<string,boolean>=user?.preferences?.navClosed||{};
- const toggle=(g:string)=>savePrefs({navClosed:{...closed,[g]:!closed[g]}});
- const groups=GROUPS.map(g=>({name:g.name,items:g.items.map(k=>{if(k==='dashboard')return {key:k,label:user?.role==='call_center_agent'?'My Work':'Dashboard',full:'Dashboard',icon:user?.role==='call_center_agent'?'ListChecks':'LayoutDashboard',href:'/dashboard'};const m=meta.modules.find(x=>x.key===k);if(!m)return null;
-   const first=m.submodules[0];if(k!=='reports'&&first&&!meta.can(first.resource,'view'))return null;if(k==='reports'&&!meta.can('invoices','view')&&!meta.can('leads','view')&&!meta.can('campaigns','view'))return null;
-   return {key:k,label:SHORT[k]||m.label,full:m.label,icon:k==='prescription'?'Rx':m.icon,href:k==='reports'?'/module/reports':`/module/${k}`};}).filter(Boolean) as any[]})).filter(g=>g.items.length);
- // Calendar sits right under Dashboard (it opens the appointment calendar)
- const CAL='/module/appointments/calendar';
- if(meta.can('appointments','view')){const g=groups.find(x=>x.items.some((it:any)=>it.key==='dashboard'));if(g&&!g.items.some((it:any)=>it.key==='calendar')){const i=g.items.findIndex((it:any)=>it.key==='dashboard');g.items.splice(i+1,0,{key:'calendar',label:'Calendar',full:'Calendar',icon:'CalendarDays',href:CAL});}}
- // Team (members and permissions, with a sub-menu like Pabau) sits under Calendar
- if(meta.can('users','view')){const g=groups.find(x=>x.items.some((it:any)=>it.key==='dashboard'));if(g&&!g.items.some((it:any)=>it.key==='team')){const i=g.items.findIndex((it:any)=>it.key==='calendar');
-  const kids=[{label:'Team',href:'/team'},...(meta.can('schedules','view')?[{label:'Schedule',href:'/team?tab=schedule'}]:[]),...(meta.can('attendance','view')?[{label:'Timesheets',href:'/team?tab=timesheets'}]:[]),...(meta.can('invoices','view')?[{label:'Commissions',href:'/module/reports/reports?r=fin-doctor-commission'}]:[]),...(meta.can('schedules','view')?[{label:'Leave Tracker',href:'/team?tab=leave'}]:[])];
-  g.items.splice((i<0?g.items.findIndex((it:any)=>it.key==='dashboard'):i)+1,0,{key:'team',label:'Team',full:'Team',icon:'UsersRound',href:'/team',children:kids});}}
- // Analytics (all reports, favourites, folders, custom reports) sits under Team
- if(meta.can('invoices','view')||meta.can('leads','view')||meta.can('campaigns','view')||meta.can('appointments','view')){const g=groups.find(x=>x.items.some((it:any)=>it.key==='dashboard'));if(g&&!g.items.some((it:any)=>it.key==='analytics')){const i=Math.max(g.items.findIndex((it:any)=>it.key==='team'),g.items.findIndex((it:any)=>it.key==='calendar'));g.items.splice((i<0?g.items.findIndex((it:any)=>it.key==='dashboard'):i)+1,0,{key:'analytics',label:'Analytics',full:'Analytics',icon:'ChartColumnBig',href:'/analytics'});}}
- const STOCK='/module/products/stock';
- if(meta.can('products','view')){const g=groups.find(x=>x.items.some((it:any)=>it.key==='dashboard'));if(g&&!g.items.some((it:any)=>it.key==='stock')){const i=['analytics','team','calendar'].map(k=>g.items.findIndex((it:any)=>it.key===k)).find(x=>x>=0)??0;g.items.splice(i+1,0,{key:'stock',label:'Stock',full:'Stock',icon:'ShoppingCart',href:STOCK});}}
- // Leads (Pabau-style list and board) sits under Team
- if(meta.can('leads','view')){const g=groups.find(x=>x.items.some((it:any)=>it.key==='dashboard'));if(g&&!g.items.some((it:any)=>it.key==='leadsview')){const i=['team','calendar'].map(k=>g.items.findIndex((it:any)=>it.key===k)).find(x=>x>=0)??0;g.items.splice(i+1,0,{key:'leadsview',label:'Leads',full:'Leads',icon:'Target',href:'/leads'});}}
- // Clients (client cards open on their appointment timeline) sits under Leads
- if(meta.can('patients','view')){const g=groups.find(x=>x.items.some((it:any)=>it.key==='dashboard'));if(g&&!g.items.some((it:any)=>it.key==='clients')){const i=['leadsview','team','calendar'].map(k=>g.items.findIndex((it:any)=>it.key===k)).find(x=>x>=0)??0;g.items.splice(i+1,0,{key:'clients',label:'Clients',full:'Clients',icon:'Contact',href:'/module/patients/patient-list?card=appointments'});}}
- // Invoices (list → Edit Invoice) sits under End of Day
- const INV='/module/invoices/invoice-list';
- if(meta.can('invoices','view')){const g=groups.find(x=>x.items.some((it:any)=>it.key==='dashboard'));if(g&&!g.items.some((it:any)=>it.key==='invoicelist')){const i=['eod','stock','analytics','team','calendar'].map(k=>g.items.findIndex((it:any)=>it.key===k)).find(x=>x>=0)??0;g.items.splice(i+1,0,{key:'invoicelist',label:'Invoices',full:'Invoices',icon:'Receipt',href:INV});}}
- const isActive=(href0:string)=>{const href=href0.split('?')[0];return href==='/dashboard'?path==='/dashboard':href==='/module/appointments'&&path.startsWith(CAL)?false:href==='/module/products'&&path.startsWith(STOCK)?false:href==='/module/invoices'&&path.startsWith(INV)?false:path===href||path.startsWith(href+'/');};
- const mkNav=(compact:boolean)=><><nav className={`${compact?'px-2':'px-3'} py-4 flex-1 overflow-y-auto nav-scroll`} aria-label='Main'>{groups.map((g,gi)=>{const hasActive=g.items.some((it:any)=>isActive(it.href));const single=g.items.length===1&&String(g.items[0].label).toLowerCase()===g.name.toLowerCase(); // a group with one tab named like itself is just that tab
-   const open=compact||single||g.items.some((it:any)=>it.key==='dashboard')||!closed[g.name]||hasActive;
-   return <div key={g.name} className={gi?(compact?'mt-2':'mt-4'):''}>
-    {compact&&gi>0&&<div className='mx-3 mb-2 border-t border-white/10'/>}
-    {!compact&&g.name!=='Overview'&&!single&&!g.items.some((it:any)=>it.key==='dashboard')&&<button onClick={()=>toggle(g.name)} aria-expanded={open} className='w-full flex items-center justify-between px-3 mb-1.5 text-[10.5px] uppercase tracking-[.16em] text-white/40 hover:text-white/70 transition'>{g.name}<ChevronDown size={12} className={`transition-transform ${open?'':'-rotate-90'}`}/></button>}
-    {open&&<ul className='space-y-0.5'>{g.items.map((it:any)=>{const on=isActive(it.href);return <li key={it.key} onMouseEnter={it.children?e=>showFly(it,e.currentTarget):undefined} onMouseLeave={it.children?hideFly:undefined} onFocus={it.children?e=>showFly(it,e.currentTarget):undefined} onBlur={it.children?hideFly:undefined}><Link href={it.href} title={it.full} aria-label={it.full} aria-current={on?'page':undefined} onClick={compact?(e:React.MouseEvent)=>{e.preventDefault();setRail(true);}:undefined} className={`group relative flex items-center ${compact?'justify-center px-0':'gap-3 pl-3 pr-2'} py-2 rounded-lg text-[13.5px] transition ${on?'bg-white/12 text-white font-medium':'text-white/65 hover:bg-white/[.07] hover:text-white'}`}>
-     {on&&<span className='absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-gold'/>}
-     <span className={`shrink-0 ${on?'text-gold':'text-white/50 group-hover:text-white/80'}`}><NavIcon name={it.icon} size={17}/></span>{!compact&&<span className='truncate'>{it.label}</span>}</Link></li>;})}</ul>}
-   </div>;})}
-  </nav>
-</>;
- const nav=mkNav(false);const railNav=mkNav(true);
- const flyEl=fly&&<div role='menu' aria-label={fly.it.full} onMouseEnter={keepFly} onMouseLeave={hideFly} onFocus={keepFly} onBlur={hideFly} className='fixed z-[70] w-56 rounded-xl border border-slate-200 bg-white py-2 shadow-xl' style={{left:fly.left,top:fly.top}}>
-  <p className='border-b border-slate-100 px-4 pb-2 text-[11.5px] font-semibold uppercase tracking-[.16em] text-slate-600'>{fly.it.label}</p>
-  {fly.it.children.map((c:any)=>{const cur=path+(typeof window!=='undefined'?window.location.search:'');const on=cur===c.href||(c.href==='/team'&&path==='/team'&&!cur.includes('tab='));return <Link key={c.href} role='menuitem' href={c.href} onClick={()=>setFly(null)} aria-current={on?'page':undefined} className={`block px-4 py-2 text-[14px] ${on?'font-semibold text-[#1976D2] bg-[#EEF5FD]':'text-slate-700 hover:bg-slate-50'}`}>{c.label}</Link>;})}</div>;
- const orgWords=String(org.org_name||'').trim().split(/\s+/);const railBrand=<div className='h-[76px] flex items-center justify-center border-b border-white/10 shrink-0'><button type='button' aria-label='Open sidebar' title='Open sidebar' onClick={()=>setRail(true)}>{org.org_logo?<img src={org.org_logo} alt='' className='w-9 h-9 rounded-xl object-cover'/>:<div className='w-9 h-9 rounded-xl bg-gold grid place-items-center font-bold text-teal'>{String(org.org_name||'R').trim().charAt(0)||'R'}</div>}</button></div>;
- const brandFor=(back:boolean)=><div className='h-[76px] px-5 flex items-center gap-3 border-b border-white/10 shrink-0'>{org.org_logo?<img src={org.org_logo} alt='' className='w-9 h-9 rounded-xl object-cover'/>:<div className='w-9 h-9 rounded-xl bg-gold grid place-items-center font-bold text-teal'>{orgWords[0].charAt(0)}</div>}<div className='min-w-0'><div className='tracking-[.22em] font-semibold text-[15px] leading-tight uppercase truncate'>{orgWords[0]}</div><div className='text-[9.5px] text-white/45 tracking-[.18em] mt-0.5 uppercase truncate'>{orgWords.slice(1).join(' ')||org.org_tagline}</div></div>{back&&<button type='button' aria-label='Close sidebar' title='Close sidebar' onClick={()=>setRail(false)} className='ml-auto grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/10 text-white/80 transition hover:bg-white/20 hover:text-white'><ChevronLeft size={18}/></button>}</div>;
- const brand=brandFor(false);
- return <div className='min-h-screen flex'>{flyEl}
-  <aside aria-label='Sidebar' className={`${rail?'w-[252px]':'w-[68px]'} bg-teal text-white flex-shrink-0 hidden xl:flex flex-col no-print sticky top-0 h-screen transition-[width] duration-200 overflow-x-hidden`}>{rail?<>{brandFor(true)}{nav}<button type='button' onClick={()=>setRail(false)} className='m-3 flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] text-white/60 hover:bg-white/[.07] hover:text-white'><PanelLeftClose size={17}/>Collapse sidebar</button></>:<>{railBrand}{railNav}<button type='button' aria-label='Open sidebar' title='Open sidebar' onClick={()=>setRail(true)} className='mx-2 my-3 flex justify-center rounded-lg py-2 text-white/60 hover:bg-white/[.07] hover:text-white'><PanelLeftOpen size={17}/></button></>}</aside>
-  {drawer&&<div className='fixed inset-0 z-50 xl:hidden flex'><aside className='w-[264px] bg-teal text-white flex flex-col h-full'>{brand}{nav}</aside><div className='flex-1 bg-black/40' onClick={()=>setDrawer(false)}/></div>}
-  <main className='min-w-0 flex-1'><header className='h-[82px] bg-white border-b border-slate-200/70 px-4 md:px-9 flex items-center justify-between sticky top-0 z-20 no-print'>
-   <div className='flex items-center gap-3'><button className='xl:hidden p-2 rounded-xl hover:bg-slate-50' aria-label='Open menu' onClick={()=>setDrawer(true)}>{drawer?<X size={20}/>:<Menu size={20}/>}</button><div><p className='text-[11px] text-muted'>{orgWords[0]} / Workspace</p><h1 className='font-semibold text-lg'>{title}</h1></div></div>
-   <div className='flex items-center gap-3'><ConnectionBanner/><GlobalSearch/><Bell2/><UserMenu/></div></header>
-   <div className='p-4 md:p-9 max-w-[1600px] mx-auto'>{children}</div></main>
-  {/* the "choose your own password" step sits at the very top of the page, not inside the sidebar (the page content used to paint over it) */}
+ const path=usePathname();const {user,loading,savePrefs}=useAuth();const meta=useMeta();const router=useRouter();const [drawer,setDrawer]=useState(false);const [rail,setRailState]=useState(railOpen);const setRail=(v:boolean)=>{railOpen=v;setRailState(v);};const [more,setMore]=useState(false);
+ useEffect(()=>{if(!loading&&!user)router.replace('/login')},[loading,user,router]);useEffect(()=>{setDrawer(false);setMore(false);},[path]);
+ const org=useOrg(!!user);const can=meta.can;
+ const orgName=String(org.org_name||'Revere Clinic').trim();
+ useEffect(()=>{if(title)document.title=`${title} | ${orgName}`;},[title,orgName]);
+
+ const items:NavItem[]=[];
+ items.push({key:'home',label:'Home',icon:House,href:'/dashboard',starts:['/dashboard']});
+ if(can('appointments','view'))items.push({key:'calendar',label:'Calendar',icon:CalendarDays,href:CAL,starts:['/module/appointments']});
+ if(can('users','view'))items.push({key:'team',label:'Team',icon:UsersRound,href:'/team',starts:['/team','/users'],children:[{label:'Team',href:'/team'},...(can('schedules','view')?[{label:'Schedule',href:'/team?tab=schedule'}]:[]),...(can('attendance','view')?[{label:'Timesheets',href:'/team?tab=timesheets'}]:[]),...(can('commissionsheets','view')||can('invoices','view')?[{label:'Commissions',href:'/team/commissions'}]:[]),...(can('schedules','view')?[{label:'Leave Tracker',href:'/team?tab=leave'}]:[])]});
+ if(can('leads','view'))items.push({key:'leads',label:'Leads',icon:Target,href:'/leads',starts:['/leads','/module/leads']});
+ if(can('patients','view'))items.push({key:'clients',label:'Clients',icon:Contact,href:'/module/patients/patient-list?card=appointments',starts:['/module/patients','/module/encounters','/module/packages']});
+ if(can('invoices','view')||can('leads','view')||can('appointments','view')||can('campaigns','view'))items.push({key:'analytics',label:'Analytics',icon:ChartColumnBig,href:'/analytics',starts:['/analytics','/eod','/data-hub','/module/reports'],children:[{label:'Reports',href:'/analytics'},{label:'Team Report',href:'/analytics/team-report'},...(can('invoices','view')?[{label:'End of Day',href:'/eod/report'}]:[]),...(can('customers','view')||can('leads','view')?[{label:'Data Hub',href:'/data-hub'}]:[]),{label:'Medical Data Report',href:'/analytics/medical-data'}]});
+ if(can('products','view'))items.push({key:'stock',label:'Stock',icon:ShoppingCart,href:'/module/products/stock',starts:['/module/products','/module/suppliers/purchase-orders','/stock']});
+ const MKT:[string,string,string][]=[['Ads','ads','campaigns'],['Campaigns','campaigns','campaigns'],['Reviews','reviews','feedback'],['Gift Cards','gift-cards','giftcards'],['Loyalty','loyalty','loyaltyevents'],['Promotions','promotions','promotions'],['Referral','referral','referrals'],['Social','social','socialaccounts'],['Capture Forms','capture-forms','captureforms'],['Workflows','workflows','automations']];
+ const mk=MKT.filter(([,,r])=>can(r,'view'));
+ if(mk.length)items.push({key:'marketing',label:'Marketing',icon:Megaphone,href:'/marketing/'+mk[0][1],starts:['/marketing'],children:mk.map(([label,slug])=>({label,href:'/marketing/'+slug}))});
+ if(can('invoices','view'))items.push({key:'money',label:'Money',icon:Wallet,href:'/money',starts:['/money','/module/invoices']});
+ if(can('tasks','view'))items.push({key:'activities',label:'Activities',icon:ListChecks,href:'/activities',starts:['/activities']});
+ if(can('conversations','view'))items.push({key:'inbox',label:'Inbox',icon:Inbox,href:'/inbox',starts:['/inbox']});
+
+ const moreItems:MoreItem[]=[
+  ...(can('cases','view')?[{label:'Cases',sub:'Track client cases end to end',href:'/module/more/cases',icon:BriefcaseBusiness}]:[]),
+  ...(can('labs','view')?[{label:'Labs',sub:'Lab orders and incoming results',href:'/module/more/labs',icon:FlaskConical}]:[]),
+  ...(can('letters','view')?[{label:'Letters',sub:'Write and send client letters',href:'/module/more/letters',icon:Mail}]:[]),
+  ...(can('encounters','view')?[{label:'Prescriptions',sub:'Create and manage prescriptions',href:'/module/prescription/write',icon:Pill}]:[]),
+  ...(can('memberships','view')?[{label:'Memberships',sub:'Plans, payments and members',href:'/module/packages/memberships',icon:CreditCard}]:[]),
+  ...(can('vaccines','view')?[{label:'Vaccines',sub:'Vaccination records and schedules',href:'/module/more/vaccines',icon:Syringe}]:[]),
+  ...(can('carereferrals','view')?[{label:'Referrals',sub:'Incoming and outgoing referrals',href:'/module/more/referrals',icon:Share2}]:[]),
+  ...(can('videoconsults','view')?[{label:'Video',sub:'Video consultations',href:'/module/more/video',icon:Video}]:[]),
+  ...(can('scribenotes','view')?[{label:'AI Scribe',sub:'AI-written consultation notes',href:'/module/more/ai-scribe',icon:PenLine,isNew:true}]:[]),
+  ...(can('onlinebookings','view')?[{label:'Online Bookings',sub:'Your online booking portal',href:'/module/more/online-bookings',icon:Globe}]:[]),
+  ...(can('quotes','view')?[{label:'Quotes',sub:'Create and send quotes',href:'/module/more/quotes',icon:FileText}]:[]),
+  ...(can('claims','view')?[{label:'Claims',sub:'Insurance claims and remittances',href:'/module/more/claims',icon:ShieldCheck}]:[]),
+  ...(can('treatmentplans','view')?[{label:'Plans',sub:'Build and send treatment plans',href:'/module/encounters/treatment-plan',icon:ClipboardList}]:[]),
+  ...(can('services','view')?[{label:'Services',sub:'Treatments, categories and prices',href:'/module/services/service-list',icon:Sparkles}]:[]),
+  ...(can('packages','view')?[{label:'Packages & Memberships',sub:'Courses of sessions and member plans',href:'/module/packages/package-list',icon:Package}]:[]),
+  ...(can('suppliers','view')?[{label:'Suppliers',sub:'Who you buy stock from',href:'/module/suppliers/supplier-list',icon:Building2}]:[]),
+  ...(can('encounters','view')?[{label:'Medical records',sub:'Consultations, diagnoses and treatment plans',href:'/module/encounters/consultation',icon:HeartPulse}]:[]),
+  ...(can('refunds','view')?[{label:'Refund requests',sub:'Approve or decline refunds',href:'/module/invoices/refund-requests',icon:Receipt}]:[])];
+ const pins:string[]=Array.isArray(user?.preferences?.sidebarPins)?user!.preferences!.sidebarPins:[];
+ moreItems.filter(m=>pins.includes(m.href)).forEach(m=>items.push({key:'pin-'+m.href,label:m.label,icon:m.icon,href:m.href,starts:[m.href.split('?')[0]]}));
+ const canSetup=can('users','view')||can('integrations','view')||can('settings','view');
+
+ const mk2=(compact:boolean)=><div className='flex min-h-0 flex-1 flex-col'>
+  <nav className={`${compact?'px-2':'px-3'} flex-1 overflow-y-auto py-3 nav-scroll`} aria-label='Main'><Suspense fallback={null}><NavTree items={items} compact={compact} onOpen={()=>setRail(true)} showFly={showFly} hideFly={hideFly} keepFly={keepFly}/></Suspense></nav>
+  <div className={`${compact?'px-2':'px-3'} space-y-0.5 border-t border-slate-200 py-3`}>
+   {[{key:'more',label:'More',icon:Ellipsis,go:()=>setMore(m=>!m),show:moreItems.length>0},{key:'setup',label:'Setup',icon:Settings,href:'/setup',show:canSetup},{key:'help',label:'Help',icon:CircleHelp,href:'/help',show:true}].filter(x=>x.show).map(x=>{const I=x.icon;const on=x.href?path===x.href:more;
+    const cls=`group flex items-center ${compact?'mx-auto h-10 w-10 justify-center':'w-full gap-3 px-3 py-2'} rounded-lg text-[14px] transition ${on?'bg-[#E8F1FC] font-semibold text-[#1976D2]':'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`;
+    const inner=<><span className={on?'text-[#1976D2]':'text-slate-500 group-hover:text-slate-800'}><I size={18}/></span>{!compact&&<span>{x.label}</span>}</>;
+    return x.href?<Link key={x.key} href={x.href} title={x.label} aria-label={x.label} className={cls}>{inner}</Link>:<button key={x.key} type='button' title={x.label} aria-label={x.label} aria-expanded={more} onClick={x.go} className={cls}>{inner}</button>;})}</div></div>;
+ const nav=mk2(false);const railNav=mk2(true);
+
+ const flyEl=fly&&<div role='menu' aria-label={fly.it.label} onMouseEnter={keepFly} onMouseLeave={hideFly} className='fixed z-[70] w-56 rounded-xl border border-slate-200 bg-white py-2 shadow-xl' style={{left:fly.left,top:fly.top}}>
+  <p className='border-b border-slate-100 px-4 pb-2 text-[12px] font-semibold uppercase tracking-[.14em] text-slate-500'>{fly.it.label}</p>
+  {fly.it.children?.map(c=><Link key={c.href} role='menuitem' href={c.href} onClick={()=>setFly(null)} className='block px-4 py-2 text-[14px] text-slate-700 hover:bg-slate-50'>{c.label}</Link>)}</div>;
+
+ const words=orgName.split(/\s+/);
+ const logo=org.org_logo?<img src={org.org_logo} alt='' className='h-8 w-8 rounded-lg object-cover'/>:<span className='grid h-8 w-8 place-items-center rounded-lg bg-[#1976D2] text-[15px] font-bold text-white'>{words[0].charAt(0)||'R'}</span>;
+ const closeBtn=<button type='button' onClick={()=>setRail(false)} className='flex items-center gap-2.5 px-5 pt-3 text-[13px] text-slate-500 hover:text-slate-800'><PanelLeftClose size={16}/>Close sidebar</button>;
+ return <div className='flex min-h-screen bg-white'>{flyEl}{more&&<div style={{['--rail-w' as any]:rail?'232px':'64px'}}><MorePanel onClose={()=>setMore(false)} items={moreItems} pins={pins} onPins={p=>savePrefs({sidebarPins:p})}/></div>}
+  <aside aria-label='Sidebar' className={`${rail?'w-[232px]':'w-[64px]'} sticky top-0 hidden h-screen flex-shrink-0 flex-col border-r border-slate-200 bg-white no-print transition-[width] duration-200 xl:flex`}>
+   {rail?closeBtn:<button type='button' aria-label='Open sidebar' title='Open sidebar' onClick={()=>setRail(true)} className='mx-auto mt-3 grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100'><PanelLeftOpen size={18}/></button>}
+   {rail?nav:railNav}</aside>
+  {drawer&&<div className='fixed inset-0 z-50 flex xl:hidden'><aside className='flex h-full w-[264px] flex-col bg-white shadow-xl'><div className='flex items-center gap-2.5 border-b border-slate-200 px-4 py-3'>{logo}<span className='truncate text-[15px] font-semibold text-slate-900'>{orgName}</span><button className='ml-auto rounded-lg p-1.5 text-slate-500 hover:bg-slate-100' aria-label='Close menu' onClick={()=>setDrawer(false)}><X size={18}/></button></div>{nav}</aside><div className='flex-1 bg-black/40' onClick={()=>setDrawer(false)}/></div>}
+  <main className='min-w-0 flex-1 bg-white'>
+   <header className='sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-slate-200 bg-white px-3 no-print md:px-5'>
+    <button className='rounded-lg p-2 text-slate-600 hover:bg-slate-100 xl:hidden' aria-label='Open menu' onClick={()=>setDrawer(true)}><Menu size={20}/></button>
+    <Link href='/dashboard' className='flex shrink-0 items-center gap-2.5' aria-label={`${orgName} home`}>{logo}<span className='hidden text-[17px] font-semibold tracking-tight text-slate-900 sm:block'>{words[0]}</span></Link>
+    <div className='mx-auto flex min-w-0 flex-1 justify-center'><GlobalSearch/></div>
+    <div className='flex shrink-0 items-center gap-1'><ConnectionBanner/><CreateMenu/>{can('appointments','view')&&<Link href={CAL} aria-label='Calendar' title='Calendar' className='hidden rounded-xl p-2 text-slate-600 hover:bg-slate-100 sm:block'><CalendarDays size={18}/></Link>}<Bell2/><UserMenu/></div></header>
+   <div className='mx-auto max-w-[1600px] p-4 md:p-7'>{mounted?children:null}</div></main>
   {user?.mustChangePassword?<ChangePassword forced onClose={()=>{}}/>:user?.mfaSetupRequired?<TwoStep forced onClose={()=>{}}/>:null}</div>;
 }

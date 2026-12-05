@@ -13,7 +13,8 @@
     "db:app-user": "tsx src/db/create-app-user.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:staff-logins": "tsx src/db/create-staff-logins.ts",
-    "db:seed:100": "tsx src/db/seed-100.ts"
+    "db:seed:100": "tsx src/db/seed-100.ts",
+    "db:seed:marketing": "tsx src/db/seed-marketing.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

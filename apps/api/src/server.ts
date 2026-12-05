@@ -8,6 +8,8 @@ if(process.env.NODE_ENV==='production'){if(!process.env.DB_USER||process.env.DB_
  const o=await import('./services/options.service');const n=await o.syncBaseOptions();if(n)console.log(`[options] ${n} built-in dropdown value(s) brought up to date in MySQL`);}}catch(e:any){console.error('Could not prepare the sign-in tables:',e.message);}}
 app.listen(port,()=>{console.log(`Revere API listening on :${port}`);
  if(process.env.NODE_ENV!=='test'){const run=()=>import('./services/reorder.service').then(m=>m.runAuto()).then(r=>{if(r.some(x=>x.status!=='skipped'))console.log('[reorder]',JSON.stringify(r));}).catch(e=>console.error('[reorder] check failed',e?.message||e));
-  setTimeout(run,60_000);setInterval(run,30*60_000);}
+  setTimeout(run,60_000);setInterval(run,30*60_000);
+  const due=()=>import('./services/scheduled.service').then(m=>m.runDue()).then(r=>{if(r.length)console.log('[scheduled reports]',JSON.stringify(r));}).catch(e=>console.error('[scheduled reports] check failed',e?.message||e));
+  setTimeout(due,90_000);setInterval(due,10*60_000);}
 });
 })();

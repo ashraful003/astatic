@@ -5,7 +5,8 @@
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {useRouter,useSearchParams} from 'next/navigation';
-import {Activity,BarChart3,ChevronLeft,Megaphone,Package,RotateCcw,Search,Settings,Target,UsersRound,Wallet,Contact} from 'lucide-react';
+import {Activity,BarChart3,ChevronDown,ChevronLeft,ChevronRight,Filter,Info,LayoutGrid,List,Megaphone,Package,Plus,RotateCcw,Search,Settings,Target,UserRound,UsersRound,Wallet,Contact,X} from 'lucide-react';
+import {useMeta} from '@/lib/meta';
 import {api} from '@/lib/api';
 import {pretty} from '@/lib/format';
 import {useToast} from './ui';
@@ -87,23 +88,14 @@ export default function TeamPage(){
  const go=(p:string)=>router.push(p);
 
  return <div>
-  {!uid&&tab!=='schedule'&&<nav className='mb-5 flex flex-wrap gap-2' aria-label='Team sections'>{[['team','Team','/team'],['schedule','Schedule','/team?tab=schedule'],['timesheets','Timesheets','/team?tab=timesheets'],['leave','Leave Tracker','/team?tab=leave']].map(([k,l,h])=><Link key={k} href={h} aria-current={tab===k?'page':undefined} className={`rounded-full px-4 py-2 text-[14px] font-medium ${tab===k?'bg-[#0F1E3D] text-white':'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>{l}</Link>)}
+  {!uid&&!['schedule','team'].includes(tab)&&<nav className='mb-5 flex flex-wrap gap-2' aria-label='Team sections'>{[['team','Team','/team'],['schedule','Schedule','/team?tab=schedule'],['timesheets','Timesheets','/team?tab=timesheets'],['leave','Leave Tracker','/team?tab=leave']].map(([k,l,h])=><Link key={k} href={h} aria-current={tab===k?'page':undefined} className={`rounded-full px-4 py-2 text-[14px] font-medium ${tab===k?'bg-[#0F1E3D] text-white':'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>{l}</Link>)}
    <Link href='/module/reports/reports?r=fin-doctor-commission' className='rounded-full border border-slate-200 bg-white px-4 py-2 text-[14px] font-medium text-slate-700 hover:bg-slate-50'>Commissions</Link></nav>}
   {err&&<p role='alert' className='mb-4 rounded-xl bg-red-50 px-4 py-3 text-[14px] text-red-700'>{err}</p>}
   {!d?(!err&&<div className='h-96 animate-pulse rounded-2xl bg-white'/>)
   :tab==='schedule'&&!uid?<TeamSchedule/>
   :tab==='timesheets'&&!uid?<TeamTimesheets/>
   :tab==='leave'&&!uid?<TeamLeave/>
-  :!uid||!m?<section className='rounded-2xl border border-slate-200 bg-white p-5'>
-    {uid&&!m&&<p className='mb-4 rounded-lg bg-amber-50 px-3 py-2 text-[13.5px] text-amber-800'>That team member was not found.</p>}
-    <div className='flex flex-wrap items-center justify-between gap-3'><h2 className='text-[18px] font-semibold'>Team <span className='text-[14px] font-normal text-slate-500'>({d.users.length})</span></h2>
-     <label className='relative block w-full max-w-xs'><Search size={15} className='pointer-events-none absolute left-3 top-3 text-slate-400'/><input aria-label='Search team' placeholder='Search team' value={q} onChange={e=>setQ(e.target.value)} className='h-10 w-full rounded-lg border border-slate-200 pl-9 pr-2 text-[14px] outline-none focus:border-[#1976D2]'/></label></div>
-    <ul className='mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3'>{members.map(u=>{const c=!!d.overrides[u.id];return <li key={u.id}><button type='button' onClick={()=>go(`/team?user=${u.id}`)} className='flex w-full items-center gap-3 rounded-xl border border-slate-200 p-3 text-left transition hover:border-[#1976D2]/50 hover:shadow-sm'>
-     <span className='grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#C9CFE0] text-[13px] font-semibold text-white'>{ini(u.name)}</span>
-     <span className='min-w-0 flex-1'><span className='block truncate text-[14.5px] font-semibold text-slate-800'>{u.name}</span><span className='block truncate text-[12.5px] text-slate-500'>{roleName(u.role)}{u.branch?` · ${u.branch}`:''}</span></span>
-     <span className='flex flex-col items-end gap-1'>{c&&<span className='rounded-full bg-[#FFF6D6] px-2 py-0.5 text-[11px] font-medium text-[#8A6A00]'>Custom</span>}{u.status!=='active'&&<span className='rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600'>{pretty(u.status)}</span>}</span></button></li>;})}
-     {!members.length&&<li className='col-span-full py-8 text-center text-[14px] text-slate-500'>No one matches.</li>}</ul>
-   </section>
+  :!uid||!m?<>{uid&&!m&&<p className='mb-4 rounded-lg bg-amber-50 px-3 py-2 text-[13.5px] text-amber-800'>That team member was not found.</p>}<TeamDirectory d={d} reload={load}/></>
   :<div className='grid gap-5 lg:grid-cols-[330px_1fr]'>
    <aside className='h-fit rounded-2xl border border-slate-200 bg-white p-3 lg:sticky lg:top-4' aria-label={`${m.name} permission groups`}>
     <button type='button' onClick={()=>go('/team')} className='mb-2 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-800'><ChevronLeft size={15}/> Team</button>
@@ -138,4 +130,81 @@ export default function TeamPage(){
    </section>
   </div>}
  </div>;
+}
+
+// Team directory (PDF Team page): People as cards or a list, Roles as a permission matrix, Teams by branch, Visibility per role.
+const AV=['#F4A261','#2A9D8F','#E76F51','#457B9D','#8E7DBE','#E9C46A','#5FA8D3','#C77DFF'];
+const avBg=(s:string)=>AV[[...String(s)].reduce((a,c)=>a+c.charCodeAt(0),0)%AV.length];
+const OWNER=['super_admin','clinic_admin'];
+function TeamDirectory({d,reload}:{d:Data;reload:()=>Promise<void>}){
+ const router=useRouter();const toast=useToast();const meta=useMeta();
+ const [view,setView]=useState<'grid'|'list'>('grid');const [q,setQ]=useState('');const [sub,setSub]=useState<'people'|'roles'|'teams'|'visibility'>('people');
+ const [filt,setFilt]=useState(false);const [fRole,setFRole]=useState('');const [fStatus,setFStatus]=useState('');
+ const [open,setOpen]=useState<Record<string,boolean>>({team:true});const [pend,setPend]=useState<{role:{id:string;roleKey:string};p:Perm;on:boolean}|null>(null);const [busy,setBusy]=useState(false);
+ const status=(u:Member)=>u.status!=='active'?pretty(u.status):u.lastLogin?'Active':'Pending';
+ const people=d.users.filter(u=>`${u.name} ${u.email}`.toLowerCase().includes(q.trim().toLowerCase())&&(!fRole||u.role===fRole)&&(!fStatus||status(u)===fStatus));
+ const usedRoles=[...new Set(d.users.map(u=>u.role))];
+ const roleCols=d.roles.filter(r=>usedRoles.includes(r.roleKey)&&r.roleKey!=='super_admin').sort((a,b)=>roleName(a.roleKey).localeCompare(roleName(b.roleKey)));
+ const has=(rk:string,p:Perm)=>(d.matrix[rk]?.[p.area]||[]).includes(p.action);
+ const save=async()=>{if(!pend)return;const {role,p,on}=pend;const cur:Record<string,string[]>={...(d.matrix[role.roleKey]||{})};const set=new Set(cur[p.area]||[]);
+  if(on){set.add(p.action);set.add('view');}else{set.delete(p.action);if(p.action==='view')set.clear();}cur[p.area]=d.actions.filter(a=>set.has(a));
+  setBusy(true);try{await api(`/modules/roles/${role.id}/permissions`,{method:'PUT',body:JSON.stringify({permissions:cur})});await reload();toast.push('ok',`${roleName(role.roleKey)}: ${p.title.replace(/^Can /,'')} ${on?'allowed':'removed'}`);setPend(null);}catch(e:any){toast.push('err',e.message);}finally{setBusy(false);}};
+ const canAdd=meta.can('users','create');
+ const tabCls=(on:boolean)=>`-mb-px border-b-2 px-1 pb-3 text-[15px] ${on?'border-[#1976D2] font-semibold text-[#1976D2]':'border-transparent text-slate-700 hover:text-slate-900'}`;
+ const byBranch=Object.entries(d.users.reduce((m:Record<string,Member[]>,u)=>{(m[u.branch||'All branches']=m[u.branch||'All branches']||[]).push(u);return m;},{}));
+ return <section className='rounded-2xl border border-slate-200 bg-white px-6 pb-6 pt-5'>
+  <div className='flex flex-wrap items-center gap-3'>
+   <h2 className='text-[26px] font-semibold text-slate-900'>Team</h2><span className='rounded-full bg-slate-100 px-2.5 py-0.5 text-[13px] font-semibold text-slate-600'>{d.users.length}</span>
+   <div className='ml-auto flex flex-wrap items-center gap-2.5'>
+    <label className='relative'><Search size={16} className='pointer-events-none absolute left-4 top-3 text-slate-400'/><input aria-label='Search by name or email' placeholder='Search by name or email' value={q} onChange={e=>setQ(e.target.value)} className='h-10 w-[250px] rounded-full border border-slate-200 bg-slate-50/60 pl-10 pr-3 text-[14px] outline-none focus:border-[#1976D2] focus:bg-white'/></label>
+    <div className='relative'><button type='button' onClick={()=>setFilt(f=>!f)} aria-expanded={filt} className={`inline-flex h-10 items-center gap-2 rounded-xl border px-4 text-[14px] font-semibold ${fRole||fStatus?'border-[#1976D2] text-[#1976D2]':'border-slate-200 text-slate-800 hover:bg-slate-50'}`}><Filter size={15}/>Filter</button>
+     {filt&&<div className='absolute right-0 top-12 z-30 w-64 space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xl'>
+      <label className='block text-[12.5px] font-semibold text-slate-600'>Role<select value={fRole} onChange={e=>setFRole(e.target.value)} className='mt-1 h-9 w-full rounded-lg border border-slate-200 px-2 text-[14px] font-normal'><option value=''>All roles</option>{usedRoles.map(r=><option key={r} value={r}>{roleName(r)}</option>)}</select></label>
+      <label className='block text-[12.5px] font-semibold text-slate-600'>Status<select value={fStatus} onChange={e=>setFStatus(e.target.value)} className='mt-1 h-9 w-full rounded-lg border border-slate-200 px-2 text-[14px] font-normal'><option value=''>Any status</option>{['Active','Pending','Inactive','Suspended'].map(s=><option key={s}>{s}</option>)}</select></label>
+      <div className='flex justify-between'><button type='button' onClick={()=>{setFRole('');setFStatus('');}} className='text-[13px] font-semibold text-slate-500 hover:text-slate-800'>Clear</button><button type='button' onClick={()=>setFilt(false)} className='rounded-lg bg-[#1976D2] px-3 py-1.5 text-[13px] font-semibold text-white'>Done</button></div></div>}</div>
+    <div role='group' aria-label='Layout' className='inline-flex h-10 overflow-hidden rounded-xl border border-slate-200'>{([['grid',LayoutGrid],['list',List]] as const).map(([k,I])=><button key={k} type='button' aria-label={k==='grid'?'Cards':'List'} aria-pressed={view===k} onClick={()=>setView(k)} className={`grid w-11 place-items-center ${view===k?'bg-slate-100 text-slate-900':'text-slate-500 hover:bg-slate-50'}`}><I size={17}/></button>)}</div>
+    {canAdd&&<Link href='/module/users/user-list?new=1' className='inline-flex h-10 items-center gap-2 rounded-xl bg-[#1976D2] px-5 text-[14.5px] font-semibold text-white hover:bg-[#1565C0]'><Plus size={16}/>New Staff Member</Link>}
+   </div></div>
+  <div className='mt-5 flex flex-wrap items-end gap-6 border-b border-slate-200'>
+   {([['people','People'],['roles','Roles'],['teams','Teams'],['visibility','Visibility']] as const).map(([k,l])=><button key={k} type='button' onClick={()=>setSub(k)} className={tabCls(sub===k)}>{l}</button>)}
+   <span className='flex-1'/>
+   {meta.can('users','view')&&<Link href='/module/users/user-list' className={tabCls(false)}>Onboarding</Link>}
+   <Link href='/team/commissions' className={tabCls(false)}>Compensation</Link>
+   {meta.can('settings','view')&&<Link href='/module/integrations/general-settings' className={tabCls(false)}>Organisation</Link>}
+  </div>
+
+  {sub==='people'&&(!people.length?<p className='py-12 text-center text-[14px] text-slate-500'>No one matches.</p>:view==='grid'
+   ?<ul className='mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5'>{people.map(u=>{const st=status(u);return <li key={u.id}><button type='button' onClick={()=>router.push(`/team?user=${u.id}`)} className='relative flex h-full w-full flex-col items-center rounded-2xl border border-slate-200 px-4 pb-3 pt-6 text-center transition hover:border-[#1976D2]/60 hover:shadow-sm'>
+     {OWNER.includes(u.role)&&<span className='absolute left-3 top-3 rounded-md bg-[#EEF5FD] px-2 py-0.5 text-[11.5px] font-semibold text-[#1F4E86]'>Owner</span>}
+     {d.overrides[u.id]&&<span className='absolute right-3 top-3 rounded-md bg-[#FFF6D6] px-2 py-0.5 text-[11px] font-medium text-[#8A6A00]'>Custom</span>}
+     <span className='grid h-[58px] w-[58px] place-items-center rounded-full text-[18px] font-semibold text-white' style={{background:avBg(u.name)}}>{ini(u.name)}</span>
+     <span className='mt-3 block w-full truncate text-[15.5px] font-semibold text-slate-900'>{u.name}</span>
+     <span className='mt-2.5 inline-flex items-center gap-1.5 text-[14px] text-slate-600'><UserRound size={14} className='text-slate-400'/>{roleName(u.role)}</span>
+     <span className='mt-4 flex w-full items-center border-t border-slate-100 pt-3'><span className={`rounded-md px-2 py-0.5 text-[12px] font-semibold ${st==='Active'?'bg-emerald-50 text-emerald-700':st==='Pending'?'bg-amber-50 text-amber-700':'bg-slate-100 text-slate-600'}`}>{st}</span><span className='ml-auto truncate text-[12px] text-slate-400'>{u.branch}</span></span></button></li>;})}</ul>
+   :<div className='mt-4 overflow-x-auto'><table className='w-full text-left text-[14px]'><thead><tr className='border-b border-slate-200 text-[12px] uppercase tracking-wide text-slate-500'><th className='py-3 pr-3 font-semibold'>Name</th><th className='pr-3 font-semibold'>Email</th><th className='pr-3 font-semibold'>Role</th><th className='pr-3 font-semibold'>Branch</th><th className='pr-3 font-semibold'>Last sign-in</th><th className='font-semibold'>Status</th></tr></thead>
+    <tbody>{people.map(u=><tr key={u.id} onClick={()=>router.push(`/team?user=${u.id}`)} className='cursor-pointer border-b border-slate-100 hover:bg-slate-50'><td className='py-3 pr-3'><span className='flex items-center gap-3'><span className='grid h-8 w-8 place-items-center rounded-full text-[12px] font-semibold text-white' style={{background:avBg(u.name)}}>{ini(u.name)}</span><span className='font-semibold text-slate-900'>{u.name}</span></span></td><td className='pr-3 text-slate-600'>{u.email}</td><td className='pr-3'>{roleName(u.role)}</td><td className='pr-3 text-slate-600'>{u.branch||'—'}</td><td className='pr-3 text-slate-600'>{u.lastLogin?new Date(u.lastLogin).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'Never'}</td><td>{status(u)}</td></tr>)}</tbody></table></div>)}
+
+  {sub==='roles'&&<div className='mt-4 overflow-x-auto rounded-xl border border-slate-200'>
+   <table className='w-full min-w-[760px] text-[14px]'><thead className='sticky top-0 bg-white'><tr className='border-b border-slate-200'><th className='w-[300px] px-5 py-4 text-left font-semibold normal-case tracking-normal text-slate-700'>Permissions</th>
+    {roleCols.map(r=>{const mem=d.users.filter(u=>u.role===r.roleKey);return <th key={r.id} className='px-4 py-3 text-left align-top font-normal normal-case tracking-normal'><p className='text-[15px] font-semibold text-slate-900'>{roleName(r.roleKey)}</p><p className='mt-1 flex items-center gap-1.5 text-[12.5px] text-slate-500'>{mem[0]&&<span className='grid h-5 w-5 place-items-center rounded-full bg-sky-100 text-[9px] font-bold text-sky-800'>{ini(mem[0].name)}</span>}{mem.length} member{mem.length===1?'':'s'}</p></th>;})}</tr></thead>
+    <tbody>{CATS.map(c=><React.Fragment key={c.key}>
+     <tr className='border-b border-slate-100 bg-slate-50/50'><td className='px-5 py-3'><button type='button' onClick={()=>setOpen(o=>({...o,[c.key]:!o[c.key]}))} aria-expanded={!!open[c.key]} className='inline-flex items-center gap-2 text-[15px] font-semibold text-slate-900'>{open[c.key]?<ChevronDown size={16}/>:<ChevronRight size={16}/>}{c.label}<span className='rounded-full bg-slate-200/70 px-2 text-[12px] font-semibold text-slate-600'>{c.perms.length}</span></button></td>{roleCols.map(r=><td key={r.id} className='px-4 text-[12.5px] text-slate-500'>{c.perms.filter(p=>has(r.roleKey,p)).length}/{c.perms.length}</td>)}</tr>
+     {open[c.key]&&c.perms.map(p=><tr key={c.key+p.area+p.action} className='border-b border-slate-100'><td className='py-3 pl-11 pr-5 text-slate-700'><span className='inline-flex items-center gap-2'>{p.title}<span title={p.desc} className='text-sky-500'><Info size={14}/></span></span></td>
+      {roleCols.map(r=>{const v=has(r.roleKey,p);return <td key={r.id} className='px-4'><input type='checkbox' aria-label={`${p.title} for ${roleName(r.roleKey)}`} checked={v} disabled={!d.canManage||busy} onChange={()=>setPend({role:r,p,on:!v})} className='h-[18px] w-[18px] cursor-pointer accent-[#1976D2] disabled:cursor-not-allowed'/></td>;})}</tr>)}
+    </React.Fragment>)}</tbody></table>
+   {!d.canManage&&<p className='border-t border-slate-100 px-5 py-3 text-[13px] text-slate-500'>Only someone who manages permissions can change roles.</p>}</div>}
+
+  {sub==='teams'&&<div className='mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3'>{byBranch.map(([b,list])=><section key={b} className='rounded-2xl border border-slate-200 p-5'><div className='flex items-center justify-between'><h3 className='text-[16px] font-semibold text-slate-900'>{b}</h3><span className='text-[13px] text-slate-500'>{list.length} member{list.length===1?'':'s'}</span></div>
+   <ul className='mt-3 space-y-2'>{list.map(u=><li key={u.id}><Link href={`/team?user=${u.id}`} className='flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-slate-50'><span className='grid h-8 w-8 place-items-center rounded-full text-[12px] font-semibold text-white' style={{background:avBg(u.name)}}>{ini(u.name)}</span><span className='min-w-0 flex-1'><span className='block truncate text-[14px] font-medium text-slate-900'>{u.name}</span><span className='block text-[12px] text-slate-500'>{roleName(u.role)}</span></span></Link></li>)}</ul></section>)}</div>}
+
+  {sub==='visibility'&&<div className='mt-5 space-y-3'><p className='text-[13.5px] text-slate-500'>What each role can open. Change it in Roles.</p>{roleCols.map(r=><div key={r.id} className='rounded-xl border border-slate-200 px-5 py-4'><p className='text-[15px] font-semibold text-slate-900'>{roleName(r.roleKey)}</p>
+   <div className='mt-2 flex flex-wrap gap-2'>{CATS.map(c=>{const n=c.perms.filter(p=>has(r.roleKey,p)).length;return <span key={c.key} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] ${n?'bg-[#EEF5FD] text-[#1F4E86]':'bg-slate-100 text-slate-400 line-through'}`}><c.icon size={13}/>{c.label}{n?` · ${n}`:''}</span>;})}</div></div>)}</div>}
+
+  {pend&&<div className='fixed inset-0 z-[80] grid place-items-center bg-slate-900/40 p-4' onClick={()=>!busy&&setPend(null)}><div role='dialog' aria-modal='true' aria-label='Apply Changes' onClick={e=>e.stopPropagation()} className='w-full max-w-[370px] rounded-2xl bg-white p-5 shadow-2xl'>
+   <div className='flex items-start justify-between'><h3 className='text-[19px] font-semibold text-slate-900'>Apply Changes</h3><button type='button' aria-label='Close' onClick={()=>setPend(null)} className='rounded-lg p-1 text-slate-500 hover:bg-slate-100'><X size={18}/></button></div>
+   <p className='mt-3 flex items-center gap-2.5'><span className={`rounded-md px-2.5 py-1 text-[12.5px] font-semibold ${pend.on?'bg-emerald-50 text-emerald-700':'bg-red-50 text-red-600'}`}>{pend.on?'Allow access':'Remove access'}</span><span className='text-[14.5px] text-slate-700'>{roleName(pend.role.roleKey)}</span></p>
+   <p className='mt-4 text-[14px] text-slate-700'>The changes you made to this role will affect teammates.</p>
+   <ul className='mt-2 list-disc pl-6 text-[14px] text-slate-700'><li>{pend.on?pend.p.desc:pend.p.desc.replace(/^Will be able/,'Will no longer be able')}</li></ul>
+   <div className='mt-6 flex justify-end gap-2.5'><button type='button' onClick={()=>setPend(null)} className='rounded-full border border-slate-200 px-5 py-2.5 text-[14.5px] font-semibold text-slate-800 hover:bg-slate-50'>Cancel</button><button type='button' disabled={busy} onClick={save} className='rounded-full bg-[#1976D2] px-5 py-2.5 text-[14.5px] font-semibold text-white hover:bg-[#1565C0] disabled:opacity-60'>{busy?'Applying…':'Apply Changes'}</button></div></div></div>}
+ </section>;
 }

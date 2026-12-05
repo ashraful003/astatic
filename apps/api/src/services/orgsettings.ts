@@ -19,7 +19,12 @@ export const ORG_FIELDS:Def[]=[
  {key:'timezone',def:'Asia/Dhaka',group:'organization',max:60},
  {key:'vat_rate',def:'0',group:'tax',max:6,kind:'number'},
  {key:'invoice_prefix',def:'INV',group:'numbering',max:10},
- {key:'receipt_footer',def:'',group:'organization',max:300}
+ {key:'receipt_footer',def:'',group:'organization',max:300},
+ {key:'bank_account_name',def:'',group:'bank',max:120},
+ {key:'bank_account_no',def:'',group:'bank',max:40},
+ {key:'bank_name',def:'',group:'bank',max:120},
+ {key:'bank_branch',def:'',group:'bank',max:120},
+ {key:'bank_routing',def:'',group:'bank',max:40}
 ];
 
 export async function getOrg():Promise<Record<string,string>>{

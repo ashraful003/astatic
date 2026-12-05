@@ -2,7 +2,8 @@
 // Pabau-style "Edit Invoice": Details, Items and Payments tabs. Payments can be added, corrected
 // (who took it, method, reference, date) and removed; every change is kept in the activity log.
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
-import {Banknote,CalendarDays,ChevronDown,ChevronLeft,ChevronRight,Copy,CreditCard,Eye,FileText,Link2,Lock,MapPin,Pencil,Plus,Printer,Receipt,Send,Share2,Trash2,UserRound,X} from 'lucide-react';
+import {Banknote,CalendarDays,ChevronDown,ChevronLeft,ChevronRight,Copy,CreditCard,Eye,FileText,Link2,Lock,MapPin,Pencil,Plus,Printer,Receipt,Send,Share2,Trash2,UserRound,X,StickyNote,AlertTriangle} from 'lucide-react';
+import {InvoicePreview} from './FinancialsPanel';
 import {api} from '@/lib/api';
 import {money,pretty} from '@/lib/format';
 import {useMeta2 as useMeta,Row,Action} from '@/lib/meta';
@@ -11,7 +12,7 @@ import {useToast} from '../ui';
 import {useOrg} from '@/lib/org';
 import InvoiceItems,{ItemRow,toRows,toBody} from './InvoiceItems';
 
-type Pay={id:string;status:string;receiptNo?:string;amount:number;method:string;reference?:string;paidAt?:string;takenBy?:string;verifiedBy?:string;created_at?:string};
+type Pay={id:string;status:string;receiptNo?:string;amount:number;method:string;reference?:string;note?:string;paidAt?:string;takenBy?:string;verifiedBy?:string;created_at?:string};
 type Comm={employee:string;basis:'percent'|'fixed';rate:number;amount:number};
 type Data={invoice:any;activity:{at:string;by?:string;action:string;note?:string}[];hasPayLink:boolean;payments:Pay[];staff:string[];branches:string[];services:{name:string;price:number;category:string}[];products:{name:string;price:number;stock:number}[];taxRates:number[]};
 type Tab='details'|'items'|'payments';
@@ -33,7 +34,7 @@ export default function EditInvoice({id,actions,onAction,onEditItems,onClose,onC
  const [busy,setBusy]=useState(false);const [menu,setMenu]=useState(false);const [open,setOpen]=useState<string>('');
  const [add,setAdd]=useState<{takenBy:string;method:string;amount:string;paidAt:string;reference:string}|null>(null);
  const [rm,setRm]=useState<Pay|null>(null);const [why,setWhy]=useState('');
- const [rows,setRows]=useState<ItemRow[]>([]);
+ const [rows,setRows]=useState<ItemRow[]>([]);const [preview,setPreview]=useState(false);const [leave,setLeave]=useState(false);const [noteDlg,setNoteDlg]=useState<{p:Pay;text:string}|null>(null);
  const [appts,setAppts]=useState<{id:string;label:string}[]|null>(null);const [aq,setAq]=useState('');const [aOpen,setAOpen]=useState(false);
  const [secs,setSecs]=useState<Record<string,boolean>>({ids:true,billing:true,more:false});
  const [comm,setComm]=useState<Comm[]|null>(null);const [sendDlg,setSendDlg]=useState(false);const [chan,setChan]=useState('WhatsApp');
@@ -41,7 +42,7 @@ export default function EditInvoice({id,actions,onAction,onEditItems,onClose,onC
  useEffect(()=>{load();},[load,refreshKey]);
  useEffect(()=>{const c=d?.invoice?.customer;if(!c||!meta.can('appointments','view')){setAppts([]);return;}
   api<any>(`/modules/appointments?limit=200&where=${encodeURIComponent(JSON.stringify({customer:c}))}`).then(r=>setAppts((r.data||[]).sort((a:any,b:any)=>String(b.payload.dateTime).localeCompare(String(a.payload.dateTime))).map((a:any)=>({id:a.id,label:`${a.payload.dateTime?new Date(a.payload.dateTime).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'No date'} · ${a.payload.service||'Appointment'}${a.payload.doctor?` · ${a.payload.doctor}`:''} · ${pretty(a.status).replace(/^\w/,(c:string)=>c.toUpperCase())}`})))).catch(()=>setAppts([]));},[d?.invoice?.customer]);// eslint-disable-line react-hooks/exhaustive-deps
- useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!rm&&!add)onClose();};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k);},[onClose,rm,add]);
+ useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!rm&&!add&&!preview&&!noteDlg&&!leave)back();};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k);},[onClose,rm,add,preview,noteDlg,leave]);// eslint-disable-line react-hooks/exhaustive-deps
  const inv=d?.invoice||{};const status=String(inv.status||'');const lines:any[]=Array.isArray(inv.lines)?inv.lines:[];
  const paid=n(inv.paid),total=n(inv.total),out=n(inv.balance??total-paid);
  const detDirty=!!d&&DKEYS.some(k=>String(det[k]??'')!==dval(inv,k));
@@ -53,13 +54,15 @@ export default function EditInvoice({id,actions,onAction,onEditItems,onClose,onC
  const rowActs=actions.filter(a=>a.scope==='row'&&a.key!=='edit'&&(!a.from||a.from.includes(status)));
  const setPay=(p:Pay,k:keyof Pay,v:string)=>setEdits(e=>{const cur={...(e[p.id]||{}),[k]:v};const same=(Object.keys(cur) as (keyof Pay)[]).every(x=>String(cur[x]??'')===String(x==='paidAt'?local(p.paidAt):(p[x]??'')));const nx={...e};if(same)delete nx[p.id];else nx[p.id]=cur;return nx;});
  const val=(p:Pay,k:keyof Pay)=>String(edits[p.id]?.[k]??(k==='paidAt'?local(p.paidAt):(p[k]??'')));
- const save=async()=>{if(!dirty)return;setBusy(true);setErr('');
+ const back=()=>{if(dirty)setLeave(true);else onClose();};
+ const saveNote=async()=>{if(!noteDlg)return;setBusy(true);try{await api(`/modules/invoices/${id}/payments/${noteDlg.p.id}`,{method:'PUT',body:JSON.stringify({note:noteDlg.text})});setNoteDlg(null);toast.push('ok','Note saved');await load();}catch(e:any){toast.push('err',e.message);}finally{setBusy(false);}};
+ const save=async():Promise<boolean>=>{if(!dirty)return true;setBusy(true);setErr('');
   try{if(itemsDirty){const bad=rows.find(x=>x.ref===undefined&&!x.name.trim()&&x.kind!=='tip');if(bad)throw new Error(bad.kind==='charge'?'Give the new charge a description.':`Choose the ${bad.kind} for the new line.`);if(rows.some(x=>x.kind==='tip'&&!x.employee))throw new Error('Choose who the tip is for.');
     await api(`/modules/invoices/${id}/items`,{method:'PUT',body:JSON.stringify({lines:toBody(rows)})});}
    if(detDirty){const body:Record<string,any>={};for(const k of DKEYS)if(String(det[k]??'')!==dval(inv,k))body[k]=k==='commissions'?JSON.parse(det[k]||'[]'):det[k];await api(`/modules/invoices/${id}`,{method:'PATCH',body:JSON.stringify(body)});}
    for(const [pid,ch] of Object.entries(edits))await api(`/modules/invoices/${id}/payments/${pid}`,{method:'PUT',body:JSON.stringify(ch.paidAt?{...ch,paidAt:toIso(ch.paidAt)}:ch)});
-   toast.push('ok','Invoice saved');await load();onChanged?.();}
-  catch(e:any){setErr(e.message);}finally{setBusy(false);}};
+   toast.push('ok','Invoice saved');await load();onChanged?.();return true;}
+  catch(e:any){setErr(e.message);return false;}finally{setBusy(false);}};
  const addPay=async()=>{if(!add)return;setBusy(true);setErr('');
   try{await api(`/modules/invoices/${id}/payments`,{method:'POST',body:JSON.stringify({...add,paidAt:toIso(add.paidAt),amount:n(add.amount)})});setAdd(null);toast.push('ok','Payment added');await load();onChanged?.();}
   catch(e:any){setErr(e.message);}finally{setBusy(false);}};
@@ -82,15 +85,16 @@ export default function EditInvoice({id,actions,onAction,onEditItems,onClose,onC
  return <div className='fixed inset-0 z-[46] flex flex-col overflow-hidden bg-[#F4F7FA]' role='dialog' aria-modal='true' aria-label={`Edit invoice ${inv.invoiceNo||''}`}>
   <header className='flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6'>
    <div className='flex items-center gap-3'>
-    <button type='button' aria-label='Back' onClick={onClose} className='grid h-9 w-9 place-items-center rounded-full text-slate-500 hover:bg-slate-100'><ChevronLeft size={20}/></button>
+    <button type='button' aria-label='Back' onClick={()=>back()} className='grid h-9 w-9 place-items-center rounded-full text-slate-500 hover:bg-slate-100'><ChevronLeft size={20}/></button>
     <div><p className='text-[17px] font-semibold text-slate-900'>Edit Invoice{inv.invoiceNo?<span className='ml-2 text-[14px] font-normal text-slate-500'>{inv.invoiceNo} · {inv.customer}</span>:null}</p>
      <div className='mt-1 flex flex-wrap items-center gap-2 text-[12.5px]'><span className='inline-flex items-center gap-1.5 text-slate-600'><span className={`h-2 w-2 rounded-full ${inv.lastSentAt?'bg-[#1976D2]':'bg-[#2F9E78]'}`}/>{inv.lastSentAt?'Sent':'Not sent'}</span>{status&&<span className={`rounded-md px-2 py-0.5 font-medium ${chipCls}`}>{chip}</span>}</div></div></div>
    <div className='flex flex-wrap items-center gap-2'>
-    <button type='button' disabled={!d} onClick={()=>void printInvoice(row)} className='inline-flex h-10 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-[14px] font-medium text-slate-700 hover:bg-slate-50'><Eye size={16}/> Preview</button>
+    <button type='button' disabled={!d} onClick={()=>setPreview(true)} className='inline-flex h-10 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-[14px] font-medium text-slate-700 hover:bg-slate-50'><Eye size={16}/> Preview</button>
     {(()=>{const send=rowActs.find(a=>a.key==='send');return <button type='button' aria-label='Share invoice' title={send?'Send to the patient':'Send is available once the invoice is finalized'} disabled={!send} onClick={()=>send&&onAction(send,row)} className='grid h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40'><Share2 size={16}/></button>;})()}
     <div className='relative'><button type='button' aria-haspopup='menu' aria-expanded={menu} onClick={()=>setMenu(v=>!v)} className='inline-flex h-10 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-[14px] font-medium text-slate-700 hover:bg-slate-50'>Options <ChevronDown size={15}/></button>
      {menu&&<div role='menu' className='absolute right-0 top-full z-10 mt-1 w-56 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg'>
-      {rowActs.filter(a=>!['send','collect_payment','payment_link'].includes(a.key)&&meta.allowed('invoices',a)).map(a=><button key={a.key} type='button' role='menuitem' onClick={()=>{setMenu(false);onAction(a,row);}} className={`flex w-full items-center px-3 py-2 text-left text-[13.5px] hover:bg-slate-50 ${a.tone==='danger'||a.key==='cancel'?'text-red-600':'text-slate-700'}`}>{a.label}</button>)}
+      {(()=>{const send=rowActs.find(a=>a.key==='send');return send&&meta.allowed('invoices',send)?<button type='button' role='menuitem' onClick={()=>{setMenu(false);onAction(send,row);}} className='flex w-full items-center px-3 py-2 text-left text-[13.5px] text-slate-700 hover:bg-slate-50'>Attach to email (PDF)</button>:null;})()}
+      {rowActs.filter(a=>!['send','collect_payment','payment_link'].includes(a.key)&&meta.allowed('invoices',a)).map(a=><button key={a.key} type='button' role='menuitem' onClick={()=>{setMenu(false);onAction(a,row);}} className={`flex w-full items-center px-3 py-2 text-left text-[13.5px] hover:bg-slate-50 ${a.tone==='danger'||a.key==='cancel'?'text-red-600':'text-slate-700'}`}>{a.key==='cancel'?'Void':a.key==='request_refund'?'Refund':a.label}</button>)}
       {!rowActs.some(a=>!['send','collect_payment','payment_link'].includes(a.key))&&<p className='px-3 py-2 text-[13px] text-muted'>No other actions for this invoice.</p>}
      </div>}</div>
     {canEdit&&<button type='button' disabled={!dirty||busy} onClick={save} className='h-10 rounded-full bg-[#1976D2] px-5 text-[14px] font-semibold text-white hover:brightness-110 disabled:opacity-50'>{busy&&dirty?'Saving…':'Save Changes'}</button>}
@@ -177,6 +181,7 @@ export default function EditInvoice({id,actions,onAction,onEditItems,onClose,onC
         <td className='py-3 pr-3'>{canEdit?<label className='relative flex items-center'><input type='datetime-local' aria-label={`Date for ${p.receiptNo}`} max={nowLocal()} className={`${field} pr-9`} value={val(p,'paidAt')} onChange={e=>setPay(p,'paidAt',e.target.value)}/><CalendarDays size={16} className='pointer-events-none absolute right-3 text-slate-400'/></label>:<span className='tabular-nums text-slate-700'>{showDate(p.paidAt)}</span>}</td>
         <td className='py-3'><div className='flex items-center justify-end gap-1'>
          <button type='button' aria-label={`Details of ${p.receiptNo}`} title='Payment details' aria-expanded={open===p.id} onClick={()=>setOpen(o=>o===p.id?'':p.id)} className={iconBtn}><FileText size={17}/></button>
+         {canEdit&&<button type='button' aria-label={`Note on ${p.receiptNo}`} title={p.note?`Note: ${p.note}`:'Add note'} onClick={()=>setNoteDlg({p,text:String(p.note||'')})} className={`${iconBtn} ${p.note?'text-[#1976D2]':''}`}><StickyNote size={17}/></button>}
          <button type='button' aria-label={`Print receipt ${p.receiptNo}`} title='Print receipt' onClick={()=>void printReceipt(payRow(p))} className={iconBtn}><Printer size={17}/></button>
          {canEdit&&<button type='button' aria-label={`Remove payment ${p.receiptNo}`} title='Remove payment' onClick={()=>{setErr('');setWhy('');setRm(p);}} className={`${iconBtn} hover:text-red-600`}><X size={17}/></button>}</div></td></tr>
        {(open===p.id||edits[p.id]?.method&&['bkash','nagad','card','bank_transfer'].includes(String(edits[p.id]?.method)))&&<tr><td colSpan={5} className='pb-3'><div className='grid gap-3 rounded-lg bg-[#F7F9FB] px-4 py-3 text-[13px] sm:grid-cols-4'>
@@ -223,5 +228,15 @@ export default function EditInvoice({id,actions,onAction,onEditItems,onClose,onC
    <h3 id='sl-t' className='text-[18px] font-semibold'>Send payment link</h3><p className='mt-1 text-[13.5px] text-slate-500'>To {inv.customer}, using the contact details on file.</p>
    <div className='mt-4 grid grid-cols-3 gap-2'>{['WhatsApp','SMS','Email'].map(c=><button key={c} type='button' aria-pressed={chan===c} onClick={()=>setChan(c)} className={`h-11 rounded-xl border text-[14px] ${chan===c?'border-[#1976D2] bg-[#F3F8FD] font-semibold text-[#1565C0]':'border-slate-200 text-slate-700'}`}>{c}</button>)}</div>
    <div className='mt-5 flex justify-end gap-2'><button type='button' onClick={()=>setSendDlg(false)} className='btn-outline'>Cancel</button><button type='button' disabled={busy} onClick={sendLink} className='rounded-xl bg-[#1976D2] px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-50'>{busy?'Sending…':'Send link'}</button></div></div></div>}
+ {preview&&<InvoicePreview inv={{id,...inv}} payments={(d?.payments||[]).filter(y=>!['voided','failed'].includes(y.status))} onClose={()=>setPreview(false)}/>}
+  {noteDlg&&<div className='fixed inset-0 z-[80] grid place-items-center bg-slate-900/40 p-4' onMouseDown={e=>{if(e.target===e.currentTarget)setNoteDlg(null);}}><div role='dialog' aria-modal='true' aria-label='Add Note' className='w-full max-w-[460px] rounded-2xl bg-white p-6 shadow-2xl'>
+   <div className='flex items-center justify-between'><h3 className='text-[17px] font-semibold'>Add Note</h3><button type='button' aria-label='Close' onClick={()=>setNoteDlg(null)} className='grid h-8 w-8 place-items-center rounded-full text-slate-500 hover:bg-slate-100'><X size={18}/></button></div>
+   <label className='mt-4 block text-[12px] font-semibold uppercase tracking-wider text-slate-500' htmlFor='pay-note'>Add note</label>
+   <textarea id='pay-note' autoFocus rows={4} maxLength={500} value={noteDlg.text} onChange={e=>setNoteDlg({...noteDlg,text:e.target.value})} className='mt-1.5 w-full rounded-lg border border-slate-200 p-3 text-[14px] outline-none focus:border-[#1976D2]'/>
+   <p className='text-right text-[12px] text-slate-400'>{noteDlg.text.length}/500</p>
+   <div className='mt-3 flex justify-end gap-2'><button type='button' onClick={()=>setNoteDlg(null)} className='btn-outline'>Cancel</button><button type='button' disabled={busy} onClick={saveNote} className='rounded-xl bg-[#1976D2] px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-50'>Save</button></div></div></div>}
+  {leave&&<div className='fixed inset-0 z-[80] grid place-items-center bg-slate-900/40 p-4'><div role='alertdialog' aria-modal='true' aria-label='Unsaved changes' className='w-full max-w-[440px] rounded-2xl bg-white p-6 shadow-2xl'>
+   <div className='flex gap-3'><span className='grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-50 text-amber-600'><AlertTriangle size={18}/></span><div><h3 className='text-[17px] font-semibold'>Unsaved changes</h3><p className='mt-1 text-[14px] text-slate-600'>You have unsaved changes on this invoice. Would you like to save them before leaving?</p></div></div>
+   <div className='mt-5 flex justify-end gap-2'><button type='button' onClick={()=>setLeave(false)} className='btn-outline'>Keep editing</button><button type='button' onClick={()=>{setLeave(false);onClose();}} className='rounded-xl bg-red-600 px-4 py-2 text-[14px] font-semibold text-white'>Discard</button><button type='button' disabled={busy} onClick={async()=>{setLeave(false);if(await save())onClose();}} className='rounded-xl bg-[#1976D2] px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-50'>Save Changes</button></div></div></div>}
  </div>;
 }

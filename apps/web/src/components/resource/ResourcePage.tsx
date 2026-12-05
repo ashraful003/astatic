@@ -7,17 +7,11 @@ import ReceiveDelivery from './ReceiveDelivery';
 import PatientPickModal from './PatientPickModal';
 import DoctorProfile from './DoctorProfile';
 import PatientProfile from './PatientProfile';
-import PatientFinder,{FinderResult,FinderFilters,FinderView,ScreenTabs,finderStore} from './PatientFinder';
-import PatientReport from './PatientReport';
-import PatientAnalyze from './PatientAnalyze';
-import ReportQueue from './ReportQueue';
 import PatientCard from './PatientCard';
 import AppointmentPopover from './AppointmentPopover';
 import CheckoutSheet from './CheckoutSheet';
 import NewSale from './NewSale';
 import EditInvoice from './EditInvoice';
-import {printPatientReport} from '@/lib/printDoc';
-import {useOrg} from '@/lib/org';
 import PayLayout from './PayLayout';
 import LinkedRecord from './LinkedRecord';
 import {Receipt as Receipt2,Sparkles,Tag,TrendingDown,Layers,Percent,ArrowRight,Banknote,Building2,Stethoscope,Pill,Syringe,ClipboardList,Activity,Clock as Clock2,Target,Megaphone,CreditCard,Cloud,BarChart3,Plug as Plug2,Boxes,Wallet as Wallet2,AlertTriangle,TrendingUp,PhoneCall,PhoneIncoming,PhoneMissed,CalendarCheck,Timer as Timer2,Phone as PhoneIcon,MessageCircle,Mail as MailIcon,MapPin,Clock as ClockIcon,Users,List as ListIcon,Columns3,X as XIcon,Plus,Search,Download,RefreshCw,Eye,Pencil,ChevronLeft,ChevronRight,CheckCircle2,Upload,Printer,MoreHorizontal,ArrowUpDown,Zap} from 'lucide-react';
@@ -107,7 +101,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  const loadDc=useCallback(()=>{if(!isDC)return;if(meta.can('schedules','view'))api<any>('/modules/schedules?limit=1000').then(r=>setDcSched(r.data)).catch(()=>{});if(meta.can('appointments','view'))api<any>('/modules/appointments?limit=1000').then(r=>setDcAppt(r.data)).catch(()=>{});},[isDC,meta.loaded]);
  const [crPersonF,setCrPersonF]=useState('');const [crStat,setCrStat]=useState('');const [crWhen,setCrWhen]=useState<'all'|'today'|'7'|'30'>('all');const [crShow,setCrShow]=useState(30);
  useEffect(()=>{setCrStat('');setCrPersonF('');setCrWhen('all');setCrShow(30);},[sub.slug]);
- const [ptGender,setPtGender]=useState('');const [ptBloodF,setPtBloodF]=useState('');const [ptStat,setPtStat]=useState('');const [ptAgeF,setPtAgeF]=useState('');const [ptFlag,setPtFlag]=useState<''|'allergy'|'alert'|'history'>('');const [ptShow,setPtShow]=useState(24);const [ptMatch,setPtMatch]=useState<FinderResult|null>(finderStore.result);const ptScreen:FinderView=sub.slug==='patient-report'?'report':sub.slug==='patient-analyze'?'analyze':'list';const [ptApplied,setPtApplied]=useState<FinderFilters|null>(finderStore.applied);const ptFilters=useRef<FinderFilters>({from:'',to:'',diagnosis:[],medicine:[],complaint:[],investigation:[],all:false});const orgInfo=useOrg(true);
+ const [ptGender,setPtGender]=useState('');const [ptBloodF,setPtBloodF]=useState('');const [ptStat,setPtStat]=useState('');const [ptAgeF,setPtAgeF]=useState('');const [ptFlag,setPtFlag]=useState<''|'allergy'|'alert'|'history'>('');const [ptShow,setPtShow]=useState(24);const [ptTab,setPtTab]=useState<'all'|'active'|'inactive'|'new'>('all');const [ptAsc,setPtAsc]=useState(false);const [ptMenu,setPtMenu]=useState(false);const [ptColsOpen,setPtColsOpen]=useState(false);const [ptHide,setPtHide]=useState<string[]>([]);const [ptPick,setPtPick]=useState<string[]>([]);
  const [quDoc,setQuDoc]=useState('');const [quSvc,setQuSvc]=useState('');const [quWhen,setQuWhen]=useState<'today'|'all'>('today');
  const [dsDoc,setDsDoc]=useState('');const [dsKind,setDsKind]=useState('');const [dsDay,setDsDay]=useState('');const [dsNames,setDsNames]=useState<string[]>([]);
  const [apDoc,setApDoc]=useState('');const [apSvc,setApSvc]=useState('');const [apSrc,setApSrc]=useState('');const [apStat,setApStat]=useState('');const [apWhen,setApWhen]=useState<'all'|'today'|'tomorrow'|'week'|'month'>('all');const [apShow,setApShow]=useState(40);
@@ -204,11 +198,13 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  useEffect(()=>{if(!res||opened.current||!meta.loaded)return;
   // ?pick=1 (from Appointments → Report "Create Appointment"): start with the patient search
   if(sp.get('pick')==='1'&&res.key==='appointments'&&canDo('create')){opened.current=true;if(meta.can('patients','view'))setPickPatient(true);else setForm({mode:'create',values:{},dirty:false});return;}
+  // ?open=<id> (from the client card → Financials → Edit Invoice): open that invoice's detail
+  const oid=sp.get('open');if(oid){opened.current=true;api<Row>(`/modules/${res.key}/${oid}`).then(r=>setDetail((r as any).data||r)).catch(e=>toast.push('err',e.message));return;}
   // ?edit=<id> (from Appointments → Report): open that record in the edit form
   const eid=sp.get('edit');if(eid&&canDo('edit')){opened.current=true;api<Row>(`/modules/${res.key}/${eid}`).then(r=>openForm('edit',(r as any).data||r)).catch(e=>toast.push('err',e.message));return;}
   // ?import=1 (from Leads → ⋯ → Import): open the Excel/CSV import panel
   if(sp.get('import')==='1'&&canDo('create')){opened.current=true;setImportOpen(true);return;}
-  if((sp.get('new')==='1'||sub.openCreate)&&canDo('create')&&!res.noCreate&&res.key!=='patients'){opened.current=true;if(res.key==='packages'||res.key==='services'){router.replace(res.key==='packages'?'/packages/new':'/services/new');return;}let pre:any={};try{pre=JSON.parse(sp.get('prefill')||'{}')}catch{}setForm({mode:'create',values:pre,dirty:false});}
+  if((sp.get('new')==='1'||sub.openCreate)&&canDo('create')&&!res.noCreate&&res.key!=='patients'){opened.current=true;if(res.key==='invoices'){let pr:any={};try{pr=JSON.parse(sp.get('prefill')||'{}')}catch{}setSale({patient:String(pr.customer||pr.patient||'')});return;}if(res.key==='packages'||res.key==='services'){router.replace(res.key==='packages'?'/packages/new':'/services/new');return;}let pre:any={};try{pre=JSON.parse(sp.get('prefill')||'{}')}catch{}setForm({mode:'create',values:pre,dirty:false});}
  },[res,meta.loaded]);
  useEffect(()=>{if(!detail||!res){setRelated(null);return;}setTab('details');api(`/modules/${res.key}/${detail.id}/related`).then(setRelated).catch(()=>setRelated({groups:[]}))},[detail?.id]);
 
@@ -353,7 +349,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  };
 
  const bar=<div className='flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 no-print'>
-  {mod.key==='appointments'&&sub.slug==='calendar'?<div/>:<div><div className='text-xs text-gold uppercase tracking-[.18em]'>{mod.label}</div><h2 className='text-2xl font-semibold mt-1'>{sub.label}</h2>{sub.help&&<p className='text-sm text-muted mt-1 max-w-2xl'>{sub.help}</p>}</div>}
+  {mod.key==='appointments'&&sub.slug==='calendar'?<div/>:<div>{!isPT&&<div className='text-xs text-gold uppercase tracking-[.18em]'>{mod.label}</div>}<h2 className='text-2xl font-semibold mt-1'>{isPT?'Clients':sub.label}</h2>{!isPT&&sub.help&&<p className='text-sm text-muted mt-1 max-w-2xl'>{sub.help}</p>}</div>}
   {!(isPT&&sub.slug==='patient-report')&&<div className='flex flex-wrap gap-2'>{(view==='orgsetup'?[]:pageActions).map((a,i)=>{const create=a.client==='create'&&!res.noCreate;return <button key={a.key} onClick={()=>startAction(a,null)} className={(i===0||a.tone==='primary')&&a.client!=='export'?'btn-primary':'btn-outline'}>{a.client==='create'||a.key==='invite'||a.key==='open'?<Plus size={15}/>:a.client==='import'?<Upload size={14}/>:a.client==='export'?<Download size={14}/>:a.client==='print'?<Printer size={14}/>:null}{a.label}{create?'':''}</button>})}
    {isWS&&sub.resource==='leads'&&mod.submodules.some(x=>x.slug==='distribute'&&(!x.roles||user?.role==='super_admin'||x.roles.includes(user?.role||'')))&&<button className='btn-outline' onClick={()=>router.push(`/module/${mod.key}/distribute`)}><Users size={14}/> Distribute</button>}
    {view!=='orgsetup'&&<button className='btn-outline' onClick={bump}><RefreshCw size={14}/> Refresh</button>}</div>}</div>;
@@ -369,7 +365,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
   :view==='reorder'?<ReorderView refreshKey={tick} onDone={bump}/>
   :view==='orgsetup'?<OrgSetupView refreshKey={tick}/>
   :view==='platforms'?<PlatformsView refreshKey={tick} accountRows={rows} canAct={k=>!!res.actions.find(a=>a.key===k&&meta.allowed(res.key,a))} onAction={(k,r)=>{const a=res.actions.find(x=>x.key===k);if(a)startAction(a,r);}} onCreate={preset=>openForm('create',undefined,preset)}/>
-  :view==='inbox'?<InboxView res={res} tick={tick} rowActions={rowActions} onAction={(a,r)=>startAction(a,r)} onDetail={setDetail}
+  :view==='inbox'?<InboxView res={res} tick={tick} rowActions={rowActions} onAction={(a,r)=>startAction(a,r)} onDetail={setDetail} onCreate={canDo('create')?()=>openForm('create'):undefined}
     onReply={async(r,text)=>{try{const x:any=await api(`/modules/${res.key}/${r.id}/actions/reply`,{method:'POST',body:JSON.stringify({message:text})});toast.push('ok',x.message);return true;}catch(e:any){toast.push('err',e.message);bump();return false;}}}/>:null;
 
  const calendarFilters=res.key==='appointments'?<select aria-label='Filter by doctor' className='field !w-52 !py-1.5' value={calDoctor} onChange={e=>setCalDoctor(e.target.value)}><option value=''>All doctors</option>{doctors.map(d=><option key={d} value={d}>{d}</option>)}</select>:null;
@@ -818,49 +814,60 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  const ptList=(v:any)=>String(v||'').split(/[,;\n]/).map(x=>x.trim()).filter(x=>x&&!/^(none|no|nil|n\/a|nka|-)(?![a-z])/i.test(x));
  const ptBands:[string,string,(a:number)=>boolean][]=[['child','Child (0–12)',a=>a<=12],['teen','Teen (13–17)',a=>a>=13&&a<=17],['adult','Adult (18–59)',a=>a>=18&&a<=59],['senior','Senior (60+)',a=>a>=60]];
  const ptBlood=[...new Set(ptAll.map(r=>String(r.payload.bloodGroup||'').trim()).filter(Boolean))].sort();
- const ptIds=ptMatch?new Set(ptMatch.ids):null;
- const ptScope=ptAll.filter(r=>(!ptIds||ptIds.has(r.id))&&(!q||JSON.stringify(r.payload).toLowerCase().includes(q.toLowerCase())));
+  const ptScope=ptAll.filter(r=>{const p=r.payload;if(q&&!JSON.stringify(p).toLowerCase().includes(q.toLowerCase()))return false;if(ptGender&&String(p.gender||'').toLowerCase()!==ptGender.toLowerCase())return false;if(ptStat&&r.status!==ptStat)return false;if(ptBloodF&&String(p.bloodGroup||'').trim()!==ptBloodF)return false;if(ptAgeF){const a=ptAge(r);const b=ptBands.find(x=>x[0]===ptAgeF);if(a===null||!b||!b[2](a))return false;}if(ptFlag==='allergy'&&!ptList(p.allergies).length)return false;if(ptFlag==='alert'&&!String(p.alerts||'').trim())return false;if(ptFlag==='history'&&!ptList(p.medicalHistory).length)return false;return true;});
  // newest patient first (last added = position 1); same moment → by name
  const ptRows=[...ptScope].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))||String(a.payload.name).localeCompare(String(b.payload.name)));
  const ptMonth=ptAll.filter(r=>String(r.created_at).slice(0,7)===todayS.slice(0,7)).length;
  const ptAllergy=ptAll.filter(r=>ptList(r.payload.allergies).length>0).length;const ptAlert=ptAll.filter(r=>!!String(r.payload.alerts||'').trim()).length;
- const ptAny=!!(q||ptMatch);
+ const ptAny=!!(q||ptGender||ptBloodF||ptStat||ptAgeF||ptFlag);
  const ptClear=()=>{setQ('');setPtGender('');setPtBloodF('');setPtStat('');setPtAgeF('');setPtFlag('');};
  const ptShown=ptRows.slice(0,ptShow);
- const ptSummary=():string[]=>{const f=ptApplied;const sum:string[]=[];if(!f)return sum;
-  if(f.from||f.to)sum.push('Period: '+(f.from||'…')+' to '+(f.to||'…'));
-  ([['Diagnosis',f.diagnosis],['Medicine',f.medicine],['Chief complaints',f.complaint],['Investigations',f.investigation]] as [string,string[]][]).forEach(([l,v])=>{if(v.length)sum.push(l+': '+v.join(', '));});
-  if([f.diagnosis,f.medicine,f.complaint,f.investigation].filter(v=>v.length).length>1)sum.push('Match: '+(f.all?'all selected categories':'any selected category'));
-  return sum;};
- const ptPlain=ptRows.map(r=>{const p=r.payload;const d=ptMatch?.details[r.id];const a=ptAge(r);return {code:String(p.patientCode||''),name:String(p.name||''),age:a!==null?String(a):'',gender:String(p.gender||''),phone:String(p.phone||''),visits:d?String(d.visits):'',last:d?d.last:'',matched:d?d.matched:''};});
- const ptReport=()=>{if(!printPatientReport(ptPlain,ptSummary(),String((orgInfo as any).org_name||''),user?.email))toast.push('err','Pop-up blocked. Allow pop-ups for this site to print the report.');};
  const ptSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
  const GCOL:Record<string,string>={Female:'#B5547A',Male:'#2B6CB0',Other:'#6B8E9B'};
  const bookAct=res?.actions.find(a=>a.key==='book');
- const ptView=!isPT?null:<div className='space-y-5'>
-  {ptScreen!=='report'&&<PatientFinder shown={ptScreen==='list'?ptShown.length:ptRows.length} total={ptRows.length} view={ptScreen} onResult={(x,f)=>{setPtMatch(x);setPtApplied(x?f:null);setPtShow(24);}} filtersRef={ptFilters}/>}
-  {ptScreen==='report'?<ReportQueue/>:ptScreen==='analyze'?<PatientAnalyze filters={ptApplied} summary={ptSummary()}/>:<>
-  {loading&&!rowsRaw.length?<div className='grid md:grid-cols-2 gap-4'>{[0,1,2,3].map(i=><div key={i} className='h-56 rounded-3xl bg-white border border-slate-100 animate-pulse'/>)}</div>
-  :ptRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{ptAny?'No patients match these filters.':'No patients yet. Patients are added when a lead or customer becomes a patient, or with Import Excel.'}</div>
-  :<div className='grid md:grid-cols-2 gap-4'>{ptShown.map(r=>{const p=r.payload;const age=ptAge(r);const g=String(p.gender||'');const gc=GCOL[g]||'#17343B';const al=ptList(p.allergies);const alert_=String(p.alerts||'').trim();const hist0=String(p.medicalHistory||'').trim();const hist=/^(none|no|nil|n\/a|-)(?![a-z])/i.test(hist0)?'':hist0;
-   return <article key={r.id} className='bg-white rounded-3xl border border-slate-100 p-5 flex flex-col hover:shadow-md transition'>
-    <header className='flex items-start gap-3'>
-     <span className='w-12 h-12 rounded-full grid place-items-center text-white font-semibold text-lg shrink-0' style={{background:gc}}>{String(p.name||'?')[0]}</span>
-     <div className='min-w-0 flex-1'><button className='block text-left font-semibold truncate hover:underline max-w-full' onClick={()=>setPtCard({name:String(r.payload.name||''),tab:sp.get('card')==='appointments'?'appointments':undefined})}>{p.name}</button>
-      <p className='text-[12.5px] text-muted truncate'>{p.patientCode}{age!==null?` · ${age} yrs`:''}{g?` · ${g}`:''}</p>
-      <p className='text-[12.5px] text-slate-600 truncate mt-0.5'>{p.phone}{p.email?` · ${p.email}`:''}</p></div>
-     <div className='flex flex-col items-end gap-1.5 shrink-0'>{p.bloodGroup&&<span className='text-[11.5px] font-semibold rounded-full px-2.5 py-0.5 bg-red-50 text-red-700'>{p.bloodGroup}</span>}{r.status!=='active'&&<span className='text-[11px] rounded-full px-2 py-0.5 bg-slate-100 text-slate-600 capitalize'>{r.status}</span>}</div></header>
-    <div className='mt-4 space-y-2.5 flex-1'>
-     {alert_&&<p className='text-[12.5px] rounded-xl bg-amber-50 text-amber-900 px-3 py-2 flex items-start gap-2'><AlertTriangle size={14} className='mt-0.5 shrink-0'/><span className='line-clamp-2'>{alert_}</span></p>}
-     {al.length>0?<div className='flex flex-wrap items-center gap-1.5'><span className='text-[11.5px] text-muted mr-0.5'>Allergies</span>{al.slice(0,4).map(a=><span key={a} className='text-[12px] rounded-full px-2.5 py-0.5 bg-red-50 text-red-700'>{a}</span>)}{al.length>4&&<span className='text-[12px] text-muted'>+{al.length-4}</span>}</div>:<p className='text-[12px] text-muted'>No known allergies</p>}
-     {hist?<p className='text-[12.5px] text-slate-600 line-clamp-2'><span className='text-muted'>History: </span>{hist}</p>:<p className='text-[12px] text-muted'>No medical history noted yet</p>}</div>
-    {ptMatch?.details[r.id]&&<p className='mt-3 text-[12.5px] text-slate-700 line-clamp-2'><span className='text-muted'>Last visit {ptMatch.details[r.id].last} · {ptMatch.details[r.id].visits} visit{ptMatch.details[r.id].visits===1?'':'s'}{ptMatch.details[r.id].matched?': ':''}</span>{ptMatch.details[r.id].matched}</p>}
-    <footer className='flex items-center gap-2 mt-4 pt-4 border-t border-slate-100'>
-     <button className='btn-outline !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>setPtCard({name:String(r.payload.name||''),tab:sp.get('card')==='appointments'?'appointments':undefined})}><Eye size={13}/> Profile & history</button>
-     {bookAct&&meta.allowed(res!.key,bookAct)&&<button className='btn-primary !rounded-full !py-1.5 !px-3 text-[13px]' onClick={()=>startAction(bookAct,r)}><CalendarCheck size={13}/> Book</button>}
-     <span className='ml-auto flex items-center gap-1 no-print'>{editable(r)&&<button title='Edit' aria-label='Edit' className='icon-btn' onClick={()=>openForm('edit',r)}><Pencil size={15}/></button>}<ActionMenu r={r} compact/></span></footer></article>;})}</div>}
-  {ptRows.length>ptShow&&<div className='text-center'><button className='btn-outline !rounded-full' onClick={()=>setPtShow(n=>n+24)}>Show more ({ptRows.length-ptShow} left)</button></div>}
-  </>}
+ const ptCreate=pageActions.find(a=>a.client==='create'&&!res.noCreate);const ptOther=pageActions.filter(a=>a!==ptCreate);
+ const ptTabbed=ptRows.filter(r=>ptTab==='all'?true:ptTab==='active'?r.status==='active':ptTab==='inactive'?r.status!=='active':String(r.created_at).slice(0,7)===todayS.slice(0,7));
+ const ptSorted=ptAsc?[...ptTabbed].reverse():ptTabbed;const ptPage=ptSorted.slice(0,ptShow);
+ const PT_COLS:[string,string,React.ReactNode][]=[['email','Email',<MailIcon key='e' size={14}/>],['labels','Labels',<Tag key='l' size={14}/>],['mobile','Client Mobile',<PhoneIcon key='m' size={14}/>],['created','Client Created Date',<CalendarCheck key='c' size={14}/>],['gender','Gender',<Users key='g' size={14}/>],['blood','Blood Group',<Activity key='b' size={14}/>]];
+ const ptColOn=(k:string)=>!ptHide.includes(k)&&(!['gender','blood'].includes(k)||ptPick.includes(k));
+ const ptLabels=(p:any)=>{const out:[string,string][]=[];if(p.vip)out.push(['VIP','#B7791F']);(Array.isArray(p.tags)?p.tags:String(p.tags||'').split(',')).map((t:string)=>t.trim()).filter(Boolean).forEach((t:string)=>out.push([t,'#C2185B']));if(String(p.alerts||'').trim())out.push(['Alert','#C53030']);if(ptList(p.allergies).length)out.push(['Allergy','#DD6B20']);return out;};
+ const ptAllSel=ptPage.length>0&&ptPage.every(r=>!!sel[r.id]);
+ const ptView=!isPT?null:<div className='rounded-2xl border border-slate-200 bg-white shadow-sm'>
+  <div className='flex flex-wrap items-center gap-3 px-6 pb-3 pt-6'>
+   <h2 className='mr-auto text-[22px] font-semibold text-slate-900'>Clients</h2>
+   <span className='text-[14px] font-medium text-slate-500'>{ptRows.length} Clients</span>
+   <select aria-label='Client filter' value={ptGender?`g:${ptGender}`:ptFlag?`f:${ptFlag}`:''} onChange={e=>{const v=e.target.value;setPtGender(v.startsWith('g:')?v.slice(2):'');setPtFlag(v.startsWith('f:')?v.slice(2) as any:'');setPtShow(24);}} className='h-10 rounded-full border border-slate-200 bg-white px-4 text-[14px] font-medium text-slate-700 outline-none'><option value=''>All clients</option><option value='g:Female'>Female clients</option><option value='g:Male'>Male clients</option><option value='f:allergy'>With allergies ({ptAllergy})</option><option value='f:alert'>With alerts ({ptAlert})</option><option value='f:history'>With medical history</option></select>
+   <div className='relative w-full max-w-[240px]'><Search size={15} className='absolute left-3.5 top-3 text-slate-400'/><input aria-label='Search by client name' className='h-10 w-full rounded-full border border-slate-200 bg-slate-50/60 pl-10 pr-4 text-[14px] outline-none focus:border-[#1976D2]' placeholder='Search by client name' value={q} onChange={e=>{setQ(e.target.value);setPtShow(24);}}/></div>
+   <div className='relative'><button type='button' aria-label='More options' aria-haspopup='menu' aria-expanded={ptMenu} onClick={()=>setPtMenu(v=>!v)} className='grid h-10 w-10 place-items-center rounded-full text-slate-600 hover:bg-slate-100'><MoreHorizontal size={18}/></button>
+    {ptMenu&&<><div className='fixed inset-0 z-30' onClick={()=>setPtMenu(false)}/><div role='menu' className='absolute right-0 z-40 mt-1 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl'>{ptOther.map(a=><button key={a.key} type='button' role='menuitem' onClick={()=>{setPtMenu(false);startAction(a,null);}} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] text-slate-700 hover:bg-slate-50'>{a.client==='import'?<Upload size={15}/>:a.client==='export'?<Download size={15}/>:a.client==='print'?<Printer size={15}/>:<Zap size={15}/>}{a.label}</button>)}<button type='button' role='menuitem' onClick={()=>{setPtMenu(false);bump();}} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] text-slate-700 hover:bg-slate-50'><RefreshCw size={15}/> Refresh</button></div></>}</div>
+   {(ptCreate||(canDo('create')&&!res.noCreate))&&<button type='button' onClick={()=>ptCreate?startAction(ptCreate,null):openForm('create')} className='h-11 rounded-full bg-[#1565C0] px-6 text-[15px] font-semibold text-white shadow-sm hover:bg-[#0D47A1]'>Create client</button>}
+  </div>
+  <div className='px-6'><div className='inline-flex rounded-xl bg-slate-100 p-1' role='tablist'>{([['all','All'],['active','Active'],['inactive','Inactive'],['new','New this month']] as const).map(([k,l])=><button key={k} type='button' role='tab' aria-selected={ptTab===k} onClick={()=>{setPtTab(k);setPtShow(24);}} className={`rounded-lg px-4 py-1.5 text-[14px] font-medium transition ${ptTab===k?'bg-white text-slate-900 shadow-sm':'text-slate-600 hover:text-slate-900'}`}>{l}</button>)}</div></div>
+  <div className='flex items-center justify-end gap-2 px-6 pb-3 pt-4'>
+   {ptAny&&<button type='button' className='mr-auto text-[13px] text-[#1976D2] hover:underline' onClick={()=>{ptClear();setPtShow(24);}}>Clear filters</button>}
+   <button type='button' onClick={()=>setPtAsc(v=>!v)} className='inline-flex h-10 items-center gap-2 rounded-full border border-slate-200 px-4 text-[14px] font-semibold text-slate-700 hover:bg-slate-50'><ArrowUpDown size={15}/> Sort: Client created date{ptAsc?' (oldest)':''}</button>
+   <div className='relative'><button type='button' aria-expanded={ptColsOpen} onClick={()=>setPtColsOpen(v=>!v)} className='h-10 rounded-full border border-slate-200 px-4 text-[14px] font-semibold text-slate-700 hover:bg-slate-50'>Edit Columns</button>
+    {ptColsOpen&&<><div className='fixed inset-0 z-30' onClick={()=>setPtColsOpen(false)}/><div className='absolute right-0 z-40 mt-1 w-60 rounded-xl border border-slate-200 bg-white p-2 shadow-xl'>{PT_COLS.map(([k,l])=><label key={k} className='flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] text-slate-700 hover:bg-slate-50'><input type='checkbox' checked={ptColOn(k)} onChange={e=>{const on=e.target.checked;if(['gender','blood'].includes(k))setPtPick(x=>on?[...x,k]:x.filter(y=>y!==k));setPtHide(x=>on?x.filter(y=>y!==k):[...x,k]);}}/>{l}</label>)}</div></>}</div>
+  </div>
+  {loading&&!rowsRaw.length?<div className='space-y-2 px-6 pb-6'>{[0,1,2,3,4].map(i=><div key={i} className='h-12 animate-pulse rounded-lg bg-slate-50'/>)}</div>
+  :<div className='overflow-x-auto border-t border-slate-200'><table className='w-full min-w-[900px] text-left'>
+   <thead><tr className='border-b border-slate-200 text-[13px] text-slate-600'>
+    <th className='w-12 px-4 py-4'><input type='checkbox' aria-label='Select all' checked={ptAllSel} onChange={e=>{const on=e.target.checked;setSel(x=>{const n={...x};ptPage.forEach(r=>{if(on)n[r.id]=true;else delete n[r.id];});return n;});}}/></th>
+    <th className='px-4 py-4 font-semibold'><span className='inline-flex items-center gap-2'><Users size={14} className='text-[#1976D2]'/>Client Name</span></th>
+    {PT_COLS.filter(([k])=>ptColOn(k)).map(([k,l,ic])=><th key={k} className={`px-4 py-4 font-semibold ${k==='created'?'bg-[#EEF5FD] text-[#1976D2]':''}`}><span className='inline-flex items-center gap-2'><span className='text-[#1976D2]'>{ic}</span>{l}</span></th>)}</tr></thead>
+   <tbody>{ptPage.length===0?<tr><td colSpan={8} className='py-14 text-center text-[14px] text-slate-500'>{ptAny||ptTab!=='all'?'No clients match these filters.':'No clients yet. Use Create client or Import Excel.'}</td></tr>
+    :ptPage.map(r=>{const p=r.payload;const g=String(p.gender||'');const gc=GCOL[g]||'#17343B';const open=()=>setPtCard({name:String(p.name||''),tab:sp.get('card')==='appointments'?'appointments':undefined});
+     return <tr key={r.id} className='group border-b border-slate-100 hover:bg-slate-50/70'>
+      <td className='px-4 py-3.5'><input type='checkbox' aria-label={`Select ${p.name}`} checked={!!sel[r.id]} onChange={e=>{const on=e.target.checked;setSel(x=>{const n={...x};if(on)n[r.id]=true;else delete n[r.id];return n;});}}/></td>
+      <td className='px-4 py-3.5'><button type='button' onClick={open} className='flex items-center gap-3 text-left'><span className='grid h-7 w-7 shrink-0 place-items-center rounded-full text-[12px] font-semibold text-white' style={{background:gc}}>{String(p.name||'?')[0]}</span><span className='text-[15px] font-semibold text-slate-900 group-hover:underline'>{p.name}</span>{r.status!=='active'&&<span className='rounded-full bg-slate-100 px-2 py-0.5 text-[11px] capitalize text-slate-600'>{pretty(r.status)}</span>}</button></td>
+      {ptColOn('email')&&<td className='px-4 py-3.5 text-[14px] text-slate-700'>{p.email||<span className='text-slate-400'>—</span>}</td>}
+      {ptColOn('labels')&&<td className='px-4 py-3.5'><div className='flex flex-wrap gap-1.5'>{ptLabels(p).slice(0,3).map(([t,c])=><span key={t} className='rounded border px-2 py-0.5 text-[13px] font-semibold' style={{color:c,borderColor:c}}>{t}</span>)}</div></td>}
+      {ptColOn('mobile')&&<td className='px-4 py-3.5'>{p.phone?<span className='rounded-full bg-slate-100 px-3.5 py-1.5 text-[13.5px] font-medium text-slate-700'>{p.phone}</span>:<span className='text-slate-400'>—</span>}</td>}
+      {ptColOn('created')&&<td className='px-4 py-3.5 text-[14px] text-slate-700'>{r.created_at?new Date(r.created_at).toLocaleString('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}).replace(',',''):'—'}</td>}
+      {ptColOn('gender')&&<td className='px-4 py-3.5 text-[14px] text-slate-700'>{g||'—'}</td>}
+      {ptColOn('blood')&&<td className='px-4 py-3.5 text-[14px] text-slate-700'>{p.bloodGroup||'—'}</td>}
+     </tr>;})}</tbody></table></div>}
+  <div className='flex items-center justify-between gap-3 px-6 py-4 text-[13px] text-slate-500'><span>Showing {ptPage.length} of {ptSorted.length}</span>{ptSorted.length>ptShow&&<button type='button' className='rounded-full border border-slate-200 px-4 py-1.5 font-medium text-slate-700 hover:bg-slate-50' onClick={()=>setPtShow(n=>n+24)}>Show more ({ptSorted.length-ptShow} left)</button>}</div>
  </div>;
 
  const crKind=sub.slug==='diagnosis'?'diagnosis':sub.slug==='consultation'?'consultation':sub.resource;
@@ -1571,7 +1578,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
   :view==='calendar'?<><CalendarView summary={res.key==='appointments'?<div className='mb-3'><TodayReport doctor={calDoctor} refreshKey={tick}/></div>:undefined} extra={res.key==='appointments'?<>{pageActions.filter(a=>a.client==='export').map(a=><button key={a.key} type='button' title={a.label} aria-label={a.label} onClick={()=>startAction(a,null)} className='grid h-9 w-9 place-items-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50'><Download size={15}/></button>)}<button type='button' title='Refresh' aria-label='Refresh' onClick={bump} className='grid h-9 w-9 place-items-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50'><RefreshCw size={15}/></button>{pageActions.filter(a=>a.client==='create'&&!res.noCreate).map(a=><button key={a.key} type='button' onClick={()=>startAction(a,null)} className='inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 text-[13.5px] font-semibold text-[#1E6FB8] hover:bg-[#F3F9FD]'><span className='grid h-5 w-5 place-items-center rounded-full bg-[#1E6FB8] text-white'><Plus size={13}/></span> Create</button>)}</>:undefined} res={res} rows={rows} dateField={sub.dateField||res.dateField||''} onRange={(f,t)=>setRange(r=>r[0]===f&&r[1]===t?r:[f,t])} onOpen={res.key==='appointments'?setApPop:setDetail} filters={calendarFilters} columns={calDoctor?[calDoctor]:doctors} onSlot={(dt,doc)=>{if(canDo('create')&&!res.noCreate)openForm('create',undefined,{[sub.dateField||res.dateField||'']:dt,...((doc||calDoctor)?{doctor:doc||calDoctor}:{})})}}/></>
   :view==='gallery'?<GalleryView res={res} rows={rows} onOpen={setDetail}/>:tableView);
 
- return <div>{!embed&&<>{isPT&&<div className='mb-5'><ScreenTabs active={ptScreen}/></div>}{!(res.key==='appointments'&&view==='calendar')&&!isUS&&bar}{res.key==='customerpackages'&&view==='table'&&layout==='table'&&<div className='mb-3 no-print'>{layoutToggle}</div>}{main}</>}
+ return <div>{!embed&&<>{!(res.key==='appointments'&&view==='calendar')&&!isUS&&!isPT&&view!=='inbox'&&bar}{res.key==='customerpackages'&&view==='table'&&layout==='table'&&<div className='mb-3 no-print'>{layoutToggle}</div>}{main}</>}
 
  {form&&<Modal title={`${form.mode==='create'?'Create':'Edit'} ${res.singular.toLowerCase()}`} eyebrow={res.label} onClose={closeForm}>
   <form onSubmit={saveForm} className='p-6'><FormFields lookups={apLookups} locked={apLocked} hints={apHints} fixed={apFixed} resourceKey={res.key} lookupRes={apLookupRes} onLookupChanged={refreshLookups} schedule={res.key==='appointments'&&String(form.values.doctor||'').trim()?{doctor:String(form.values.doctor),duration:Number(form.values.duration)||30,exclude:form.row?.id}:undefined} fields={formList(res.fields)} values={form.values} onChange={(k,v)=>setForm(f=>{if(!f)return f;const values={...f.values,[k]:v};
@@ -1596,7 +1603,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  {result&&<Modal title={result.title} onClose={()=>setResult(null)}><div className='p-6'><dl className='grid gap-3'>{result.rows.map((r:any)=><div key={r.label} className='grid md:grid-cols-[200px_1fr] gap-2 border-b border-slate-100 pb-2'><dt className='text-xs text-muted'>{r.label}</dt><dd className='text-sm font-medium break-words select-all whitespace-pre-wrap'>{r.value}</dd></div>)}</dl><div className='flex justify-end mt-5'><button className='btn-primary' onClick={()=>setResult(null)}>Done</button></div></div></Modal>}
 
  {rxView&&<RxModal kind={rxView.kind} id={rxView.id} onClose={()=>setRxView(null)}/>}
- {apPop&&res&&<AppointmentPopover row={apPop} res={res} busy={apBusy} allowed={a=>meta.allowed(res.key,a)} onClose={()=>setApPop(null)}
+ {apPop&&res&&<AppointmentPopover row={apPop} res={res} busy={apBusy} allowed={a=>meta.allowed(res.key,a)} onClose={()=>setApPop(null)} onChanged={bump}
    onAction={a=>{const r0=apPop;setApPop(null);startAction(a,r0);}} onEdit={()=>{const r0=apPop;setApPop(null);openForm('edit',r0);}}
    onCard={()=>{setPtCard({name:String(apPop.payload.customer||apPop.payload.patient||'')});setApPop(null);}}
    onRx={user?.role==='doctor'?()=>{const r0=apPop;setApPop(null);router.push(`/module/prescription/write?patient=${encodeURIComponent(String(r0.payload.patientId||r0.payload.customer||''))}&doctor=${encodeURIComponent(String(r0.payload.doctor||''))}`);}:undefined}

@@ -4,18 +4,18 @@ import {AsyncLocalStorage} from 'async_hooks';
 export const permCtx=new AsyncLocalStorage<{userId:string}>();
 export const ACTIONS=['view','create','edit','archive','approve','export','print','manage'] as const;
 export const AREAS:{key:string;label:string;resources:string[]}[]=[
- {key:'organization',label:'Organization & settings',resources:['branches','integrations','settings','jobs','backups','dropdownoptions']},
- {key:'campaigns',label:'Marketing & campaigns',resources:['campaigns','channels']},
- {key:'crm',label:'Leads & CRM',resources:['leads','calllogs','tasks','customers','segments','tags','feedback']},
+ {key:'organization',label:'Organization & settings',resources:['branches','integrations','settings','jobs','backups','dropdownoptions','datasets']},
+ {key:'campaigns',label:'Marketing & campaigns',resources:['campaigns','channels','giftcards','loyaltyevents','promotions','referrals','captureforms','ads','referralprograms']},
+ {key:'crm',label:'Leads & CRM',resources:['leads','calllogs','tasks','customers','segments','tags','feedback','activityboards']},
  {key:'communication',label:'Communication',resources:['conversations','templates','bulkmessages','suppression','automations','automationruns','deliverylog']},
  {key:'social',label:'Social media integration',resources:['socialaccounts','webhookevents','integrationlogs']},
  {key:'appointments',label:'Appointments',resources:['appointments','schedules']},
- {key:'patients',label:'Patients',resources:['patients','patientfiles','consents','reportvisits']},
- {key:'emr',label:'Clinical / EMR',resources:['encounters','treatmentplans','prescriptions','treatmentsessions']},
- {key:'people',label:'Doctors & staff',resources:['staff','attendance']},
- {key:'catalog',label:'Services & packages',resources:['services','servicecategories','pricehistory','packages','customerpackages','packageledger','memberships']},
- {key:'inventory',label:'Inventory & pharmacy',resources:['products','reorderrequests','batches','stockmovements','transfers','suppliers','purchaseorders','goodsreceipts']},
- {key:'finance',label:'Billing (invoices & payments)',resources:['invoices','payments']},
+ {key:'patients',label:'Patients',resources:['patients','patientfiles','consents','reportvisits','cases','letters','videoconsults','onlinebookings']},
+ {key:'emr',label:'Clinical / EMR',resources:['encounters','treatmentplans','prescriptions','treatmentsessions','labs','vaccines','carereferrals','scribenotes']},
+ {key:'people',label:'Doctors & staff',resources:['staff','attendance','commissionsheets']},
+ {key:'catalog',label:'Services & packages',resources:['services','servicecategories','pricehistory','packages','customerpackages','packageledger','memberships','membershipplans']},
+ {key:'inventory',label:'Inventory & pharmacy',resources:['products','reorderrequests','batches','stockmovements','transfers','suppliers','purchaseorders','goodsreceipts','recipes','productionruns']},
+ {key:'finance',label:'Billing (invoices & payments)',resources:['invoices','payments','quotes','claims']},
  {key:'accounts',label:'Accounts (refunds, expenses, cash)',resources:['refunds','expenses','expensecategories','cashsessions','reconciliations']},
  {key:'notifications',label:'Notifications',resources:['notifications']},
  {key:'admin',label:'Users & roles',resources:['users','roles']}

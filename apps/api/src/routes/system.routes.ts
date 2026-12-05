@@ -3,6 +3,9 @@ import {Router} from 'express';import {auth} from '../middleware/auth';import {p
 import {getOrg,saveOrg} from '../services/orgsettings';import {getSmsPublic,saveSms,sendSmsNow} from '../services/sms';import {logDelivery} from '../services/hooks.service';import * as reorder from '../services/reorder.service';import {overview,distribute,setAutoAssign,agentReport,saveSettings,reassign} from '../services/distribution';import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
 import {MODULES,resourceByKey} from '../modules/registry';import {listRecords} from '../services/record.service';
 import * as an from '../services/analytics.service';
+import * as sched from '../services/scheduled.service';
+import {getProgramme,saveProgramme} from '../services/loyalty.service';
+import {getWarehouse,saveWarehouse} from '../services/warehouse.service';
 import {endOfDay,cashRegister} from '../services/eod.service';
 import {stockOverview,bigSpenders} from '../services/stock.service';
 const router=Router();
@@ -63,9 +66,30 @@ const A=(fn:(req:any)=>Promise<any>,code=200)=>async(req:any,res:any)=>{try{res.
 router.get('/analytics',auth,A(req=>an.overview(req.user)));
 router.get('/leads/meta',auth,A(req=>an.leadsMeta(req.user)));
 router.get('/reports/big-spenders',auth,A(req=>bigSpenders(req.user,{from:String(req.query.from||''),to:String(req.query.to||''),segment:String(req.query.segment||'')})));
-router.get('/stock/overview',auth,A(req=>stockOverview(req.user)));
+router.get('/stock/overview',auth,A(req=>stockOverview(req.user,Number(req.query.days)||30)));
 router.get('/cash-register',auth,A(req=>cashRegister(req.user,String(req.query.date||''))));
 router.get('/eod',auth,A(req=>endOfDay(req.user,String(req.query.date||''),String(req.query.branch||''))));
+// Data Hub: imports people ran (from the audit log), grouped per upload. Admins see everyone's, others their own.
+router.get('/loyalty',auth,A(async req=>{if(!(await can(req.user!.role,'loyaltyevents','view')))throw Object.assign(new Error('Not allowed'),{status:403});return {...(await getProgramme()),canEdit:await can(req.user!.role,'settings','edit')};}));
+router.put('/loyalty',auth,A(req=>saveProgramme(req.body||{},req.user!)));
+router.get('/warehouse',auth,A(req=>getWarehouse(req.user!)));
+router.put('/warehouse',auth,A(req=>saveWarehouse(req.body||{},req.user!)));
+router.get('/datahub/imports',auth,A(async req=>{
+ if(process.env.NODE_ENV==='test')return [];
+ const me=req.user!;const all=['super_admin','clinic_admin','branch_manager'].includes(me.role);
+ const [rows]:any=await pool.query(`SELECT a.user_id,a.module_key,a.details,a.created_at,u.name user_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE a.action='IMPORT'${all?'':' AND a.user_id=?'} ORDER BY a.created_at DESC LIMIT 1000`,all?[]:[me.id]);
+ const ok=new Map<string,boolean>();const out:any[]=[];const by=new Map<string,any>();
+ for(const r of rows){const k0=String(r.module_key||'');if(!ok.has(k0))ok.set(k0,await can(me.role,k0,'view'));if(!ok.get(k0))continue;
+  const d=typeof r.details==='string'?JSON.parse(r.details||'{}'):(r.details||{});const k=d.batch?`${k0}:${d.batch}`:`${k0}:${r.user_id}:${new Date(r.created_at).toISOString()}`;
+  let g=by.get(k);if(!g){g={id:k,object:k0,label:resourceByKey(k0)?.label||k0,file:d.file||'',created:0,skipped:0,failed:0,by:r.user_name||'',at:r.created_at};by.set(k,g);out.push(g);}
+  g.created+=Number(d.created)||0;g.skipped+=Number(d.skipped)||0;g.failed+=Number(d.failed)||0;}
+ return out.slice(0,Math.min(200,Number(req.query.limit)||50));
+}));
+router.get('/analytics/scheduled',auth,A(req=>sched.list(req.user)));
+router.post('/analytics/scheduled',auth,A(req=>sched.create(req.body||{},req.user),201));
+router.patch('/analytics/scheduled/:id',auth,A(req=>sched.update(String(req.params.id),req.body||{},req.user)));
+router.delete('/analytics/scheduled/:id',auth,A(req=>sched.remove(String(req.params.id),req.user)));
+router.post('/analytics/scheduled/:id/send',auth,A(req=>sched.sendNow(String(req.params.id),req.user)));
 router.post('/analytics/favourites',auth,A(req=>an.toggleFavourite(req.user,String(req.body?.report||''))));
 router.post('/analytics/folders',auth,A(req=>an.createFolder(req.user,String(req.body?.name||'')),201));
 router.patch('/analytics/folders/:id',auth,A(req=>an.renameFolder(req.user,String(req.params.id),String(req.body?.name||''))));

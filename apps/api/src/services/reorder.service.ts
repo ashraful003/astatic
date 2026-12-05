@@ -17,7 +17,7 @@ async function putSetting(key:string,value:string,actor:Actor,description=''){
 export const autoEmailOn=async()=>String((await setting('auto_reorder_email'))||'on').toLowerCase()!=='off';
 export const setAutoEmail=(on:boolean,actor:Actor)=>putSetting('auto_reorder_email',on?'on':'off',actor,'Automatically email suppliers when products reach their reorder level');
 
-async function smtpConfig(){
+export async function smtpConfig(){
  const host=process.env.SMTP_HOST||String((await setting('smtp_host'))||'');
  if(!host)return null;
  return {host,port:num(process.env.SMTP_PORT||(await setting('smtp_port')))||587,user:process.env.SMTP_USER||String((await setting('smtp_user'))||''),pass:process.env.SMTP_PASS||String((await setting('smtp_pass'))||''),

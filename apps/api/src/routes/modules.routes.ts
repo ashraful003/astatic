@@ -1,5 +1,5 @@
 import {Router,Request,Response,NextFunction} from 'express';
-import {MODULES,ROLES,resourceByKey,EDITABLE_OPTIONS} from '../modules/registry';
+import {MODULES,RESOURCES,ROLES,resourceByKey,EDITABLE_OPTIONS} from '../modules/registry';
 import {getLists} from '../services/applists.service';
 import {resourcesForUi,overridesForUi,effectiveOptions,addOption,renameOption,removeOption} from '../services/options.service';
 import {auth} from '../middleware/auth';
@@ -13,6 +13,9 @@ import {pool} from '../db/pool';
 import {ensureRxTerms} from '../services/rxterms';
 import {getOrg} from '../services/orgsettings';
 import {sendMessage,smsNote} from '../services/hooks.service';
+import * as qn from '../services/questionnaire.service';
+import {getCustomFields,saveCustomFields,saveClientExtras,getVisibility,saveVisibility} from '../services/clientprofile.service';
+import {saveTransfer,receiveTransfer,deleteTransfer,branchStock,createOrders} from '../services/transfer.service';
 
 const router=Router();router.use(auth);
 const wrap=(fn:(req:Request,res:Response)=>Promise<any>)=>(req:Request,res:Response,next:NextFunction)=>fn(req,res).catch((e:any)=>{
@@ -84,6 +87,33 @@ async function runPatientSearch(u:any,b:any){
  const details:Record<string,{visits:number;last:string;matched:string}>={};for(const [id,v] of found)details[id]={visits:v.visits,last:v.last,matched:[...v.hits].slice(0,6).join(', ')};
  return {ids,details,visits,patients:live,from,to};
 }
+// client card → EMR → Medical history questionnaire (versions + secure share)
+router.get('/patients/:id/questionnaire',wrap(async(req,res)=>{await guard(req,'patients','view');res.json(await qn.getQuestionnaire(req.user as any,String(req.params.id)));}));
+router.put('/patients/:id/questionnaire',wrap(async(req,res)=>{await guard(req,'patients','edit');res.json(await qn.saveQuestionnaire(req.user as any,String(req.params.id),req.body));}));
+router.post('/patients/:id/questionnaire/share',wrap(async(req,res)=>{await guard(req,'patients','edit');res.json(await qn.shareQuestionnaire(req.user as any,String(req.params.id),req.body));}));
+// client card → Create → Communication: one email / SMS / WhatsApp to this client (not marketing)
+router.post('/patients/:id/message',wrap(async(req,res)=>{await guard(req,'patients','view');
+ const row=await loadOne('patients',String(req.params.id),req.user!);if(!row)throw new HttpError(404,'Patient not found');
+ const channel=String(req.body?.channel||'');if(!['Email','SMS','WhatsApp'].includes(channel))throw new HttpError(400,'Choose email, SMS or WhatsApp.');
+ const message=String(req.body?.message||'').trim().slice(0,4000);if(!message)throw new HttpError(400,'Write the message first.');
+ const subject=String(req.body?.subject||'').trim().slice(0,160);
+ const to=String(channel==='Email'?row.payload.email||'':row.payload.phone||'');
+ const out=await sendMessage(req.user as any,{channel,to,name:String(row.payload.name),message:subject&&channel==='Email'?message:message,subject:subject||undefined});
+ res.json({ok:true,result:out});}));
+// client card → Insurance: the insurance policies kept on the patient record
+router.put('/patients/:id/insurance',wrap(async(req,res)=>{await guard(req,'patients','edit');
+ const row=await loadOne('patients',String(req.params.id),req.user!);if(!row)throw new HttpError(404,'Patient not found');
+ const list=(Array.isArray(req.body?.policies)?req.body.policies:[]).slice(0,10).map((x:any)=>({insurer:String(x?.insurer||'').trim().slice(0,120),policyNo:String(x?.policyNo||'').trim().slice(0,60),holder:String(x?.holder||'').trim().slice(0,120),phone:String(x?.phone||'').trim().slice(0,40),address:String(x?.address||'').trim().slice(0,240)}));
+ if(list.some((x:any)=>!x.insurer||!x.policyNo))throw new HttpError(400,'Each policy needs an insurer and a policy number.');
+ const before=Array.isArray(row.payload.insurancePolicies)?row.payload.insurancePolicies.length:0;
+ await patchRow(row,{insurancePolicies:list},req.user as any,[list.length>before?'Insurance policy added':'Insurance policies changed',list.map((x:any)=>x.insurer).join(', ')]);
+ res.json({policies:list});}));
+router.get('/transfers/branch-stock',wrap(async(req,res)=>{await guard(req,'transfers','view');res.json({branches:await branchStock()});}));
+router.post('/transfers/save',wrap(async(req,res)=>{await guard(req,'transfers','create');const r=await saveTransfer(req.user as any,null,req.body||{});res.status(201).json({id:r.id,status:r.status,transferNo:r.payload.transferNo});}));
+router.put('/transfers/:id/save',wrap(async(req,res)=>{await guard(req,'transfers','edit');const r=await saveTransfer(req.user as any,String(req.params.id),req.body||{});res.json({id:r.id,status:r.status});}));
+router.post('/transfers/:id/receive-lines',wrap(async(req,res)=>{await guard(req,'transfers','edit');const r=await receiveTransfer(req.user as any,String(req.params.id),req.body||{});res.json({id:r.id,status:r.status});}));
+router.post('/transfers/:id/delete-transfer',wrap(async(req,res)=>{await guard(req,'transfers','archive');const r=await deleteTransfer(req.user as any,String(req.params.id));res.json({id:r.id,status:r.status});}));
+router.post('/purchaseorders/create-orders',wrap(async(req,res)=>{await guard(req,'purchaseorders','create');const out=await createOrders(req.user as any,req.body||{});res.status(201).json({orders:out.map(r=>({id:r.id,poNumber:r.payload.poNumber,supplier:r.payload.supplier,status:r.status}))});}));
 router.post('/invoices/sale',wrap(async(req,res)=>{await guard(req,'invoices','create');const inv=await createSale(req.user as any,req.body||{});res.status(201).json({id:inv.id,invoiceNo:inv.payload.invoiceNo,total:inv.payload.total});}));
 router.put('/invoices/:id/lines',wrap(async(req,res)=>{await guard(req,'invoices','edit');const inv=await replaceInvoiceLines(req.user as any,String(req.params.id),req.body||{});res.json({id:inv.id,total:inv.payload.total});}));
 router.put('/invoices/:id/items',wrap(async(req,res)=>{await guard(req,'invoices','edit');const inv=await saveInvoiceItems(req.user as any,String(req.params.id),req.body||{});res.json({id:inv.id,status:inv.status,total:inv.payload.total});}));
@@ -255,9 +285,55 @@ router.get('/:key/duplicates',wrap(async(req,res)=>{
  const by=new Map<string,any[]>();
  for(const r of rows){for(const k of [normalizePhone(r.payload.phone)&&'p:'+normalizePhone(r.payload.phone),normalizeEmail(r.payload.email)&&'e:'+normalizeEmail(r.payload.email)].filter(Boolean) as string[]){by.set(k,[...(by.get(k)||[]),r]);}}
  const seen=new Set<string>();const groups:any[]=[];
- for(const [k,list] of by){const uniq=[...new Map(list.map(x=>[x.id,x])).values()];if(uniq.length<2)continue;const sig=uniq.map(x=>x.id).sort().join();if(seen.has(sig))continue;seen.add(sig);
+ for(const [k,list] of by){const uniq=[...new Map(list.map(x=>[x.id,x])).values()];if(uniq.length<2)continue;const sig=uniq.map(x=>x.id).sort().join();if(seen.has(sig))continue;seen.add(sig);if(uniq.every(x=>uniq.every(y=>y.id===x.id||(x.payload.notDuplicateOf||[]).includes(y.id))))continue;
   groups.push({matchedOn:k.startsWith('p:')?'Phone':'Email',value:k.slice(2),members:uniq.map(x=>({id:x.id,name:x.payload.name,phone:x.payload.phone,email:x.payload.email,source:x.payload.source,status:x.status,createdAt:x.created_at}))});}
  res.json({groups});
+}));
+router.post('/:key/not-duplicate',wrap(async(req,res)=>{
+ const key=String(req.params.key);await guard(req,key,'edit');if(!['leads','customers'].includes(key))throw new HttpError(400,'Supported for leads and customers');
+ const ids:string[]=Array.isArray(req.body?.ids)?req.body.ids.map(String):[];if(ids.length<2)throw new HttpError(400,'ids are required');
+ for(const id of ids){const r=await loadOne(key,id,req.user!);if(!r)continue;const others=ids.filter(x=>x!==id);await patchRow(r,{notDuplicateOf:[...new Set([...(r.payload.notDuplicateOf||[]),...others])]},req.user!,['Marked not a duplicate',`${others.length} record(s)`]);}
+ await audit(req.user!.id,req.user!.branchId,'NOT_DUPLICATE',key,ids[0],{ids});
+ res.json({ok:true,message:'Marked as not a duplicate'});
+}));
+// Lead detail → Add services to lead: the treatments a lead is interested in, with price, quantity and discount.
+router.put('/leads/:id/services',wrap(async(req,res)=>{
+ await guard(req,'leads','edit');const r=await loadOne('leads',String(req.params.id),req.user!);if(!r)throw new HttpError(404,'Lead not found');
+ const list:any[]=Array.isArray(req.body?.items)?req.body.items:[];if(list.length>50)throw new HttpError(400,'Up to 50 services.');
+ const svc=await findAll('services',x=>x.status!=='archived');const items=list.map((it,i)=>{const s=svc.find(x=>x.id===it.serviceId||x.payload.name===it.service);if(!s)throw new HttpError(400,`Line ${i+1}: pick a service from the list.`);
+  const qty=Math.max(1,Math.min(99,Math.round(Number(it.qty)||1)));const price=Math.max(0,Number(it.price??s.payload.price)||0);const discount=Math.max(0,Math.min(price*qty,Number(it.discount)||0));
+  return {serviceId:s.id,service:String(s.payload.name),employee:String(it.employee||'').slice(0,80),price,qty,discount};});
+ const total=items.reduce((a,x)=>a+x.price*x.qty-x.discount,0);
+ await patchRow(r,{quoteItems:items,interestedService:[...new Set([...(Array.isArray(r.payload.interestedService)?r.payload.interestedService:[]).filter((x:string)=>!(r.payload.quoteItems||[]).some((q:any)=>q.service===x)||items.some(i=>i.service===x)),...items.map(x=>x.service)])],estimatedValue:Math.round(total*100)/100},req.user!,['Services updated',items.length?items.map(x=>`${x.service} ×${x.qty}`).join(', '):'Cleared']);
+ res.json({ok:true,items,total});
+}));
+// Client card → Custom fields (definitions) and Edit Client → custom values / Sharing & Privacy.
+router.get('/patients/custom-fields',wrap(async(req,res)=>{await guard(req,'patients','view');res.json(await getCustomFields(req.user!));}));
+router.put('/patients/custom-fields',wrap(async(req,res)=>{await guard(req,'patients','view');res.json(await saveCustomFields(req.body||{},req.user!));}));
+router.get('/patients/:id/visibility',wrap(async(req,res)=>{await guard(req,'patients','view');res.json(await getVisibility(String(req.params.id),req.user!));}));
+router.put('/patients/:id/visibility',wrap(async(req,res)=>{await guard(req,'patients','edit');res.json(await saveVisibility(String(req.params.id),req.body||{},req.user!));}));
+// client card → client's leads (open / closed, won / lost) for the Leads popover
+router.get('/patients/:id/leads',wrap(async(req,res)=>{await guard(req,'patients','view');const p=await loadOne('patients',String(req.params.id),req.user!);if(!p)throw new HttpError(404,'Client not found');let leads:any[]=[];
+ if(await can(req.user!.role,'leads','view')){const ph=normalizePhone(p.payload.phone),em=normalizeEmail(p.payload.email);leads=(await findAll('leads',r=>r.status!=='archived'&&(r.payload.patientId===p.id||(!!p.payload.leadId&&r.id===p.payload.leadId)||(!!ph&&normalizePhone(r.payload.phone)===ph)||(!!em&&normalizeEmail(r.payload.email)===em)))).map(r=>({id:r.id,name:r.payload.name,owner:r.payload.owner||'',status:r.status,value:Number(r.payload.estimatedValue)||0,createdAt:r.created_at}));}
+ res.json({leads});}));
+router.put('/patients/:id/extras',wrap(async(req,res)=>{await guard(req,'patients','edit');res.json(await saveClientExtras(String(req.params.id),req.body||{},req.user!));}));
+// Client card → Merge duplicate clients: keep one patient, fill its blank fields from the other, move every
+// record that names the other patient (appointments, invoices, notes, consents…) across, then deactivate it.
+router.post('/patients/merge',wrap(async(req,res)=>{
+ await guard(req,'patients','edit');const {keepId,mergeId}=req.body||{};if(!keepId||!mergeId||keepId===mergeId)throw new HttpError(400,'Pick the record to keep.');
+ const keep=await loadOne('patients',String(keepId),req.user!);const dup=await loadOne('patients',String(mergeId),req.user!);if(!keep||!dup)throw new HttpError(404,'Client not found');
+ if(['merged','archived'].includes(dup.status))throw new HttpError(400,'That record is already deactivated.');
+ const fill:Record<string,any>={};for(const k of ['phone','email','dateOfBirth','age','gender','address','leadSource','bloodGroup','emergencyContact','assignedDoctor','medicalHistory'])if((keep.payload[k]===undefined||keep.payload[k]===''||keep.payload[k]===null)&&dup.payload[k]!==undefined&&dup.payload[k]!=='')fill[k]=dup.payload[k];
+ for(const k of ['allergies','alerts']){const a=String(keep.payload[k]||'').trim(),b=String(dup.payload[k]||'').trim();if(b&&!a.includes(b))fill[k]=a?a+'\n'+b:b;}
+ for(const k of ['insurancePolicies','interestedService'])if(Array.isArray(dup.payload[k])&&dup.payload[k].length)fill[k]=[...(keep.payload[k]||[]),...dup.payload[k]];
+ const from=String(dup.payload.name||''),to=String(keep.payload.name||'');let moved=0;
+ for(const m of RESOURCES){if(m.key==='patients')continue;const names=m.fields.map((f:any)=>f.key).filter((k:string)=>['patient','customer','patientName','client'].includes(k));const ids=m.fields.map((f:any)=>f.key).filter((k:string)=>k==='patientId');if(!names.length&&!ids.length)continue;
+  const rows=await findAll(m.key,r=>names.some((k:string)=>from&&String(r.payload[k]||'')===from)||ids.some((k:string)=>String(r.payload[k]||'')===dup.id||String(r.payload[k]||'')===dup.payload.patientCode));
+  for(const r of rows){const p:Record<string,any>={};for(const k of names)if(String(r.payload[k]||'')===from)p[k]=to;for(const k of ids)if([dup.id,dup.payload.patientCode].includes(String(r.payload[k]||'')))p[k]=r.payload[k]===dup.id?keep.id:keep.payload.patientCode;if(Object.keys(p).length){await patchRow(r,p,req.user!,['Client merged',`${from} → ${to}`]);moved++;}}}
+ await patchRow(keep,fill,req.user!,['Merged in',`${from} (${dup.payload.patientCode||dup.id})`]);
+ await patchRow(dup,{mergedInto:to},req.user!,['Merged',`Into ${to}`],'inactive');
+ await audit(req.user!.id,req.user!.branchId,'MERGE','patients',keep.id,{mergeId:dup.id,moved});
+ res.json({ok:true,moved,filled:Object.keys(fill),message:`${from} merged into ${to} · ${moved} record(s) moved`});
 }));
 router.post('/:key/merge',wrap(async(req,res)=>{
  const key=String(req.params.key);await guard(req,key,'edit');if(!['leads','customers'].includes(key))throw new HttpError(400,'Merge is supported for leads and customers');
@@ -277,13 +353,13 @@ router.post('/:key/import',wrap(async(req,res)=>{
  const valid:any[]=[];const errors:{row:number;message:string}[]=[];
  for(let i=0;i<rows.length;i++){try{validate(def,rows[i]);valid.push(rows[i]);}catch(e:any){errors.push({row:i+2,message:e.message});}}
  if(preview)return res.json({total:rows.length,valid:valid.length,invalid:errors.length,errors:errors.slice(0,50)});
- let created=0;const warnings:string[]=[];
+ let created=0,skipped=0;const warnings:string[]=[];
  const known=(key==='customers'||key==='patients')?(await allRecords(key,req.user!)).filter(x=>x.status!=='merged'&&x.status!=='archived'):[];
  const seen=new Set<string>();for(const x of known){const ph=normalizePhone(x.payload.phone),em=normalizeEmail(x.payload.email);if(ph)seen.add('p:'+ph);if(em)seen.add('e:'+em);}
  for(const r of valid){try{if(known.length||key==='customers'||key==='patients'){const ph=normalizePhone(r.phone),em=normalizeEmail(r.email);if((ph&&seen.has('p:'+ph))||(em&&seen.has('e:'+em)))throw new HttpError(409,`${r.name||'This person'} is already on file (same ${ph&&seen.has('p:'+ph)?'phone':'email'}), so the row was skipped.`);if(ph)seen.add('p:'+ph);if(em)seen.add('e:'+em);}
-  const c=await createRecord(key,{...r,status:r.status},req.user!);created++;if(c.warnings?.length&&warnings.length<20)warnings.push(`${r[def.titleField]||''}: ${c.warnings[0]}`);}catch(e:any){errors.push({row:valid.indexOf(r)+2,message:e.message});}}
- await audit(req.user!.id,req.user!.branchId,'IMPORT',key,null,{created,failed:errors.length});
- res.json({created,failed:errors.length,errors:errors.slice(0,50),warnings});
+  const c=await createRecord(key,{...r,status:r.status},req.user!);created++;if(c.warnings?.length&&warnings.length<20)warnings.push(`${r[def.titleField]||''}: ${c.warnings[0]}`);}catch(e:any){if(e.status===409)skipped++;errors.push({row:valid.indexOf(r)+2,message:e.message});}}
+ await audit(req.user!.id,req.user!.branchId,'IMPORT',key,null,{created,failed:errors.length-skipped,skipped,file:String(req.body?.file||'').slice(0,160),batch:String(req.body?.batch||'').slice(0,40)});
+ res.json({created,failed:errors.length,skipped,errors:errors.slice(0,50),warnings});
 }));
 router.post('/:key/export-log',wrap(async(req,res)=>{await guard(req,String(req.params.key),'export');await audit(req.user!.id,req.user!.branchId,'EXPORT',String(req.params.key),null,{rows:Number(req.body?.rows)||0,filter:req.body?.filter||''});res.json({ok:true});}));
 

@@ -1,6 +1,6 @@
 'use client';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {CalendarDays,Check,Clock,Hourglass,Mail,Package,Pencil,Phone,StickyNote} from 'lucide-react';
+import {CalendarDays,Check,ChevronDown,Clock,Hourglass,Mail,Package,Pencil,Phone,StickyNote} from 'lucide-react';
 import {useOrg} from '@/lib/org';
 import {api} from '@/lib/api';
 import {pretty,tone} from '@/lib/format';
@@ -97,17 +97,15 @@ export function DayGrid({res,rows,dateField,day,columns,onOpen,onSlot}:{res:Reso
  const gridCols=`${TW}px repeat(${cols.length},minmax(220px,1fr))`;
  return <div className='overflow-hidden rounded-xl border border-slate-200 bg-white'><div className='overflow-x-auto'><div style={{minWidth:TW+cols.length*220}}>
   <div className='grid border-b border-slate-200 bg-white' style={{gridTemplateColumns:gridCols}}>
-   <div className='flex items-end justify-center pb-2 text-[11px] font-semibold text-slate-500'>Scheduler</div>
+   <div className='flex flex-col items-center justify-end gap-2 pb-2'><span className='rounded-md border border-slate-200 px-2 py-1 text-[11.5px] font-semibold text-slate-600 shadow-sm'>Scheduler</span></div>
    {cols.map(c=>{const n=mine.filter(r=>String(r.payload.doctor||'')===c).length;const d=info[c.trim().toLowerCase()]||{};const role=d.designation||d.specialty||(c?'Doctor':'');
-    return <div key={c||'none'} className='flex items-center gap-3 border-l border-slate-100 px-4 py-3'>
-     <span className='relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#C9CFE0] text-[14px] font-semibold text-white'>{c?ini(c):'?'}<span className='absolute -bottom-0.5 left-1 h-1.5 w-5 rounded-full bg-[#E5484D]' aria-hidden/></span>
-     <div className='min-w-0'><p className='truncate text-[15px] font-semibold text-slate-900'>{c||'No doctor yet'}</p>
-      {clinic&&c&&<p className='flex items-center gap-1.5 truncate text-[12.5px] text-[#1E6FB8]'><span className='h-3 w-1.5 shrink-0 rounded-sm bg-[#1976D2]'/>{clinic}</p>}
-      <p className='truncate text-[12px] text-slate-600'>{role}{role?' · ':''}<span className='text-slate-400'>{n} appointment{n===1?'':'s'}</span></p></div></div>;})}</div>
+    return <div key={c||'none'} title={[c,role,clinic,`${n} appointment${n===1?'':'s'}`].filter(Boolean).join(' · ')} className='flex flex-col items-center justify-center gap-1.5 border-l border-slate-100 px-3 py-3'>
+     <span className='relative grid h-[58px] w-[58px] place-items-center rounded-full p-[3px]' style={{background:`conic-gradient(#E5484D 0 ${Math.min(100,n*12+20)}%,#F3C4C6 0)`}}><span className='grid h-full w-full place-items-center rounded-full border-2 border-white bg-[#F3E7C9] text-[17px] font-semibold text-[#8A6A1F]'>{c?ini(c):'?'}</span></span>
+     <p className='flex max-w-full items-center gap-1 truncate text-[14px] font-semibold text-slate-800'><span className='truncate'>{c||'No doctor yet'}</span><ChevronDown size={14} className='shrink-0 text-slate-500'/></p></div>;})}</div>
   <div ref={box} className='max-h-[68vh] overflow-y-auto'>
   <div className='relative grid' style={{gridTemplateColumns:gridCols,height:(H1-H0)*HPX}}>
    <div className='relative border-r border-slate-100'>{quarters.map(m=>{const top=(m-H0*60)/60*HPX;const full=m%60===0;return <div key={m} className={`absolute inset-x-0 border-t ${full?'border-slate-200':'border-slate-50'}`} style={{top,height:QH}}><span className={`absolute right-3 top-1 text-[11.5px] tabular-nums ${full?'font-medium text-slate-800':'text-slate-300'}`}>{lbl(m)}</span></div>;})}
-    {isToday&&nowTop>=0&&nowTop<=(H1-H0)*HPX&&<span className='absolute left-1.5 z-30 flex -translate-y-1/2 items-center justify-center rounded-full bg-[#1E9BD7] px-1 py-2 text-[10px] font-semibold text-white shadow' style={{top:nowTop,writingMode:'vertical-rl',transform:'translateY(-50%) rotate(180deg)'}}>{lbl(nowMin)}</span>}</div>
+    {isToday&&nowTop>=0&&nowTop<=(H1-H0)*HPX&&<span className='absolute left-1 right-1 z-30 -translate-y-1/2 rounded-md bg-[#1976D2] px-1 py-0.5 text-center text-[11px] font-bold text-white shadow' style={{top:nowTop}}>{lbl(nowMin)}</span>}</div>
    {cols.map(c=>{const list=mine.filter(r=>String(r.payload.doctor||'')===c).sort((a,b)=>mins(a)-mins(b));
     const lanes:number[]=[];const place=list.map(r=>{const s=mins(r),e=s+(Number(r.payload.duration)||30);let l=lanes.findIndex(x=>x<=s);if(l<0){l=lanes.length;lanes.push(0);}lanes[l]=e;return {r,s,e,l};});const nl=Math.max(1,lanes.length);
     return <div key={c||'none'} className='relative cursor-pointer border-l border-slate-100' onClick={e=>{const y=e.clientY-e.currentTarget.getBoundingClientRect().top;const m=Math.floor((H0*60+y/HPX*60)/15)*15;onSlot(`${day}T${hh(Math.floor(m/60))}:${hh(m%60)}`,c||undefined);}}>
@@ -118,6 +116,6 @@ export function DayGrid({res,rows,dateField,day,columns,onOpen,onSlot}:{res:Reso
        <span className='flex items-start justify-between gap-2'><span className='min-w-0'><span className={`block truncate text-[12.5px] font-semibold leading-tight text-[#0F2A44] ${off?'line-through':''}`}>{titleOf(res,r)}</span><span className='block truncate text-[10.5px] leading-tight text-[#35506B]'>{small(s)}{(e-s)>=30&&p.service?` · ${p.service}`:''}</span></span>
         <span className='flex shrink-0 items-center gap-1 pt-0.5'>{p.notes&&<span className='grid h-3.5 w-3.5 place-items-center rounded-sm bg-white/80 text-[#35506B]'><StickyNote size={9}/></span>}<span className='h-2.5 w-2.5 rounded-full ring-2 ring-white/80' style={{background:DOT[t]||'#1E9BD7'}} aria-hidden/></span></span></button>;})}
     </div>;})}
-   {isToday&&nowTop>=0&&nowTop<=(H1-H0)*HPX&&<div className='pointer-events-none absolute right-0 z-20 border-t-2 border-dashed border-[#1E9BD7]' style={{top:nowTop,left:TW}}/>}
+   {isToday&&nowTop>=0&&nowTop<=(H1-H0)*HPX&&<div className='pointer-events-none absolute right-0 z-20 border-t-2 border-[#1976D2]' style={{top:nowTop,left:TW}}/>}
   </div></div></div></div>{hov&&<HoverCard r={hov.r} rect={hov.rect} start={hov.start} onEnter={keepHov} onLeave={hideHov} onEdit={()=>{const h=hov;clearTimeout(tmr.current);setHov(null);onOpen(h.r);}}/>}</div>;
 }

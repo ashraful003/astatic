@@ -7,9 +7,10 @@ import {clinicToday,clinicDay} from './clock';
 
 const n=(v:any)=>Number(v)||0;
 const back=(d:string,k:number)=>new Date(Date.parse(d+'T00:00:00Z')-k*864e5).toISOString().slice(0,10);
-export async function stockOverview(actor:Actor){
+export async function stockOverview(actor:Actor,span=30){
+ const N=[7,30,90].includes(span)?span:30;
  if(!(await can(actor.role,'products','view')))throw new HttpError(403,'Your role cannot see stock.');
- const today=clinicToday();const from=back(today,29);const soon=back(today,-14);
+ const today=clinicToday();const from=back(today,N-1);const soon=back(today,-14);
  const products=(await loadAll('products',actor)).filter(p=>p.status!=='archived');
  const moves=(await can(actor.role,'stockmovements','view'))?await loadAll('stockmovements',actor):[];
  const poView=await can(actor.role,'purchaseorders','view');const pos=poView?await loadAll('purchaseorders',actor):[];
@@ -19,14 +20,14 @@ export async function stockOverview(actor:Actor){
  const low=active.filter(p=>n(p.payload.quantity)>0&&n(p.payload.reorderLevel)>0&&n(p.payload.quantity)<=n(p.payload.reorderLevel));
  // the last stock count is the latest adjustment movement
  const counts=moves.filter(m=>m.payload.movementType==='adjustment').map(m=>clinicDay(m.payload.movedAt||m.created_at)).sort();
- const days:{date:string;count:number;in:number;out:number}[]=[];for(let i=29;i>=0;i--)days.push({date:back(today,i),count:0,in:0,out:0});
+ const days:{date:string;count:number;in:number;out:number}[]=[];for(let i=N-1;i>=0;i--)days.push({date:back(today,i),count:0,in:0,out:0});
  const idx=new Map(days.map((d,i)=>[d.date,i]));
  for(const m of moves){const d=clinicDay(m.payload.movedAt||m.created_at);const i=idx.get(d);if(i===undefined)continue;days[i].count++;const q=n(m.payload.quantity);if(q>=0)days[i].in+=q;else days[i].out+=-q;}
  const by=(s:string[])=>pos.filter(p=>s.includes(p.status)).length;
  const arriving=pos.filter(p=>['ordered','partially_received'].includes(p.status)&&(!p.payload.expectedDate||String(p.payload.expectedDate)<=soon));
  const received30=grs.filter(g=>clinicDay(g.payload.receivedAt||g.created_at)>=from).reduce((s,g)=>s+n(g.payload.quantity),0);
  const spend30=pos.filter(p=>!['draft','cancelled'].includes(p.status)&&String(p.payload.orderDate||clinicDay(p.created_at))>=from).reduce((s,p)=>s+n(p.payload.total),0);
- return {today,from,
+ return {today,from,span:N,
   items:{all:active.length,out:out.length,low:low.length,arriving:arriving.length,lastCount:counts[counts.length-1]||'',blocked:products.filter(p=>p.status==='blocked').length},
   movements:{total:days.reduce((s,d)=>s+d.count,0),days},
   orders:poView?{open:by(['draft']),processing:by(['submitted','approved']),sent:by(['ordered']),received:by(['partially_received']),complete:by(['received']),itemsReceived30:received30,spend30:Math.round(spend30*100)/100}:null};

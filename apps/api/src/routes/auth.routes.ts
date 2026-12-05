@@ -56,6 +56,12 @@ const PREF_KEYS:Record<string,(v:any)=>boolean>={bellSound:v=>typeof v==='boolea
  userColumns:v=>Array.isArray(v)&&v.length<=20&&v.every((x:any)=>typeof x==='string'&&x.length<40),
  leadColumns:v=>Array.isArray(v)&&v.length<=20&&v.every((x:any)=>typeof x==='string'&&x.length<40),
  leadViews:v=>Array.isArray(v)&&v.length<=20&&v.every((x:any)=>x&&typeof x==='object'&&typeof x.name==='string'&&x.name.length<=60&&typeof x.state==='object'&&JSON.stringify(x).length<2000),
+ // Leads: which quick filters show above the table
+ leadQuickFilters:v=>Array.isArray(v)&&v.length<=10&&v.every((x:any)=>['stage','owner','source','priority','service','campaign','follow'].includes(x)),
+ // More menu items pinned into the sidebar
+ sidebarPins:v=>Array.isArray(v)&&v.length<=20&&v.every((x:any)=>typeof x==='string'&&x.startsWith('/')&&x.length<120),
+ // Home: sections switched on or off with Customize
+ homeSections:v=>{const S=['greeting','activity','drafts','resources','renew','review','quarter','today','tasks'];return !!v&&typeof v==='object'&&!Array.isArray(v)&&Object.entries(v).every(([k,x])=>S.includes(k)&&typeof x==='boolean');},
  // patient card Summary: widget order and the widgets switched off
  cardWidgets:v=>{const W=['aan','stats','upcoming','rx','services','invoices'];const ok=(a:any)=>a===undefined||(Array.isArray(a)&&a.length<=W.length&&a.every((x:any)=>W.includes(x)));return !!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>['order','hidden'].includes(k))&&ok(v.order)&&ok(v.hidden);}};
 router.put('/preferences',auth,async(req,res)=>{try{

@@ -1,72 +1,129 @@
 'use client';
-// Calendar → click an appointment: a Pabau-style card beside the booking — who it is, where the visit
-// stands, and what to do next (edit, cancel, reschedule, rebook, quick actions, checkout).
-import React,{useEffect,useState} from 'react';
-import {CalendarClock,CalendarPlus,Check,CircleCheck,ClipboardList,Clock,CreditCard,FileText,Hourglass,IdCard,Mail,Pencil,Phone,Printer,Stethoscope,UserX,X,XCircle,Zap} from 'lucide-react';
-import {fmtDate,pretty} from '@/lib/format';
+// Calendar → click an appointment: a side drawer like the reference video. Left: client overview
+// (contact, billing, forms, alerts, notes, allergies). Right: the visit itself on a dark header
+// (status steps), the services booked that day, participants, payments, Actions and Checkout.
+import React,{useEffect,useMemo,useState} from 'react';
+import {AlertTriangle,CalendarClock,CalendarPlus,Check,CheckCircle2,ChevronDown,ClipboardList,Clock,CreditCard,FileText,History,House,Mail,Maximize2,NotebookPen,Pencil,Phone,Plus,Printer,ReceiptText,ShieldCheck,ShoppingCart,Stethoscope,UserX,X,XCircle} from 'lucide-react';
+import {api} from '@/lib/api';
+import {money,pretty} from '@/lib/format';
 import type {Row,Action,Resource} from '@/lib/meta';
 import {useContact} from './DayGrid';
+import {AddAllergyDialog,ClientAlertsDialog,AddFormPopover} from './ClientDialogs';
 
-const STEPS:[string,React.ComponentType<{size?:number}>][]=[['Waiting',Clock],['Checked in',CircleCheck],['With doctor',Stethoscope],['Completed',Check]];
-const stepOf=(s:string)=>s==='checked_in'?1:s==='in_progress'?2:['completed','follow_up'].includes(s)?3:0;
-const initials=(s:string)=>String(s||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
-const W=400;
+const initials=(s:string)=>String(s||'?').replace(/^dr\.?\s+/i,'').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
+const t12=(iso:string)=>{const m=String(iso||'').slice(11,16);if(!m)return '';const [h,mm]=m.split(':').map(Number);return `${h%12||12}:${String(mm).padStart(2,'0')}${h<12?'am':'pm'}`;};
+const T12=(iso:string)=>{const m=String(iso||'').slice(11,16);if(!m)return '';const [h,mm]=m.split(':').map(Number);return `${String(h%12||12).padStart(2,'0')}:${String(mm).padStart(2,'0')} ${h<12?'AM':'PM'}`;};
+const lc=(v:any)=>String(v||'').trim().toLowerCase();
+const COLORS=['#F472B6','#7DD3FC','#C4B5FD','#FDBA74','#86EFAC','#FDE68A'];
 
-export default function AppointmentPopover({row,res,allowed,onAction,onEdit,onCard,onCheckout,onRebook,onRx,onClose,busy}:{row:Row;res:Resource;allowed:(a:Action)=>boolean;onAction:(a:Action)=>void;onEdit:()=>void;onCard:()=>void;onCheckout:()=>void;onRebook?:()=>void;onRx?:()=>void;onClose:()=>void;busy?:boolean}){
- const p=row.payload;const st=row.status;const name=String(p.customer||p.patient||'');
- const [quick,setQuick]=useState(false);const ct=useContact(p);
+type Card={patient:any;appointments:any[]|null;invoices:any[]|null;encounters:any[]|null;prescriptions:any[]|null;notes:any[];payments:any[]|null};
+
+function Section({icon,label,count,onAdd,children}:{icon:React.ReactNode;label:string;count?:number;onAdd?:()=>void;children?:React.ReactNode}){
+ const [open,setOpen]=useState(false);
+ return <div className='rounded-xl border border-slate-200 bg-white'>
+  <div className='flex items-center gap-3 px-4 py-3.5'>
+   <button type='button' onClick={()=>setOpen(o=>!o)} aria-expanded={open} className='flex min-w-0 flex-1 items-center gap-3 text-left'><span className='text-slate-600'>{icon}</span><span className='text-[14.5px] font-semibold text-slate-800'>{label}</span>{count?<span className='grid h-6 min-w-6 place-items-center rounded-full bg-slate-100 px-1.5 text-[12px] font-semibold text-slate-600'>{count}</span>:null}</button>
+   {onAdd&&<button type='button' onClick={onAdd} aria-label={`Add ${label.toLowerCase()}`} className='grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50'><Plus size={15}/></button>}
+   <button type='button' onClick={()=>setOpen(o=>!o)} aria-label={open?'Collapse':'Expand'} className='grid h-8 w-6 place-items-center text-slate-500'><ChevronDown size={16} className={`transition-transform ${open?'rotate-180':''}`}/></button>
+  </div>
+  {open&&<div className='border-t border-slate-100 px-4 py-3 text-[13px] text-slate-600'>{children}</div>}
+ </div>;
+}
+
+export default function AppointmentPopover({row,res,allowed,onAction,onEdit,onCard,onCheckout,onRebook,onRx,onClose,onChanged,busy}:{row:Row;res:Resource;allowed:(a:Action)=>boolean;onAction:(a:Action)=>void;onEdit:()=>void;onCard:()=>void;onCheckout:()=>void;onRebook?:()=>void;onRx?:()=>void;onClose:()=>void;onChanged?:()=>void;busy?:boolean}){
+ const p=row.payload;const st=row.status;const name=String(p.customer||p.patient||'');const ct=useContact(p);
+ const [card,setCard]=useState<Card|null>(null);const [dlg,setDlg]=useState<''|'allergy'|'alerts'|'form'>('');const [cardTick,setCardTick]=useState(0);const [late,setLate]=useState(!!p.runningLate);const [menu,setMenu]=useState(false);const [price,setPrice]=useState<number|null>(null);
  useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k);},[onClose]);
+ useEffect(()=>{let live=true;api<Card>(`/modules/patients/card?name=${encodeURIComponent(String(p.patientId||name))}`).catch(()=>api<Card>(`/modules/patients/card?name=${encodeURIComponent(name)}`)).then(c=>{if(live)setCard(c);}).catch(()=>{if(live)setCard(null);});return()=>{live=false;};},[cardTick,name,p.patientId]);
+ useEffect(()=>{let live=true;if(!p.service){setPrice(null);return;}api<any>(`/modules/services?q=${encodeURIComponent(String(p.service))}&limit=20`).then(d=>{const s=(d.data||[]).find((x:any)=>lc(x.payload.name)===lc(p.service));if(live)setPrice(s?Number(s.payload.price||0):null);}).catch(()=>{});return()=>{live=false;};},[p.service]);
  const act=(k:string)=>{const a=res.actions.find(x=>x.key===k&&x.scope==='row');return a&&(!a.from||a.from.includes(st))&&allowed(a)?a:null;};
- const next=act('confirm')||act('check_in')||act('start_consultation')||act('complete');
- const ended=['cancelled','no_show'].includes(st);const step=stepOf(st);
- const checkout=act('checkout');const cancel=act('cancel');const resched=act('reschedule');const noShow=act('no_show');const print=act('print');
- const Q=({a,icon,label,onClick}:{a?:Action|null;icon:React.ReactNode;label:string;onClick?:()=>void})=>(a===undefined||a)?<button type='button' role='menuitem' disabled={busy} onClick={()=>{setQuick(false);if(onClick)onClick();else if(a)onAction(a);}} className='flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13.5px] text-slate-700 hover:bg-slate-50 disabled:opacity-50'>{icon}{label}</button>:null;
- const btn='inline-flex items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2.5 text-[13.5px] font-medium text-[#3D5A80] transition hover:bg-slate-50 disabled:opacity-50';
+ const day=String(p.dateTime||'').slice(0,10);const d=new Date(day+'T00:00');
+ const sameDay=useMemo(()=>(card?.appointments||[]).filter(a=>String(a.dateTime||'').slice(0,10)===day&&!['cancelled','no_show'].includes(a.status)).sort((a,b)=>String(a.dateTime).localeCompare(String(b.dateTime))),[card,day]);
+ const services=sameDay.length?sameDay:[{id:row.id,...p,status:st}];
+ const inv=(card?.invoices||[]).find(i=>String(i.appointment||'')===row.id&&!['cancelled'].includes(i.status));
+ const total=inv?Number(inv.total||inv.grandTotal||0):price??0;
+ const paid=inv?Number(inv.paid||inv.amountPaid||0):0;
+ const pt=card?.patient||{};
+ const allergies=String(pt.allergies||'').trim();const alerts=String(pt.alerts||'').trim();
+ const ended=['cancelled','no_show'].includes(st);
+ const STEPS:{key:string;label:string;icon:React.ReactNode;on:boolean;run?:Action|null}[]=[
+  {key:'waiting',label:'Waiting',icon:<Clock size={15}/>,on:['pending','confirmed','rescheduled'].includes(st),run:act('confirm')},
+  {key:'arrived',label:'Arrived',icon:<House size={15}/>,on:st==='checked_in',run:act('check_in')},
+  {key:'complete',label:'Complete',icon:<CheckCircle2 size={15} className='text-emerald-400'/>,on:['completed','follow_up'].includes(st),run:act('complete')},
+  {key:'theatre',label:'In Theatre',icon:<Stethoscope size={15}/>,on:st==='in_progress',run:act('start_consultation')}];
+ const label=ended?pretty(st):STEPS.find(s=>s.on)?.label||pretty(st);
+ const toggleLate=async()=>{const v=!late;setLate(v);try{await api(`/modules/appointments/${row.id}`,{method:'PATCH',body:JSON.stringify({runningLate:v})});onChanged?.();}catch{setLate(!v);}};
+ const cancel=act('cancel'),resched=act('reschedule'),noShow=act('no_show'),print=act('print'),checkout=act('checkout');
+ const go=(fn:()=>void)=>()=>{setMenu(false);fn();};
+ const pill=(on:boolean)=>`inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-[14px] font-medium transition ${on?'bg-[#E5508A] text-white':'text-white/90 hover:bg-white/10'}`;
 
- return <div className='fixed inset-0 z-[65] flex items-center justify-center overflow-y-auto bg-slate-900/30 p-3' onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
-  <div role='dialog' aria-modal='true' aria-label={`Appointment — ${name}`} className='relative my-auto w-full overflow-visible rounded-md bg-white shadow-[0_18px_50px_rgba(15,42,68,.28)]' style={{maxWidth:W}}>
-   <div className='absolute -right-9 top-[40%] hidden flex-col items-center gap-2 rounded-r-2xl bg-[#29B1DF] px-1.5 py-3 shadow-md sm:flex'>
-    <button type='button' onClick={onCard} aria-label='Patient card' title='Patient card' className='grid h-7 w-7 place-items-center rounded-md text-white hover:bg-white/20'><ClipboardList size={18}/></button>
-    {p.notes?<span title='This appointment has a note' className='grid h-5 w-5 place-items-center rounded-full bg-white/30 text-[11px] font-semibold text-white'>1</span>:null}
-   </div>
-   <div className='relative rounded-t-md bg-[#29B1DF] px-5 pb-5 pt-5 text-white'>
-    <button type='button' aria-label='Close' onClick={onClose} className='absolute right-2.5 top-2.5 grid h-7 w-7 place-items-center rounded-full text-white/90 hover:bg-white/20'><X size={16}/></button>
-    <div className='flex items-center gap-4'>
-     <button type='button' onClick={onCard} aria-label={`Open patient card for ${name}`} className='relative grid h-[58px] w-[58px] shrink-0 place-items-center rounded-full bg-[#0F5560] text-[17px] font-semibold text-white ring-4 ring-white/25'>{initials(name)}<span className='absolute -right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-[#7FD3EE] ring-2 ring-[#29B1DF]'><IdCard size={11}/></span></button>
-     <div className='min-w-0 flex-1'><button type='button' onClick={onCard} className='block max-w-full truncate text-left text-[17px] font-semibold hover:underline'>{name}</button>
-      <p className='mt-1.5 flex items-center gap-2'><Mail size={14} className='shrink-0 text-white/80'/><span className='min-w-0 flex-1 truncate rounded bg-white px-2 py-1 text-[13px] text-slate-700'>{ct.email?<a href={`mailto:${ct.email}`} className='hover:underline'>{ct.email}</a>:<span className='text-slate-400'>No email</span>}</span></p>
-      <p className='mt-1.5 flex items-center gap-2'><Phone size={14} className='shrink-0 text-white/80'/>{ct.phone?<a href={`tel:${ct.phone}`} className='min-w-0 flex-1 truncate rounded bg-white px-2 py-1 text-[13px] text-slate-700 hover:bg-slate-50'>{ct.phone}</a>:<span className='min-w-0 flex-1 rounded bg-white px-2 py-1 text-[13px] text-slate-400'>No phone</span>}</p></div>
-    </div>
-   </div>
-   <div className='space-y-3 p-4'>
-    {ended?<p className={`rounded-md px-3 py-2 text-[14px] font-medium ${st==='cancelled'?'bg-red-50 text-red-700':'bg-amber-50 text-amber-800'}`}>{pretty(st)}{p.cancelReason?` — ${p.cancelReason}`:''}</p>
-    :<div><ol className='flex' aria-label='Visit progress'>{STEPS.map(([s,I],i)=><li key={s} title={s} aria-current={i===step?'step':undefined} className={`flex h-8 flex-1 items-center justify-center ${i===step?'bg-[#A23ED8] text-white':i<step?'bg-[#E9D7F7] text-[#7A2DB0]':'bg-white text-[#7FB5DA]'}`} style={{clipPath:i===0?'polygon(0 0,86% 0,100% 50%,86% 100%,0 100%)':'polygon(0 0,86% 0,100% 50%,86% 100%,0 100%,14% 50%)',marginLeft:i?-6:0}}><I size={15}/></li>)}</ol>
-     <div className='mt-1.5 flex items-center justify-between text-[14px]'><span className='font-medium capitalize text-slate-700'>{st==='pending'||st==='confirmed'||st==='rescheduled'?'Waiting':pretty(st)}</span>{noShow?<button type='button' disabled={busy} onClick={()=>onAction(noShow)} className='inline-flex items-center gap-1 text-[13px] text-slate-400 hover:text-amber-700'><Hourglass size={13}/> No Show</button>:<span className='text-[13px] text-slate-300'>No Show</span>}</div></div>}
-    <div className='flex items-center justify-between gap-2 rounded-md bg-[#F1F4F7] px-3 py-2.5'><div className='min-w-0'><p className='truncate text-[14px] font-medium text-slate-800'>{p.service||'Consultation'}</p><p className='truncate text-[12px] text-slate-500'>{fmtDate(String(p.dateTime||'').slice(0,10))} · {String(p.dateTime||'').slice(11,16)}{p.duration?` · ${p.duration} min`:''}{p.doctor?` · ${p.doctor}`:''}</p></div><button type='button' aria-label='Edit appointment' onClick={onEdit} className='grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-500 hover:bg-white'><Pencil size={15}/></button></div>
-    {p.notes&&<p className='whitespace-pre-wrap rounded-md border border-amber-100 bg-amber-50/60 px-3 py-2 text-[12.5px] text-slate-700'>{p.notes}</p>}
-    <div className='grid grid-cols-2 gap-2'>
-     <button type='button' disabled={busy} onClick={onEdit} className={btn}><Pencil size={14}/> Edit Appointment</button>
-     {cancel?<button type='button' disabled={busy} onClick={()=>onAction(cancel)} className='inline-flex items-center justify-center gap-2 rounded-md bg-[#D7263D] px-3 py-2.5 text-[13.5px] font-semibold text-white hover:brightness-110 disabled:opacity-50'><XCircle size={15}/> Cancel</button>:null}
-     {resched?<button type='button' disabled={busy} onClick={()=>onAction(resched)} className={btn}><CalendarClock size={14}/> Reschedule</button>:null}
-     {onRebook?<button type='button' onClick={onRebook} className={btn}><CalendarPlus size={14}/> Rebook</button>:null}
-     <div className='relative'>
-      <button type='button' aria-haspopup='menu' aria-expanded={quick} onClick={()=>setQuick(v=>!v)} className={`${btn} w-full`}><Zap size={14}/> Quick Actions</button>
-      {quick&&<div role='menu' className='absolute left-0 top-full z-10 mt-1 w-56 overflow-hidden rounded-md border border-slate-200 bg-white py-1 shadow-lg'>
-       {next&&<Q a={next} icon={<Check size={15}/>} label={next.label}/>}
-       <Q icon={<IdCard size={15}/>} label='Patient card' onClick={onCard}/>
-       {onRx&&<Q icon={<span className='w-[15px] text-[12px] font-extrabold italic'>Rx</span>} label='Write prescription' onClick={onRx}/>}
-       {noShow&&<Q a={noShow} icon={<UserX size={15}/>} label='Mark as no show'/>}
-       {print&&<Q a={print} icon={<Printer size={15}/>} label={print.label}/>}
-      </div>}
+ return <div className='fixed inset-0 z-[65] flex justify-end bg-slate-900/25' onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
+  <div role='dialog' aria-modal='true' aria-label={`Appointment — ${name}`} className='flex h-full w-full max-w-[860px] overflow-hidden bg-white shadow-[-12px_0_40px_rgba(15,23,42,.18)]'>
+   <aside className='hidden w-[300px] shrink-0 flex-col border-r border-slate-200 bg-white md:flex'>
+    <div className='flex items-center gap-3 px-5 pb-2 pt-4'><button type='button' onClick={onClose} aria-label='Close' className='text-slate-500 hover:text-slate-800'><X size={18}/></button><span className='text-[12px] font-semibold uppercase tracking-[.14em] text-slate-500'>Client overview</span><button type='button' onClick={onCard} aria-label='Open client card' title='Open client card' className='ml-auto text-slate-500 hover:text-slate-800'><Maximize2 size={16}/></button></div>
+    <div className='min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-5'>
+     <div className='flex items-center gap-3 px-1 pt-2'><button type='button' onClick={onCard} className='grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#2F5D50] text-[17px] font-semibold text-white'>{initials(name)}</button><div className='min-w-0'><button type='button' onClick={onCard} className='block max-w-full truncate text-left text-[20px] font-semibold text-slate-900 hover:underline'>{name}</button><p className='mt-0.5 flex items-center gap-1.5 text-[12px] text-slate-500'><ClipboardList size={13}/>{card?.appointments?.length??'—'}</p></div></div>
+     {pt.patientCode&&<span className='ml-1 inline-flex items-center gap-1.5 rounded-full bg-[#E8F5FC] px-3 py-1 text-[12px] font-medium text-[#1E6FB8]'><Check size={12}/>{pt.patientCode}</span>}
+     <div className='space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3'>
+      <div className='flex items-center gap-3'><span className='grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-500'><Phone size={15}/></span><div className='min-w-0'><p className='text-[11px] text-slate-500'>Phone</p>{ct.phone?<a href={`tel:${ct.phone}`} className='block truncate text-[13.5px] font-semibold text-slate-800 hover:underline'>{ct.phone}</a>:<p className='text-[13px] text-slate-400'>No phone</p>}</div></div>
+      <div className='flex items-center gap-3'><span className='grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-500'><Mail size={15}/></span><div className='min-w-0'><p className='text-[11px] text-slate-500'>Email</p>{ct.email?<a href={`mailto:${ct.email}`} className='block truncate text-[13.5px] font-semibold text-slate-800 hover:underline'>{ct.email}</a>:<p className='text-[13px] text-slate-400'>No email</p>}</div></div>
      </div>
-     {next?<button type='button' disabled={busy} onClick={()=>onAction(next)} className='inline-flex items-center justify-center gap-2 rounded-md bg-[#A23ED8] px-3 py-2.5 text-[13.5px] font-semibold text-white hover:brightness-110 disabled:opacity-50'><Check size={15}/> {next.label}</button>:null}
+     <Section icon={<ReceiptText size={17}/>} label='Billing Info' count={card?.invoices?.length||0} onAdd={checkout?onCheckout:undefined}>{(card?.invoices||[]).length?<ul className='space-y-1.5'>{card!.invoices!.slice(0,6).map(i=><li key={i.id} className='flex justify-between gap-2'><span className='truncate'>{i.invoiceNo||'Invoice'} · {pretty(i.status)}</span><b className='text-slate-800'>{money(i.total||i.grandTotal)}</b></li>)}</ul>:'No invoices yet.'}</Section>
+     <Section icon={<ShieldCheck size={17}/>} label='Insurance'>{pt.insurance||'No insurance details on file.'}</Section>
+     <Section icon={<FileText size={17}/>} label='Forms' count={card?.encounters?.length||0} onAdd={pt.id?()=>setDlg('form'):onCard}>{(card?.encounters||[]).length?<ul className='space-y-1.5'>{card!.encounters!.slice(0,6).map(e=><li key={e.id} className='truncate'>{e.title||e.diagnosis||e.chiefComplaint||'Consultation'} · {pretty(e.status)}</li>)}</ul>:'No forms completed.'}</Section>
+     <Section icon={<AlertTriangle size={17}/>} label='Alerts' count={alerts?alerts.split(/\n/).filter(Boolean).length:0} onAdd={pt.id?()=>setDlg('alerts'):onCard}>{alerts?<ul className='space-y-1'>{alerts.split(/\n/).filter(Boolean).map((a,k)=><li key={k}>{a}</li>)}</ul>:'No active alerts.'}</Section>
+     <Section icon={<NotebookPen size={17}/>} label='Notes' count={card?.notes?.length||0} onAdd={onCard}>{(card?.notes||[]).length?<ul className='space-y-1.5'>{card!.notes.slice(0,5).map((n:any,i:number)=><li key={i}>{n.text}<span className='block text-[11px] text-slate-400'>{n.by}</span></li>)}</ul>:'No notes yet.'}</Section>
+     <Section icon={<span className='text-[15px] font-bold'>⚕</span>} label='Allergies' count={allergies&&!/none/i.test(allergies)?allergies.split(/\n/).filter(Boolean).length:0} onAdd={pt.id?()=>setDlg('allergy'):onCard}>{allergies?<ul className='space-y-1'>{allergies.split(/\n/).filter(Boolean).map((a,k)=><li key={k}>{a}</li>)}</ul>:'None known.'}</Section>
+     {dlg==='form'&&<AddFormPopover patient={pt} className='fixed left-[330px] top-1/3' onClose={()=>setDlg('')} onSaved={()=>setCardTick(t=>t+1)}/>}
     </div>
-    <div className='flex gap-2 pt-1'>
-     {checkout?<button type='button' disabled={busy} onClick={onCheckout} className='flex flex-1 items-center justify-center gap-2 rounded-md bg-[#1AA7DC] py-3 text-[14.5px] font-semibold text-white hover:brightness-110 disabled:opacity-60'><CreditCard size={16}/> {busy?'Working…':'Checkout'}</button>:<span className='flex-1'/>}
-     <button type='button' aria-label='Patient card' title='Patient card' onClick={onCard} className='grid w-12 place-items-center rounded-md bg-[#1AA7DC] text-white hover:brightness-110'><FileText size={18}/></button>
+   </aside>
+   <section className='flex min-w-0 flex-1 flex-col'>
+    <header className='bg-[#141B34] px-6 pb-5 pt-5 text-white'>
+     <div className='flex items-start gap-4'>
+      <button type='button' onClick={onClose} aria-label='Close' className='md:hidden text-white/80'><X size={18}/></button>
+      <div className='border-r border-white/15 pr-4 text-center leading-none'><p className='text-[11px] font-semibold uppercase tracking-wider text-white/60'>{d.toLocaleDateString('en-GB',{month:'short'})}</p><p className='mt-1 text-[30px] font-bold'>{String(d.getDate()).padStart(2,'0')}</p></div>
+      <div className='min-w-0 flex-1'><p className='text-[17px] font-semibold'>{d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}</p><p className='mt-1 text-[13px] text-white/70'>{t12(String(p.dateTime))} · Appointment{late?' · Running late':''}</p></div>
+      <span className='inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white px-3 py-1 text-[12.5px] font-semibold text-slate-800'><span className={`h-2 w-2 rounded-full ${ended?'bg-red-500':'bg-[#E5508A]'}`}/>{label}</span>
+      <button type='button' onClick={onEdit} aria-label='Edit appointment' title='Edit appointment' className='grid h-8 w-8 place-items-center rounded-full border border-white/25 text-white/85 hover:bg-white/10'><History size={15}/></button>
+     </div>
+     {ended?<p className='mt-4 rounded-lg bg-white/10 px-4 py-3 text-[14px]'>{pretty(st)}{p.cancelReason?` — ${p.cancelReason}`:''}</p>:<>
+      <div className='mt-4 flex flex-wrap gap-1 rounded-lg bg-white/[.06] p-1.5'>
+       {STEPS.slice(0,3).map(s=><button key={s.key} type='button' disabled={busy||(!s.on&&!s.run)} onClick={()=>s.run&&onAction(s.run)} className={`${pill(s.on)} disabled:cursor-default ${!s.on&&!s.run?'opacity-60':''}`}>{s.icon}{s.label}</button>)}
+       <button type='button' onClick={toggleLate} aria-pressed={late} className={pill(late)}>Running Late</button>
+       {[STEPS[3]].map(s=><button key={s.key} type='button' disabled={busy||(!s.on&&!s.run)} onClick={()=>s.run&&onAction(s.run)} className={`${pill(s.on)} disabled:cursor-default ${!s.on&&!s.run?'opacity-60':''}`}>{s.label}</button>)}
+      </div>
+      <button type='button' disabled={busy||!noShow} onClick={()=>noShow&&onAction(noShow)} className='mt-3 rounded-md border border-[#E5508A] px-3.5 py-2 text-[14px] font-medium text-[#FF7BAA] hover:bg-[#E5508A]/10 disabled:opacity-50'>No Show</button></>}
+    </header>
+    <div className='min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5'>
+     <div><div className='mb-3 flex items-center justify-between'><p className='text-[12px] font-semibold uppercase tracking-[.14em] text-slate-500'>Services</p><button type='button' onClick={onEdit} aria-label='Edit services' className='text-slate-500 hover:text-slate-800'><Pencil size={16}/></button></div>
+      <div className='space-y-2.5'>{services.map((s:any,i:number)=><div key={s.id} className='rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm' style={{borderLeft:`3px solid ${COLORS[i%COLORS.length]}`}}>
+       <p className='flex flex-wrap items-center gap-2 text-[14.5px] font-semibold text-slate-800'>{s.service||'Consultation'}{s.id===row.id&&<span className='rounded bg-slate-100 px-2 py-0.5 text-[11.5px] font-medium text-slate-600'>This appointment</span>}</p>
+       <p className='mt-0.5 text-[12.5px] text-slate-500'>{T12(String(s.dateTime))} · {s.duration||30}min · {s.doctor||'—'}</p></div>)}</div></div>
+     <div><div className='mb-3 flex items-center justify-between'><p className='text-[14px] font-semibold text-slate-700'>Participants</p><button type='button' onClick={onEdit} className='inline-flex items-center gap-1.5 text-[13px] text-slate-600 hover:text-slate-900'><Pencil size={14}/> Edit</button></div>
+      <div className='flex flex-wrap gap-2'>{[...new Set(services.map((s:any)=>String(s.doctor||'')).filter(Boolean))].map(doc=><span key={doc} className='inline-flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[13.5px] font-semibold text-slate-800'><span className='grid h-7 w-7 place-items-center rounded-full bg-[#E8F1FC] text-[11px] font-bold text-[#1976D2]'>{initials(doc)}</span>{doc}</span>)}</div></div>
+     <div><div className='mb-3 flex items-center justify-between'><p className='text-[12px] font-semibold uppercase tracking-[.14em] text-slate-500'>Payments</p>{checkout&&<button type='button' onClick={onCheckout} className='rounded-full border border-slate-200 px-3.5 py-1.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50'>Take payment</button>}</div>
+      {inv?<div className='rounded-lg border border-slate-200 px-4 py-3 text-[13.5px]'><div className='flex justify-between'><span>{inv.invoiceNo||'Invoice'} · {pretty(inv.status)}</span><b>{money(total)}</b></div><div className='mt-1 flex justify-between text-slate-500'><span>Paid</span><span>{money(paid)}</span></div></div>:<p className='text-[13px] text-slate-500'>No payments taken for this appointment yet.</p>}</div>
     </div>
-    {print&&<div className='flex justify-end'><button type='button' disabled={busy} onClick={()=>onAction(print)} aria-label={print.label} title={print.label} className='grid h-10 w-12 place-items-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-50'><Printer size={16}/></button></div>}
-   </div>
+    <footer className='border-t border-slate-200 bg-white px-5 py-3'>
+     <div className='mb-3 flex items-center justify-between'><span className='text-[15px] font-semibold text-slate-800'>Total</span><b className='text-[15px] text-slate-900'>{money(total)}</b></div>
+     <div className='grid grid-cols-2 gap-3'>
+      <div className='relative'><button type='button' aria-haspopup='menu' aria-expanded={menu} onClick={()=>setMenu(m=>!m)} className='flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 py-3 text-[15px] font-semibold text-slate-800 hover:bg-slate-50'>Actions <ChevronDown size={16}/></button>
+       {menu&&<div role='menu' className='absolute bottom-full left-0 z-10 mb-2 w-full overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl'>
+        <button type='button' role='menuitem' onClick={go(onEdit)} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] hover:bg-slate-50'><Pencil size={15}/> Edit appointment</button>
+        {resched&&<button type='button' role='menuitem' onClick={go(()=>onAction(resched))} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] hover:bg-slate-50'><CalendarClock size={15}/> Reschedule</button>}
+        {onRebook&&<button type='button' role='menuitem' onClick={go(onRebook)} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] hover:bg-slate-50'><CalendarPlus size={15}/> Rebook</button>}
+        <button type='button' role='menuitem' onClick={go(onCard)} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] hover:bg-slate-50'><ClipboardList size={15}/> Client card</button>
+        {onRx&&<button type='button' role='menuitem' onClick={go(onRx)} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] hover:bg-slate-50'><span className='w-[15px] text-[12px] font-extrabold italic'>Rx</span> Write prescription</button>}
+        {print&&<button type='button' role='menuitem' onClick={go(()=>onAction(print))} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] hover:bg-slate-50'><Printer size={15}/> {print.label}</button>}
+        {noShow&&<button type='button' role='menuitem' onClick={go(()=>onAction(noShow))} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] hover:bg-slate-50'><UserX size={15}/> Mark as no show</button>}
+        {cancel&&<button type='button' role='menuitem' onClick={go(()=>onAction(cancel))} className='flex w-full items-center gap-2.5 border-t border-slate-100 px-4 py-2 text-left text-[14px] text-red-600 hover:bg-red-50'><XCircle size={15}/> Cancel appointment</button>}
+       </div>}</div>
+      <button type='button' disabled={busy||!checkout} onClick={onCheckout} className='flex items-center justify-center gap-2 rounded-lg bg-[#5BB8D9] py-3 text-[15px] font-semibold text-white hover:bg-[#3FA6CC] disabled:opacity-60'>{busy?<CreditCard size={17}/>:<ShoppingCart size={17}/>}{busy?'Working…':'Checkout'}</button>
+     </div>
+    </footer>
+   </section>
+  {dlg==='allergy'&&<AddAllergyDialog patient={pt} when={`${d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})} · ${T12(String(p.dateTime))}`} onClose={()=>setDlg('')} onSaved={()=>setCardTick(t=>t+1)}/>}
+  {dlg==='alerts'&&<ClientAlertsDialog patient={pt} onClose={()=>setDlg('')} onSaved={()=>setCardTick(t=>t+1)}/>}
   </div>
  </div>;
 }

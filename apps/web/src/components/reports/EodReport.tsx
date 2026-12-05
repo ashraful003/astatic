@@ -40,7 +40,6 @@ export default function EodReport(){
    <div><nav aria-label='Breadcrumb' className='flex items-center gap-1.5 text-[14px] text-slate-600'><Link href='/analytics' className='hover:text-[#1976D2]'>Reports</Link><Crumb size={14}/><Link href='/analytics' className='hover:text-[#1976D2]'>Business</Link></nav><h2 className='mt-1 text-[30px] font-semibold text-slate-900'>End of Day</h2></div>
    <div className='ml-auto flex flex-wrap items-center gap-2'>
     <button type='button' aria-label='About this report' onClick={()=>setPanel('help')} className='grid h-10 w-10 place-items-center rounded-full text-slate-500 hover:bg-white'><HelpCircle size={20}/></button>
-    <Link href={`/cash-register?date=${date}`} className={btn}><Wallet size={16}/> Cash Register</Link>
     <button type='button' disabled={!d} onClick={()=>window.print()} className={btn}>Print <Printer size={16} className='text-slate-500'/></button>
     <button type='button' disabled={!d} onClick={csv} aria-label='Export CSV' title='Export CSV' className='grid h-11 w-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50'><Download size={16}/></button>
     <button type='button' onClick={load} disabled={busy} className='h-11 rounded-xl bg-[#1976D2] px-6 text-[15px] font-semibold text-white hover:brightness-110 disabled:opacity-70'>{busy?'Running…':'Run'}</button></div>
