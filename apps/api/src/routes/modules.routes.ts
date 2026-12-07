@@ -14,6 +14,7 @@ import {ensureRxTerms} from '../services/rxterms';
 import {getOrg} from '../services/orgsettings';
 import {sendMessage,smsNote} from '../services/hooks.service';
 import * as qn from '../services/questionnaire.service';
+import {consentMeta,submitConsent,patientConsentForms} from '../services/consentform.service';
 import {getCustomFields,saveCustomFields,saveClientExtras,getVisibility,saveVisibility} from '../services/clientprofile.service';
 import {saveTransfer,receiveTransfer,deleteTransfer,branchStock,createOrders} from '../services/transfer.service';
 
@@ -296,6 +297,10 @@ router.post('/:key/not-duplicate',wrap(async(req,res)=>{
  await audit(req.user!.id,req.user!.branchId,'NOT_DUPLICATE',key,ids[0],{ids});
  res.json({ok:true,message:'Marked as not a duplicate'});
 }));
+// Appointment → Consent form page: meta (client, doctors), submit, and the client's saved forms.
+router.get('/consent-forms/meta',wrap(async(req,res)=>{await guard(req,'consents','view');res.json(await consentMeta(String(req.query.appointment||''),req.user!));}));
+router.post('/consent-forms',wrap(async(req,res)=>{await guard(req,'consents','create');res.json(await submitConsent(req.body||{},req.user!));}));
+router.get('/patients/:id/consent-forms',wrap(async(req,res)=>{await guard(req,'patients','view');res.json(await patientConsentForms(String(req.params.id),req.user!));}));
 // Lead detail → Add services to lead: the treatments a lead is interested in, with price, quantity and discount.
 router.put('/leads/:id/services',wrap(async(req,res)=>{
  await guard(req,'leads','edit');const r=await loadOne('leads',String(req.params.id),req.user!);if(!r)throw new HttpError(404,'Lead not found');

@@ -18,13 +18,14 @@ import {MedicalHistoryHero,AllergyList} from './EmrExtras';
 import {AddAllergyDialog,ClientAlertsDialog,PaymentCardDialog,NewMailDialog,MergeClients} from './ClientDialogs';
 import {EditClient,CustomFieldsEditor,useCustomFields} from './ClientEdit';
 import {LeadsButton,VisibilityDialog} from './ClientAccess';
+import ConsentFormsPanel from './ConsentFormsPanel';
 import {Hero,MembershipsPanel,GiftCardsPanel,ActivitiesPanel,InsurancePanel} from './ClientExtras';
 import {useOrg} from '@/lib/org';
 import {useToast} from '../ui';
 
 type Any=Record<string,any>;
 type Card={patient:Any;appointments:Any[]|null;invoices:Any[]|null;encounters:Any[]|null;prescriptions:Any[]|null;treatmentplans:Any[]|null;customerpackages:Any[]|null;payments:Any[]|null;packageledger?:Any[]|null;notes?:{at:string;by:string;text:string}[];communications?:Any[]};
-type Tab='summary'|'appointments'|'emr'|'prescriptions'|'services'|'packages'|'memberships'|'financials'|'communications'|'giftcards'|'activities';
+type Tab='summary'|'appointments'|'emr'|'prescriptions'|'services'|'packages'|'memberships'|'financials'|'communications'|'giftcards'|'activities'|'consentforms';
 type Widget='aan'|'stats'|'upcoming'|'rx'|'services'|'invoices';
 const WIDGETS:[Widget,string][]=[['upcoming','Appointments'],['aan','Alerts, Allergies & Notes'],['stats','Appointments & Financials bar'],['rx','Last prescription'],['services','Services'],['invoices','Recent invoices']];
 const NOTE_ROLES=['doctor','clinic_admin','nurse','therapist','branch_manager','super_admin'];
@@ -37,7 +38,7 @@ const Chip=({s}:{s:string})=>{const t=tone(s);return <span className={`inline-fl
 const Empty=({text}:{text:string})=><p className='rounded-2xl border border-dashed border-slate-200 py-10 text-center text-sm text-muted'>{text}</p>;
 const Stat=({v,l,c}:{v:React.ReactNode;l:string;c?:string})=><div className='min-w-[96px]'><p className='text-[26px] font-semibold leading-none tabular-nums text-slate-900' style={{color:c}}>{v}</p><p className='mt-1.5 text-[12.5px] text-slate-600'>{l}</p></div>;
 
-export default function PatientCard({name,id,initialTab='summary',onClose,onEdit,onSale,onRaiseInvoice,onRebookAppt}:{name?:string;id?:string;initialTab?:Tab;onClose:()=>void;onEdit?:()=>void;onSale?:()=>void;onRaiseInvoice?:(list:Any[])=>void;onRebookAppt?:(a:Any)=>void}){
+export default function PatientCard({name,id,formId,initialTab='summary',onClose,onEdit,onSale,onRaiseInvoice,onRebookAppt}:{name?:string;id?:string;formId?:string;initialTab?:Tab;onClose:()=>void;onEdit?:()=>void;onSale?:()=>void;onRaiseInvoice?:(list:Any[])=>void;onRebookAppt?:(a:Any)=>void}){
  const org=useOrg();
  const router=useRouter();const {user,savePrefs}=useAuth();const meta=useMeta();const toast=useToast();const [menu,setMenu]=useState(false);
  const [d,setD]=useState<Card|null>(null);const [err,setErr]=useState('');const [tab,setTab]=useState<Tab>(initialTab);
@@ -208,7 +209,7 @@ export default function PatientCard({name,id,initialTab='summary',onClose,onEdit
       {tabBtn('communications','Communications',MessageSquare,comms.length,tab==='communications',()=>setTab('communications'))}
       {tabBtn('memberships','Memberships',BadgeCheck,mem===null?null:mem.length,tab==='memberships',()=>setTab('memberships'))}
       {tabBtn('packages','Packages',Package,pkgs.length,tab==='packages',()=>setTab('packages'))}
-      <div className='relative'>{tabBtn('more','More',MoreHorizontal,null,tab==='prescriptions'||tab==='services'||tab==='activities'||tab==='giftcards',e=>{e.stopPropagation();setDrop(x=>x==='more'?'':'more');},true)}</div>
+      <div className='relative'>{tabBtn('more','More',MoreHorizontal,null,tab==='prescriptions'||tab==='services'||tab==='activities'||tab==='giftcards'||tab==='consentforms',e=>{e.stopPropagation();setDrop(x=>x==='more'?'':'more');},true)}</div>
      </nav>
      <button type='button' onClick={onClose} aria-label='Close patient card' className='icon-btn md:hidden'><X size={18}/></button>
     </header>
@@ -216,7 +217,8 @@ export default function PatientCard({name,id,initialTab='summary',onClose,onEdit
      {<><button type='button' role='menuitem' onClick={()=>{setTab('prescriptions');setDrop('');}} className='flex w-full items-center justify-between px-3 py-2 text-left text-[14px] hover:bg-slate-50'><span className='inline-flex items-center gap-2'><ClipboardList size={15}/> Prescriptions</span><span className='text-[12px] text-slate-500'>{d?.prescriptions===null?'—':rxVisits.length}</span></button>
       <button type='button' role='menuitem' onClick={()=>{setTab('services');setDrop('');}} className='flex w-full items-center justify-between px-3 py-2 text-left text-[14px] hover:bg-slate-50'><span className='inline-flex items-center gap-2'><Sparkles size={15}/> Treatments</span><span className='text-[12px] text-slate-500'>{(d?.treatmentplans||[]).length}</span></button>
       <button type='button' role='menuitem' onClick={()=>{setTab('activities');setDrop('');}} className='flex w-full items-center justify-between px-3 py-2 text-left text-[14px] hover:bg-slate-50'><span className='inline-flex items-center gap-2'><ClipboardList size={15}/> Activities</span></button>
-      <button type='button' role='menuitem' onClick={()=>{setTab('giftcards');setDrop('');}} className='flex w-full items-center justify-between px-3 py-2 text-left text-[14px] hover:bg-slate-50'><span className='inline-flex items-center gap-2'><Gift size={15}/> Gift cards</span></button></>}</div>}
+      <button type='button' role='menuitem' onClick={()=>{setTab('giftcards');setDrop('');}} className='flex w-full items-center justify-between px-3 py-2 text-left text-[14px] hover:bg-slate-50'><span className='inline-flex items-center gap-2'><Gift size={15}/> Gift cards</span></button>
+      {p.id&&<button type='button' role='menuitem' onClick={()=>{setTab('consentforms');setDrop('');}} className='flex w-full items-center justify-between px-3 py-2 text-left text-[14px] hover:bg-slate-50'><span className='inline-flex items-center gap-2'><FileText size={15}/> Consent forms</span></button>}</>}</div>}
     <div className='flex-1 overflow-y-auto p-4 md:p-6'>
      <div className='mb-4 lg:hidden'><p className='text-[18px] font-semibold'>{nm}</p><p className='text-[12.5px] text-muted'>{[p.patientCode,p.phone].filter(Boolean).join(' · ')}</p></div>
      {err?<p role='alert' className='rounded-lg bg-red-50 p-3 text-sm text-red-700'>{err}</p>:!d?<div className='grid gap-4 md:grid-cols-2'>{[0,1,2,3].map(i=><div key={i} className='h-40 animate-pulse rounded-2xl bg-white'/>)}</div>
@@ -278,6 +280,7 @@ export default function PatientCard({name,id,initialTab='summary',onClose,onEdit
        </div>}
       </div>
      :tab==='memberships'?(mem===null?<div className='h-24 animate-pulse rounded-2xl bg-white'/>:<MembershipsPanel mem={mem} name={nm} invoices={d.invoices} onChanged={()=>{load();setMemTick(t=>t+1);}}/>)
+     :tab==='consentforms'&&p.id?<ConsentFormsPanel patientId={p.id} openId={formId}/>
      :tab==='giftcards'?<GiftCardsPanel name={nm} invoices={d.invoices}/>
      :tab==='activities'?<ActivitiesPanel name={nm} phone={p.phone} patient={p}/>
      :tab==='communications'?<CommsPanel comms={comms} phone={p.phone}/>

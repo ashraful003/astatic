@@ -92,7 +92,10 @@ export default function AppointmentPopover({row,res,allowed,onAction,onEdit,onCa
        <button type='button' onClick={toggleLate} aria-pressed={late} className={pill(late)}>Running Late</button>
        {[STEPS[3]].map(s=><button key={s.key} type='button' disabled={busy||(!s.on&&!s.run)} onClick={()=>s.run&&onAction(s.run)} className={`${pill(s.on)} disabled:cursor-default ${!s.on&&!s.run?'opacity-60':''}`}>{s.label}</button>)}
       </div>
-      <button type='button' disabled={busy||!noShow} onClick={()=>noShow&&onAction(noShow)} className='mt-3 rounded-md border border-[#E5508A] px-3.5 py-2 text-[14px] font-medium text-[#FF7BAA] hover:bg-[#E5508A]/10 disabled:opacity-50'>No Show</button></>}
+      <div className='mt-3 flex flex-wrap items-center gap-2'>
+       <button type='button' disabled={busy||!noShow} onClick={()=>noShow&&onAction(noShow)} className='rounded-md border border-[#E5508A] px-3.5 py-2 text-[14px] font-medium text-[#FF7BAA] hover:bg-[#E5508A]/10 disabled:opacity-50'>No Show</button>
+       <button type='button' onClick={()=>{window.location.href=`/consent-form?appointment=${encodeURIComponent(row.id)}`;}} className='rounded-md px-3.5 py-2 text-[14px] font-medium text-white underline-offset-4 hover:bg-white/10 hover:underline'>Consent form</button>
+      </div></>}
     </header>
     <div className='min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-5'>
      <div><div className='mb-3 flex items-center justify-between'><p className='text-[12px] font-semibold uppercase tracking-[.14em] text-slate-500'>Services</p><button type='button' onClick={onEdit} aria-label='Edit services' className='text-slate-500 hover:text-slate-800'><Pencil size={16}/></button></div>

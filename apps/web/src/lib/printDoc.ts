@@ -25,6 +25,7 @@ h3{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#17343B;ma
 table.pay{width:100%;border-collapse:collapse}table.pay th{text-align:left;font-size:11px;color:#66757a;padding:6px 8px;border-bottom:1px solid #cfd8dc}table.pay td{padding:6px 8px;border-bottom:1px solid #eef1f2}
 .note{margin-top:16px;padding:10px 12px;background:#f6f8f8;border-radius:8px;color:#475569}
 .sign{display:flex;justify-content:space-between;margin-top:46px}.sign div{width:200px;border-top:1px solid #90a4ae;text-align:center;padding-top:5px;font-size:11.5px;color:#66757a}
+.sign .auth{position:relative}.sign .who{position:absolute;left:0;right:0;bottom:calc(100% + 6px);font-size:11.5px;line-height:1.45;color:#475569}.sign .who b{color:#17343B;font-size:12.5px}
 .foot{margin-top:26px;text-align:center;color:#66757a;font-size:11.5px;border-top:1px solid #e5eaec;padding-top:10px}.foot b{color:#17343B}
 .slip{max-width:520px;margin:0 auto}.big{font-size:30px;font-weight:800;color:#17343B;margin:6px 0}
 @media print{body{padding:14mm 12mm}.nop{display:none}@page{size:A4;margin:0}}`;
@@ -41,10 +42,13 @@ export async function printInvoice(inv:Row){
  const w=openDoc();if(!w)return;
  try{
   const p=inv.payload;
-  const [org,pays,cus]=await Promise.all([
+  const [org,pays,cus,me]=await Promise.all([
    api<Record<string,string>>('/system/org').catch(()=>({} as Record<string,string>)),
    api<any>(`/modules/payments?limit=100&q=${encodeURIComponent(p.invoiceNo)}`).then(r=>(r.data as Row[]).filter(x=>x.payload.invoiceNo===p.invoiceNo&&['verified','refunded'].includes(x.status)).sort((a,b)=>String(a.payload.paidAt).localeCompare(String(b.payload.paidAt))||String(a.payload.receiptNo).localeCompare(String(b.payload.receiptNo)))).catch(()=>[] as Row[]),
-   api<any>(`/modules/customers?limit=5&q=${encodeURIComponent(p.customer)}`).then(r=>(r.data as Row[]).find(x=>x.payload.name===p.customer)).catch(()=>undefined)]);
+   api<any>(`/modules/customers?limit=5&q=${encodeURIComponent(p.customer)}`).then(r=>(r.data as Row[]).find(x=>x.payload.name===p.customer)).catch(()=>undefined),
+   api<{user:{name:string;email:string}}>('/auth/me').then(r=>r.user).catch(()=>undefined)]);
+  // the authorised signature: the signed-in user who is billing, with the date & time it was printed
+  const by=me?.name||me?.email||'';const at=dmyT(new Date().toISOString());
   const lines:any[]=Array.isArray(p.lines)?p.lines:[];const vat=Number(org.vat_rate||0);
   const credit=(p.creditNotes||[]).reduce((s:number,c:any)=>s+Number(c.amount||0),0);
   const state=inv.status==='paid'?['PAID','#2f855a']:inv.status==='cancelled'?['CANCELLED','#c53030']:inv.status==='refunded'?['REFUNDED','#c53030']:inv.status==='draft'?['DRAFT','#66757a']:Number(p.balance)>0?['BALANCE DUE','#c53030']:null;
@@ -62,7 +66,7 @@ export async function printInvoice(inv:Row){
    <tr class="bal"><td>Outstanding</td><td class="${Number(p.balance)>0?'red':'green'}">${money(p.balance)}</td></tr></table></div>
   ${pays.length?`<h3>Payments received</h3><table class="pay"><thead><tr><th>Date</th><th>Receipt</th><th>Method</th><th>Reference</th><th style="text-align:right">Amount</th></tr></thead><tbody>${pays.map(x=>`<tr><td>${dmyT(x.payload.paidAt)}</td><td>${esc(x.payload.receiptNo||'')}</td><td>${esc(METHOD[x.payload.method]||x.payload.method)}</td><td>${esc(x.payload.reference||'')}</td><td style="text-align:right">${Number(x.payload.amount)<0?'− ':''}${money(Math.abs(Number(x.payload.amount)))}</td></tr>`).join('')}</tbody></table>`:''}
   ${p.notes?`<div class="note"><b>Notes:</b> ${esc(p.notes)}</div>`:''}
-  <div class="sign"><div>Customer signature</div><div>Authorised signature</div></div>${footer(org)}`;
+  <div class="sign"><div>Customer signature</div><div class="auth">${by?`<span class="who"><b>${esc(by)}</b><br/>${esc(at)}</span>`:''}Authorised signature</div></div>${footer(org)}`;
   finish(w,`Invoice ${p.invoiceNo}`,body);
  }catch(e:any){w.document.body.innerHTML=`<p style="color:#c53030">Could not prepare the invoice: ${esc(e.message)}</p>`;}
 }

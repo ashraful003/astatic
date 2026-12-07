@@ -7,8 +7,8 @@ export type PickedPatient={id:string;status:string;payload:Record<string,any>};
 
 // Step before "New Appointment": find the patient by name, phone or serial (patient ID).
 // An existing patient unlocks Next, which opens the appointment form filled from their record.
-export default function PatientPickModal({onCancel,onCreateNew,onNext}:{onCancel:()=>void;onCreateNew:(typed:string)=>void;onNext:(p:PickedPatient)=>void}){
- const [term,setTerm]=useState('');const [hits,setHits]=useState<PickedPatient[]|null>(null);
+export default function PatientPickModal({initial='',onCancel,onCreateNew,onNext}:{initial?:string;onCancel:()=>void;onCreateNew:(typed:string)=>void;onNext:(p:PickedPatient)=>void}){
+ const [term,setTerm]=useState(initial);const [hits,setHits]=useState<PickedPatient[]|null>(null);
  const [picked,setPicked]=useState<PickedPatient|null>(null);const [busy,setBusy]=useState(false);const [err,setErr]=useState('');
  const input=useRef<HTMLInputElement>(null);const seq=useRef(0);
 

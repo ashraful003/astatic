@@ -116,12 +116,15 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  const [form,setForm]=useState<{mode:'create'|'edit';row?:Row;values:Record<string,any>;dirty:boolean}|null>(null);
  const [detail,setDetail]=useState<Row|null>(null);
  // calendar: the appointment popup, the patient card, and checkout
- const [apPop,setApPop]=useState<Row|null>(null);const [ptCard,setPtCard]=useState<{name:string;tab?:'summary'|'financials'|'appointments'}|null>(null);const [apBusy,setApBusy]=useState(false);const [checkout,setCheckout]=useState<{id:string;row?:Row;patient:string}|null>(null);
+ const [apPop,setApPop]=useState<Row|null>(null);const [ptCard,setPtCard]=useState<{name:string;id?:string;form?:string;tab?:'summary'|'financials'|'appointments'|'consentforms'}|null>(null);
+ // ?client=<id>&card=consentforms&form=<id>: opens that client's card on the saved consent form (after submitting one)
+ useEffect(()=>{const c=sp.get('client');if(c&&sp.get('card')==='consentforms')setPtCard({name:'',id:c,tab:'consentforms',form:sp.get('form')||undefined});},[sp]);const [apBusy,setApBusy]=useState(false);const [checkout,setCheckout]=useState<{id:string;row?:Row;patient:string}|null>(null);
  const [sale,setSale]=useState<{patient?:string;preset?:{kind:'service'|'package';name:string;employee?:string}[];appointment?:string;row?:Row;invoiceId?:string}|null>(null);
  const rebookFor=(name:string)=>router.push(`/module/appointments/appointment-list?new=1&prefill=${encodeURIComponent(JSON.stringify({customer:name,patient:name}))}`);
  const rebook=(r0:Row)=>{const q=r0.payload;openForm('create',undefined,{customer:q.customer,patient:q.patient,patientId:q.patientId,phone:q.phone,age:q.age,email:q.email,area:q.area,doctor:q.doctor,service:q.service,duration:q.duration});};
  const [rxView,setRxView]=useState<{kind:'prescriptions'|'encounters';id:string}|null>(null);
- const [pickPatient,setPickPatient]=useState(false);
+ // the patient search shown before every new appointment; holds what was already chosen (slot, doctor, service, patient)
+ const [pickPatient,setPickPatient]=useState<Record<string,any>|false>(false);
  const [newRx,setNewRx]=useState<{encounter:Row|null}|null>(null);const rxForm=RX_FORM_ROLES.includes(String(user?.role));const RXK=['prescriptions','encounters'];const [related,setRelated]=useState<any>(null);const [tab,setTab]=useState<'details'|'related'|'activity'>('details');
  const [act,setAct]=useState<{action:Action;row:Row|null;ids?:string[];values:Record<string,any>}|null>(null);const [result,setResult]=useState<any>(null);const [importOpen,setImportOpen]=useState(false);
  const [menu,setMenu]=useState('');const [menuAt,setMenuAt]=useState<DOMRect|null>(null);const [busy,setBusy]=useState(false);const [formErr,setFormErr]=useState('');const [note,setNote]=useState('');
@@ -194,17 +197,17 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
 
  const opened=useRef(false);
  // embedded in Appointments → Report: the "Create Appointment" button opens the patient search, then the form, right there
- useEffect(()=>{if(!embed||!embed.open||!res||!meta.loaded)return;if(!canDo('create')){toast.push('err','No permission to create appointments');return;}if(meta.can('patients','view'))setPickPatient(true);else setForm({mode:'create',values:{},dirty:false});},[embed?.open]);
+ useEffect(()=>{if(!embed||!embed.open||!res||!meta.loaded)return;if(!canDo('create')){toast.push('err','No permission to create appointments');return;}if(meta.can('patients','view'))setPickPatient({});else setForm({mode:'create',values:{},dirty:false});},[embed?.open]);
  useEffect(()=>{if(!res||opened.current||!meta.loaded)return;
   // ?pick=1 (from Appointments → Report "Create Appointment"): start with the patient search
-  if(sp.get('pick')==='1'&&res.key==='appointments'&&canDo('create')){opened.current=true;if(meta.can('patients','view'))setPickPatient(true);else setForm({mode:'create',values:{},dirty:false});return;}
+  if(sp.get('pick')==='1'&&res.key==='appointments'&&canDo('create')){opened.current=true;if(meta.can('patients','view'))setPickPatient({});else setForm({mode:'create',values:{},dirty:false});return;}
   // ?open=<id> (from the client card → Financials → Edit Invoice): open that invoice's detail
   const oid=sp.get('open');if(oid){opened.current=true;api<Row>(`/modules/${res.key}/${oid}`).then(r=>setDetail((r as any).data||r)).catch(e=>toast.push('err',e.message));return;}
   // ?edit=<id> (from Appointments → Report): open that record in the edit form
   const eid=sp.get('edit');if(eid&&canDo('edit')){opened.current=true;api<Row>(`/modules/${res.key}/${eid}`).then(r=>openForm('edit',(r as any).data||r)).catch(e=>toast.push('err',e.message));return;}
   // ?import=1 (from Leads → ⋯ → Import): open the Excel/CSV import panel
   if(sp.get('import')==='1'&&canDo('create')){opened.current=true;setImportOpen(true);return;}
-  if((sp.get('new')==='1'||sub.openCreate)&&canDo('create')&&!res.noCreate&&res.key!=='patients'){opened.current=true;if(res.key==='invoices'){let pr:any={};try{pr=JSON.parse(sp.get('prefill')||'{}')}catch{}setSale({patient:String(pr.customer||pr.patient||'')});return;}if(res.key==='packages'||res.key==='services'){router.replace(res.key==='packages'?'/packages/new':'/services/new');return;}let pre:any={};try{pre=JSON.parse(sp.get('prefill')||'{}')}catch{}setForm({mode:'create',values:pre,dirty:false});}
+  if((sp.get('new')==='1'||sub.openCreate)&&canDo('create')&&!res.noCreate&&res.key!=='patients'){opened.current=true;if(res.key==='invoices'){let pr:any={};try{pr=JSON.parse(sp.get('prefill')||'{}')}catch{}setSale({patient:String(pr.customer||pr.patient||'')});return;}if(res.key==='packages'||res.key==='services'){router.replace(res.key==='packages'?'/packages/new':'/services/new');return;}let pre:any={};try{pre=JSON.parse(sp.get('prefill')||'{}')}catch{}if(res.key==='appointments'){openForm('create',undefined,pre);return;}setForm({mode:'create',values:pre,dirty:false});}
  },[res,meta.loaded]);
  useEffect(()=>{if(!detail||!res){setRelated(null);return;}setTab('details');api(`/modules/${res.key}/${detail.id}/related`).then(setRelated).catch(()=>setRelated({groups:[]}))},[detail?.id]);
 
@@ -255,14 +258,16 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
   router.push(`/module/${modKey}/${target}${params.toString()?`?${params}`:''}`);
  };
  // a doctor books only into their own diary: the doctor is fixed to them
- const openForm=(mode:'create'|'edit',row?:Row,preset:Record<string,any>={})=>{if(res?.key==='packages'||res?.key==='services'){const base=res.key==='packages'?'/packages/new':'/services/new';router.push(mode==='edit'&&row?`${base}?id=${row.id}`:base);return;}setFormErr('');const own=mode==='create'&&res?.key==='appointments'&&user?.role==='doctor'&&user?.name?{doctor:String(user.name)}:{};setForm({mode,row,values:mode==='edit'&&row?{...row.payload}:{...preset,...own},dirty:false});};
+ // a new appointment always starts with the patient search (Search by Name/Phone/Serial → Next / Create New)
+ const openForm=(mode:'create'|'edit',row?:Row,preset:Record<string,any>={})=>{if(mode==='create'&&res?.key==='appointments'&&meta.can('patients','view')){setForm(null);setPickPatient({...preset});return;}openFormNow(mode,row,preset);};
+ const openFormNow=(mode:'create'|'edit',row?:Row,preset:Record<string,any>={})=>{if(res?.key==='packages'||res?.key==='services'){const base=res.key==='packages'?'/packages/new':'/services/new';router.push(mode==='edit'&&row?`${base}?id=${row.id}`:base);return;}setFormErr('');const own=mode==='create'&&res?.key==='appointments'&&user?.role==='doctor'&&user?.name?{doctor:String(user.name)}:{};setForm({mode,row,values:mode==='edit'&&row?{...row.payload}:{...preset,...own},dirty:false});};
  const startAction=(a:Action,row:Row|null,ids?:string[])=>{
   if(a.client==='create'&&res?.key==='invoices'&&!row){setSale({});return;}
   setMenu('');setFormErr('');
   if(a.client==='create'&&res.key==='prescriptions'&&rxForm){setNewRx({encounter:null});return;}
   if(res.key==='encounters'&&a.key==='add_prescription'&&row&&rxForm){setNewRx({encounter:row});return;}
   // New Appointment: find the existing patient first (name / phone / serial), then book from their record
-  if(a.client==='create'&&res.key==='appointments'&&!a.preset&&meta.can('patients','view')){setPickPatient(true);return;}
+  if(a.client==='create'&&res.key==='appointments'&&meta.can('patients','view')){setPickPatient({...(a.preset||{})});return;}
   if(a.client==='create'){openForm('create',undefined,a.preset||{});return;}
   if(a.client==='export'){exportAll(`revere-${res.key}${a.key==='export_stock'?'-stock':''}.csv`);return;}
   if(a.client==='print'){if(row&&RXK.includes(res.key)){setRxView({kind:res.key as any,id:row.id});return;}if(row&&res.key==='invoices')printInvoice(row);else if(row&&(res.key==='payments'))printReceipt(row);else if(row&&res.key==='appointments')printAppointmentSlip(row,null,user?.email);else if(row)printRecord(res,row,user?.email);else window.print();return;}
@@ -1588,7 +1593,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
    {res.lockedStatuses?.includes(form.row?.status||'')&&<p className='text-xs text-amber-700 mt-3'>This record is locked ({pretty(form.row!.status)}). Use the adjustment/amendment actions for changes.</p>}
    {formErr&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-2 mt-4'>{formErr}</p>}
    {apNew?<div className='grid grid-cols-2 md:grid-cols-4 mt-7 rounded-lg overflow-hidden shadow-sm divide-x divide-white/30 text-white text-[14px] font-medium'>
-     <button type='button' disabled={busy} className='py-2.5 px-3 bg-[#1976D2] hover:bg-[#1565C0] disabled:opacity-60' onClick={()=>{if(form?.dirty&&!confirm('Discard unsaved changes?'))return;const wasNew=form?.mode==='create';setForm(null);if(wasNew&&sp.get('from')!=='report')setPickPatient(true);else fromReport();}}>Back</button>
+     <button type='button' disabled={busy} className='py-2.5 px-3 bg-[#1976D2] hover:bg-[#1565C0] disabled:opacity-60' onClick={()=>{if(form?.dirty&&!confirm('Discard unsaved changes?'))return;const wasNew=form?.mode==='create';setForm(null);if(wasNew&&sp.get('from')!=='report')setPickPatient({});else fromReport();}}>Back</button>
      <button type='submit' disabled={busy} className='py-2.5 px-3 bg-[#1976D2] hover:bg-[#1565C0] disabled:opacity-60' onClick={e=>saveForm(e,'confirm')}>{busy?'Saving…':'Confirm'}</button>
      <button type='button' disabled={busy} className='py-2.5 px-3 bg-[#1976D2] hover:bg-[#1565C0] disabled:opacity-60' onClick={e=>saveForm(e,'print')}>Confirm &amp; Print Slip</button>
      <button type='button' disabled={busy} className='py-2.5 px-3 bg-[#1565C0] hover:bg-[#0D47A1] disabled:opacity-60' onClick={e=>saveForm(e,'sms')}>Confirm &amp; Send SMS</button></div>
@@ -1612,16 +1617,16 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
      if(open)setCheckout({id:open.id,row:r0,patient:nm});else setSale({patient:nm,preset:r0.payload.service?[{kind:'service',name:String(r0.payload.service),employee:String(r0.payload.doctor||'')}]:[],appointment:r0.id,row:r0});}catch(e:any){toast.push('err',e.message);}finally{setApBusy(false);}}}/>}
  {sale&&<NewSale patient={sale.patient} preset={sale.preset} appointment={sale.appointment} invoiceId={sale.invoiceId} onClose={()=>setSale(null)} onDone={id=>{const s0=sale;setSale(null);setCheckout({id,row:s0.row,patient:s0.patient||''});bump();}}/>}
  {checkout&&<CheckoutSheet key={checkout.id+(sale?'e':'')} invoiceId={checkout.id} patient={checkout.patient} onClose={()=>{setCheckout(null);bump();}} onRebook={()=>{const c0=checkout;setCheckout(null);if(c0.row)rebook(c0.row);else rebookFor(c0.patient);}} onOpenInvoice={no=>router.push(`/module/invoices/invoice-list?q=${encodeURIComponent(no)}`)} onEditItems={()=>{const c0=checkout;setCheckout(null);setSale({patient:c0.patient,invoiceId:c0.id,row:c0.row});}}/>}
- {ptCard&&<PatientCard name={ptCard.name} initialTab={ptCard.tab} onClose={()=>setPtCard(null)}
+ {ptCard&&<PatientCard key={(ptCard.id||ptCard.name)+(ptCard.form||'')} name={ptCard.name} id={ptCard.id} formId={ptCard.form} initialTab={ptCard.tab} onClose={()=>{setPtCard(null);if(sp.get('client'))router.replace(window.location.pathname);}}
    onRaiseInvoice={async list=>{const a0=list[0];const nm=String(a0.customer||a0.patient||ptCard.name);try{const l:any=await api(`/modules/invoices?q=${encodeURIComponent(nm)}&limit=200`);const mine=(l.data||[]).filter((i:Row)=>list.some(a=>String(i.payload.appointment||'')===a.id)&&i.status!=='cancelled');const open=mine.find((i:Row)=>!['paid','refunded'].includes(i.status));
      setPtCard(null);if(open)setCheckout({id:open.id,patient:nm});else if(mine[0])router.push(`/module/invoices/invoice-list?q=${encodeURIComponent(String(mine[0].payload.invoiceNo||''))}`);else setSale({patient:nm,preset:list.filter(a=>a.service).map(a=>({kind:'service' as const,name:String(a.service),employee:String(a.doctor||'')})),appointment:a0.id});}catch(e:any){toast.push('err',e.message);}}}
    onRebookAppt={a=>{setPtCard(null);router.push(`/module/appointments/appointment-list?new=1&prefill=${encodeURIComponent(JSON.stringify({customer:a.customer,patient:a.patient||a.customer,patientId:a.patientId||'',phone:a.phone||'',email:a.email||'',age:a.age??'',doctor:a.doctor||'',service:a.service||'',duration:a.duration||''}))}`);}} onSale={meta.can('invoices','create')?()=>{const nm=ptCard.name;setPtCard(null);setSale({patient:nm});}:undefined} onEdit={canDo('edit')&&res?.key==='patients'?()=>{const r0=rowsRaw.find(x=>String(x.payload.name)===ptCard.name);if(r0){setPtCard(null);openForm('edit',r0);}}:undefined}/>}
- {pickPatient&&<PatientPickModal onCancel={()=>setPickPatient(false)}
-   onCreateNew={typed=>{setPickPatient(false);openForm('create',undefined,!typed?{}:/[a-z]/i.test(typed)?{customer:typed}:/^[+\d][\d\s\-()]{5,19}$/.test(typed)?{phone:typed}:{});}}
-   onNext={p=>{setPickPatient(false);const x=p.payload;const n=String(x.name||'');const doc=String(x.assignedDoctor||'');
+ {pickPatient&&<PatientPickModal initial={String(pickPatient.patientId||pickPatient.customer||pickPatient.patient||pickPatient.phone||'')} onCancel={()=>setPickPatient(false)}
+   onCreateNew={typed=>{const pre=pickPatient||{};setPickPatient(false);openFormNow('create',undefined,{...pre,...(!typed?{}:/[a-z]/i.test(typed)?{customer:typed}:/^[+\d][\d\s\-()]{5,19}$/.test(typed)?{phone:typed}:{})});}}
+   onNext={p=>{const pre=pickPatient||{};setPickPatient(false);const x=p.payload;const n=String(x.name||'');const doc=String(x.assignedDoctor||'');
     const dob=new Date(String(x.dateOfBirth||''));const now=new Date();
     const age=isNaN(+dob)?(x.age===''||x.age==null?'':Number(x.age)):now.getFullYear()-dob.getFullYear()-(now<new Date(now.getFullYear(),dob.getMonth(),dob.getDate())?1:0);
-    openForm('create',undefined,{customer:n,patientId:String(x.patientCode||''),age:age===''||age<0?'':age,phone:String(x.phone||''),area:areaFrom(String(x.address||'')),email:String(x.email||''),...(doc?{doctor:doc}:{}),notes:[x.allergies&&`Allergies: ${p.payload.allergies}`,p.payload.alerts&&`Alerts: ${p.payload.alerts}`].filter(Boolean).join('\n')});}}/>}
+    openFormNow('create',undefined,{...pre,patient:n,customer:n,patientId:String(x.patientCode||''),age:age===''||age<0?'':age,phone:String(x.phone||''),area:areaFrom(String(x.address||'')),email:String(x.email||''),...(doc&&!pre.doctor?{doctor:doc}:{}),notes:[x.allergies&&`Allergies: ${p.payload.allergies}`,p.payload.alerts&&`Alerts: ${p.payload.alerts}`].filter(Boolean).join('\n')});}}/>}
  {newRx&&<NewRxModal encounter={newRx.encounter} onClose={()=>setNewRx(null)} onSaved={()=>bump()}/>}
  {importOpen&&<Modal title={`Import ${res.label}`} eyebrow='Excel / CSV upload' wide onClose={()=>setImportOpen(false)}><ImportPanel res={res} onDone={()=>{setImportOpen(false);bump()}}/></Modal>}
 

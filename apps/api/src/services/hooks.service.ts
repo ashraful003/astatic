@@ -180,6 +180,10 @@ async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ct
  if(!override&&p.customer){const mine=await findAll('appointments',r=>r.id!==old?.id&&ACTIVE_APPT.includes(r.status)&&same(r.payload.customer,p.customer));
   const clash=mine.find(o=>{const s0=Date.parse(o.payload.dateTime),e0=s0+(Number(o.payload.duration)||30)*6e4;return start<e0&&s0<end;});
   if(clash)throw new HttpError(409,`${p.customer} already has an appointment at ${String(clash.payload.dateTime).replace('T',' ')}${clash.payload.doctor?` with ${clash.payload.doctor}`:''}. One person cannot be in two places at once.`);}
+ // a client may see the same doctor only once a day (another time is fine with a different doctor)
+ if(p.customer&&p.doctor){const d=String(p.dateTime).slice(0,10);
+  const twice=await find('appointments',r=>r.id!==old?.id&&ACTIVE_APPT.includes(r.status)&&same(r.payload.doctor,p.doctor)&&String(r.payload.dateTime||'').slice(0,10)===d&&(p.patientId&&r.payload.patientId?same(r.payload.patientId,p.patientId):same(r.payload.customer,p.customer)));
+  if(twice)throw new HttpError(409,`${p.customer} already has an appointment with ${p.doctor} on ${d} at ${String(twice.payload.dateTime).slice(11,16)}. A client can book the same doctor only once a day — pick another day or another doctor.`);}
  if(!override&&p.doctor){
   const dow=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(String(p.dateTime).slice(0,10)+'T00:00').getDay()];
   const rows=await findAll('schedules',r=>r.status==='active'&&r.payload.type==='available'&&same(r.payload.doctor,p.doctor)&&(r.payload.day||!r.payload.dateFrom||(String(r.payload.dateFrom)<=String(p.dateTime).slice(0,10)&&String(p.dateTime).slice(0,10)<=String(r.payload.dateTo||r.payload.dateFrom))));
