@@ -6,6 +6,7 @@ import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {Gift,CreditCard,Activity,Clock3,FlaskConical,Pill,RefreshCw,TrendingUp,BadgeCheck,Package,AlertTriangle,ArrowDown,ArrowUp,Bell,CalendarDays,CalendarPlus,ChevronDown,ChevronLeft,ChevronRight,ClipboardList,Copy,ExternalLink,FileText,GripVertical,HeartPulse,LayoutGrid,Leaf,Mail,MessageSquare,Minimize2,MoreHorizontal,Pencil,PhoneCall,Plus,Receipt,Send,ShieldCheck,SlidersHorizontal,Sparkles,StickyNote,Stethoscope,User,Users,X} from 'lucide-react';
 import {useAuth} from '../AuthProvider';
+import VipBadge from '../VipBadge';
 import {useMeta} from '@/lib/meta';
 import {api} from '@/lib/api';
 import {money,fmtDate,pretty,tone} from '@/lib/format';
@@ -186,6 +187,9 @@ export default function PatientCard({name,id,formId,initialTab='summary',onClose
     <div className='px-5 pb-4 pt-2 text-center'>
      <div className='relative mx-auto grid h-[118px] w-[118px] place-items-center rounded-full bg-[#28393F] text-[38px] font-semibold text-white'>{initials(nm)}<span className='absolute right-1 top-3 h-4 w-4 rounded-full bg-[#29B1DF] ring-[3px] ring-white'/><button type='button' aria-label='Add a payment card' title='Payment cards' onClick={()=>setCdlg('card')} className='absolute bottom-3 right-0 grid h-6 w-6 place-items-center rounded-full bg-white text-[#29B1DF] ring-1 ring-slate-200 hover:bg-sky-50'><CreditCard size={12}/></button></div>
      <p className='mt-3 text-[18px] font-semibold text-slate-900'>{nm}</p>
+     {p.vip&&<p className='mt-1'><VipBadge reason={p.vipReason}/><span className='mt-1 block text-[12px] text-slate-500'>{p.vipReason}</span></p>}
+     {p.id&&['super_admin','clinic_admin','branch_manager'].includes(String(user?.role))&&(!p.vip||p.vipManual)&&<button type='button' className='mt-1 text-[12px] font-semibold text-[#1976D2] hover:underline'
+      onClick={async()=>{try{const r:any=await api(`/modules/patients/${p.id}/actions/toggle_vip`,{method:'POST',body:'{}'});toast.push('ok',r.message);await load();}catch(e:any){toast.push('err',e.message);}}}>{p.vipManual?'Remove manual VIP':'Add as VIP by hand'}</button>}
      <p className='mt-1 text-[12.5px] text-slate-500'>{[p.gender,p.patientCode&&`ID ${p.patientCode}`].filter(Boolean).join(' · ')}</p>
      <p className='mt-1 inline-flex items-center gap-1.5 text-[13px] font-medium capitalize text-slate-700'><span className={`h-2 w-2 rounded-full ${(p.status||'active')==='active'?'bg-green-500':'bg-slate-400'}`}/>{pretty(p.status||'active')}</p>
     </div>

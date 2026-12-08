@@ -24,6 +24,7 @@ const skip=new Set(['roles','users']); void skip;
 
 function generic(f:FieldDef,i:number,key:string):any{
  const k=f.key;const lk=k.toLowerCase();
+ if(lk==='vip'||lk==='vipmanual')return false; // worked out from visits and spend, never seeded
  switch(f.type){
   case 'select':return pick(f.options||[''],i);
   case 'boolean':return i%3!==0;

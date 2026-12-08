@@ -10,6 +10,9 @@ app.listen(port,()=>{console.log(`Revere API listening on :${port}`);
  if(process.env.NODE_ENV!=='test'){const run=()=>import('./services/reorder.service').then(m=>m.runAuto()).then(r=>{if(r.some(x=>x.status!=='skipped'))console.log('[reorder]',JSON.stringify(r));}).catch(e=>console.error('[reorder] check failed',e?.message||e));
   setTimeout(run,60_000);setInterval(run,30*60_000);
   const due=()=>import('./services/scheduled.service').then(m=>m.runDue()).then(r=>{if(r.length)console.log('[scheduled reports]',JSON.stringify(r));}).catch(e=>console.error('[scheduled reports] check failed',e?.message||e));
-  setTimeout(due,90_000);setInterval(due,10*60_000);}
+  setTimeout(due,90_000);setInterval(due,10*60_000);
+  // VIP also lapses with time, so check regularly as well as after changes
+  const vip=()=>import('./services/vip.service').then(m=>m.syncVip()).then(n=>{if(n)console.log(`[vip] updated ${n} records`);}).catch(e=>console.error('[vip] check failed',e?.message||e));
+  setTimeout(vip,5_000);setInterval(vip,60*60_000);}
 });
 })();

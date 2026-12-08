@@ -344,7 +344,9 @@ H['customers.add_feedback']=async({rec,input,actor})=>{
  const r=Number(input.rating);if(r<1||r>5)throw new HttpError(400,'Rating must be between 1 and 5');
  const f=await sys('feedback',{customer:rec.payload.name,rating:r,comment:input.comment||'',branch:rec.branch_id||''},'new',actor);return {created:[link(f)],activity:['Feedback added',`${r}/5`]};
 };
-H['customers.toggle_vip']=async({rec})=>({patch:{vip:!rec.payload.vip},activity:['VIP',!rec.payload.vip?'Marked VIP':'VIP removed']});
+// VIP is automatic (vip.service); an admin can also add someone by hand, and take that back
+const toggleVip=async({rec}:{rec:Row})=>{const on=!rec.payload.vipManual;return {patch:{vipManual:on,vip:on,vipReason:on?'Added by an admin':''},activity:['VIP',on?'Added by hand':'Manual VIP removed'] as [string,string],message:on?'Marked as VIP':'Manual VIP removed. They stay VIP only if they meet the limits.'};};
+H['customers.toggle_vip']=toggleVip;H['patients.toggle_vip']=toggleVip;
 H['customers.merge']=async({rec,input,actor})=>{
  const t=await find('customers',r=>r.id!==rec.id&&r.status!=='merged'&&(same(r.payload.name,input.targetCustomer)||r.id===input.targetCustomer||normalizePhone(r.payload.phone)===normalizePhone(input.targetCustomer)));
  if(!t)throw new HttpError(404,`Target customer "${input.targetCustomer}" not found`);
