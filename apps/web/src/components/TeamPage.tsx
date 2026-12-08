@@ -88,8 +88,6 @@ export default function TeamPage(){
  const go=(p:string)=>router.push(p);
 
  return <div>
-  {!uid&&!['schedule','team'].includes(tab)&&<nav className='mb-5 flex flex-wrap gap-2' aria-label='Team sections'>{[['team','Team','/team'],['schedule','Schedule','/team?tab=schedule'],['timesheets','Timesheets','/team?tab=timesheets'],['leave','Leave Tracker','/team?tab=leave']].map(([k,l,h])=><Link key={k} href={h} aria-current={tab===k?'page':undefined} className={`rounded-full px-4 py-2 text-[14px] font-medium ${tab===k?'bg-[#0F1E3D] text-white':'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>{l}</Link>)}
-   <Link href='/module/reports/reports?r=fin-doctor-commission' className='rounded-full border border-slate-200 bg-white px-4 py-2 text-[14px] font-medium text-slate-700 hover:bg-slate-50'>Commissions</Link></nav>}
   {err&&<p role='alert' className='mb-4 rounded-xl bg-red-50 px-4 py-3 text-[14px] text-red-700'>{err}</p>}
   {!d?(!err&&<div className='h-96 animate-pulse rounded-2xl bg-white'/>)
   :tab==='schedule'&&!uid?<TeamSchedule/>

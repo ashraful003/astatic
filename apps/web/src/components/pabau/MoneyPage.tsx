@@ -3,14 +3,15 @@
 import React,{useMemo,useState} from 'react';
 import Link from 'next/link';
 import {useRouter,useSearchParams} from 'next/navigation';
-import {Download,Link2,ArrowDownUp,CalendarDays,ChevronDown,Search,Users as UsersIcon,Wallet as WalletIcon,X as XIcon} from 'lucide-react';
+import {Download,Share2,Copy,Mail,MessageCircle,Smartphone,ArrowDownUp,CalendarDays,ChevronDown,Search,Users as UsersIcon,Wallet as WalletIcon,X as XIcon} from 'lucide-react';
 import {api} from '@/lib/api';
 import {downloadCsv,fmtDate,money,pretty} from '@/lib/format';
+import InvoicePopup from '../InvoicePopup';
 import {useMeta,Row} from '@/lib/meta';
 import {useToast} from '../ui';
 import {Badge,Btn,Card,Empty,Loading,PageHead,PERIODS,Pick,SearchBox,Stat,Tabs,dateOnly,inPeriod,monthStart,todayStr,useRows} from './kit';
 
-const TABS=[{key:'overview',label:'Overview'},{key:'invoices',label:'Invoices'},{key:'payments',label:'Payments'},{key:'sales',label:'Sales history'},{key:'appointments',label:'Appointments'},{key:'links',label:'Payment links'}];
+const TABS=[{key:'overview',label:'Overview'},{key:'invoices',label:'Invoices'},{key:'payments',label:'Payments'},{key:'sales',label:'Sales history'},{key:'links',label:'Payment links'}];
 const BILLABLE=(s:string)=>!['draft','cancelled'].includes(s);
 const num=(v:any)=>Number(v)||0;
 const tone=(s:string):'good'|'warn'|'bad'|'info'|'neutral'=>['paid','verified','completed'].includes(s)?'good':['overdue','failed','voided','refunded','cancelled'].includes(s)?'bad':['partially_paid','pending','finalized'].includes(s)?'warn':'neutral';
@@ -34,9 +35,9 @@ export default function MoneyPage(){
  const setTab=(k:string)=>router.replace(`/money?tab=${k}`);
  const [period,setPeriod]=useState('30');const [q,setQ]=useState('');const [status,setStatus]=useState('all');const [method,setMethod]=useState('all');const [itemType,setItemType]=useState('all');
  const [wallet,setWallet]=useState(false);
+ const [share,setShare]=useState<Share|null>(null);
  const [sort,setSort]=useState<{k:string;dir:1|-1}>({k:'date',dir:-1});
  const inv=useRows('invoices',{limit:1000,sort:'created_at'});const pay=useRows('payments',{limit:1000,sort:'created_at'});
- const apt=useRows('appointments',{limit:1000,sort:'created_at'});
  const loading=inv.loading||pay.loading;
 
  const invoices=inv.rows;const payments=pay.rows;
@@ -58,13 +59,10 @@ export default function MoneyPage(){
  const sales=useMemo(()=>{const w=q.trim().toLowerCase();const out:any[]=[];
   for(const r of invoices)if(BILLABLE(r.status)&&inPeriod(r.payload.issueDate,period))for(const l of r.payload.lines||[])out.push({id:r.id,invoiceNo:r.payload.invoiceNo,customer:r.payload.customer,date:dateOnly(r.payload.issueDate),item:l.description,type:l.itemType||'service',qty:num(l.quantity),amount:num(l.amount),seller:r.payload.salesperson});
   return sorter(out.filter(s=>(itemType==='all'||s.type===itemType)&&(!w||`${s.item} ${s.customer} ${s.invoiceNo}`.toLowerCase().includes(w))),(r:any,k)=>k==='amount'?r.amount:k==='client'?r.customer:k==='item'?r.item:r.date);},[invoices,period,itemType,q,sort]);
- const apptRows=useMemo(()=>{const w=q.trim().toLowerCase();const byAppt=new Map<string,Row>();for(const r of invoices)if(r.payload.appointmentId)byAppt.set(String(r.payload.appointmentId),r);
-  const l=apt.rows.filter(r=>inPeriod(r.payload.dateTime,period)&&(status==='all'||r.status===status)&&(!w||`${r.payload.customer} ${r.payload.service} ${r.payload.doctor}`.toLowerCase().includes(w))).map(r=>({r,inv:byAppt.get(r.id)}));
-  return sorter(l,(x,k)=>k==='client'?String(x.r.payload.customer):k==='service'?String(x.r.payload.service):dateOnly(x.r.payload.dateTime));},[apt.rows,invoices,period,status,q,sort]);
  const links=useMemo(()=>{const w=q.trim().toLowerCase();return open.filter(r=>!w||`${r.payload.invoiceNo} ${r.payload.customer}`.toLowerCase().includes(w));},[open,q]);
 
- const makeLink=async(r:Row)=>{try{const d:any=await api(`/modules/invoices/${r.id}/pay-link`,{method:'POST',body:JSON.stringify({})});const url=d.url||d.link||(d.token?`${location.origin}/pay/${d.token}`:'');
-  if(!url)throw new Error('The server did not return a link');await navigator.clipboard?.writeText(url).catch(()=>{});toast.push('ok','Payment link copied to the clipboard');}catch(e:any){toast.push('err',e.message);}};
+ const shareLink=async(r:Row)=>{try{const [d,org]=await Promise.all([api<any>(`/modules/invoices/${r.id}/pay-link`,{method:'POST',body:JSON.stringify({})}),api<any>('/system/org').catch(()=>({}))]);
+  setShare({url:d.url,phone:d.phone||'',email:d.email||'',customer:String(r.payload.customer||''),invoiceNo:String(r.payload.invoiceNo),balance:num(r.payload.balance),clinic:org.org_name||'our clinic'});}catch(e:any){toast.push('err',e.message);}};
  const exportCsv=()=>{
   if(tab==='invoices')downloadCsv('invoices',[{key:'invoiceNo',label:'Invoice'},{key:'customer',label:'Client'},{key:'issueDate',label:'Date'},{key:'total',label:'Total'},{key:'paid',label:'Paid'},{key:'balance',label:'Balance'},{key:'status',label:'Status'}],invList.map(r=>({...r.payload,status:r.status})));
   else if(tab==='payments')downloadCsv('payments',[{key:'receiptNo',label:'Receipt'},{key:'invoiceNo',label:'Invoice'},{key:'customer',label:'Client'},{key:'method',label:'Method'},{key:'amount',label:'Amount'},{key:'paidAt',label:'Paid at'},{key:'status',label:'Status'}],payList.map(r=>({...r.payload,status:r.status})));
@@ -78,21 +76,21 @@ export default function MoneyPage(){
  const Wrap=({cols,children,empty}:{cols:any[];children:React.ReactNode;empty:boolean})=><div className='overflow-x-auto'><table className='w-full min-w-[760px]'><Head cols={cols}/><tbody className='divide-y divide-slate-100'>{children}</tbody></table>{empty&&<Empty title='Nothing to show' sub='Try a different period, or clear the search and filters.'/>}</div>;
 
  return <div>
-  <PageHead title='Money' sub='Invoices, payments, sales and appointments, all in one place.'>
+  <PageHead title='Money' sub='Invoices, payments and sales, all in one place.'>
    {meta.can('refunds','view')&&<Link href='/module/invoices/refund-requests' className='inline-flex h-10 items-center rounded-full border border-slate-200 bg-white px-4 text-[14px] font-semibold text-slate-800 shadow-sm hover:bg-slate-50'>Disputes</Link>}
    {meta.can('payments','view')&&<button type='button' onClick={()=>setWallet(true)} className='inline-flex h-10 items-center gap-2 rounded-full bg-[#141B34] px-4 text-[14px] font-semibold text-white hover:bg-[#1F2847]'><WalletIcon size={15}/>Open wallet<span className='h-4 w-7 rounded-full bg-amber-400'/></button>}
    {canExport&&tab!=='payments'&&<Btn onClick={exportCsv}><Download size={15}/>Export CSV</Btn>}
    {meta.can('invoices','create')&&<Link href='/module/invoices/invoice-list?new=1'><Btn kind='primary'>New sale</Btn></Link>}
   </PageHead>
   <Tabs items={TABS.map(t=>({...t,count:t.key==='invoices'?inv.total:t.key==='payments'?pay.total:t.key==='links'?open.length:undefined}))} value={tab} onChange={setTab}/>
+  {share&&<ShareModal share={share} onClose={()=>setShare(null)}/>}
   {wallet&&<WalletModal payments={payments} onClose={()=>setWallet(false)}/>}
   {tab!=='payments'&&<div className='mt-5 flex flex-wrap items-center gap-3'>
-   {tab!=='overview'&&<SearchBox className='w-full sm:w-72' value={q} onChange={setQ} placeholder={tab==='sales'?'Search item, client or invoice':tab==='appointments'?'Search client, service or doctor':'Search invoice, client or receipt'}/>}
+   {tab!=='overview'&&<SearchBox className='w-full sm:w-72' value={q} onChange={setQ} placeholder={tab==='sales'?'Search item, client or invoice':'Search invoice, client or receipt'}/>}
    {showPeriod&&<Pick label='Period' value={period} onChange={setPeriod} options={PERIODS}/>}
    {tab==='invoices'&&<Pick label='Status' value={status} onChange={setStatus} options={[{key:'all',label:'All statuses'},...['draft','finalized','partially_paid','paid','overdue','refunded','cancelled'].map(s=>({key:s,label:pretty(s)}))]}/>}
    {tab==='payments'&&<><Pick label='Method' value={method} onChange={setMethod} options={[{key:'all',label:'All methods'},...['cash','bank_transfer','bkash','nagad','card','online_gateway'].map(s=>({key:s,label:pretty(s)}))]}/><Pick label='Status' value={status} onChange={setStatus} options={[{key:'all',label:'All statuses'},...['pending','verified','failed','refunded','voided'].map(s=>({key:s,label:s}))]}/></>}
    {tab==='sales'&&<Pick label='Type' value={itemType} onChange={setItemType} options={[{key:'all',label:'All items'},{key:'service',label:'Services'},{key:'product',label:'Products'},{key:'package',label:'Packages'}]}/>}
-   {tab==='appointments'&&<Pick label='Status' value={status} onChange={setStatus} options={[{key:'all',label:'All statuses'},...['confirmed','checked_in','in_progress','completed','cancelled','no_show'].map(s=>({key:s,label:pretty(s)}))]}/>}
   </div>}
 
   <div className='mt-4'>
@@ -118,15 +116,13 @@ export default function MoneyPage(){
   :tab==='invoices'?<Card><Wrap empty={!invList.length} cols={[th('Invoice','no'),th('Client','client'),th('Date','date'),th('Total','total',true),{label:'Paid',right:true},th('Balance','balance',true),{label:'Status'}]}>
     {invList.slice(0,200).map(r=><tr key={r.id} className='hover:bg-slate-50/70'><Td strong><Link className='text-[#1976D2] hover:underline' href={`/module/invoices/invoice-list?q=${encodeURIComponent(r.payload.invoiceNo)}`}>{r.payload.invoiceNo}</Link></Td><Td>{r.payload.customer}</Td><Td>{fmtDate(r.payload.issueDate)}</Td><Td right strong>{money(r.payload.total)}</Td><Td right>{money(r.payload.paid)}</Td><Td right>{num(r.payload.balance)>0?<b className='text-red-600'>{money(r.payload.balance)}</b>:money(0)}</Td><Td><Badge tone={tone(r.status)}>{pretty(r.status)}</Badge></Td></tr>)}</Wrap>
     {invList.length>200&&<p className='border-t border-slate-100 p-3 text-center text-[12.5px] text-slate-500'>Showing the first 200 of {invList.length}. Narrow the period or search to see the rest.</p>}</Card>
-  :tab==='payments'?<PaymentsPanel rows={payments} canExport={meta.can('invoices','export')}/>
+  :tab==='payments'?<PaymentsPanel rows={payments} invoices={invoices} canExport={meta.can('invoices','export')}/>
   :tab==='sales'?<Card><Wrap empty={!sales.length} cols={[th('Date','date'),{label:'Invoice'},th('Client','client'),th('Item','item'),{label:'Type'},{label:'Qty',right:true},th('Amount','amount',true)]}>
     {sales.slice(0,300).map((s,i)=><tr key={`${s.id}-${i}`} className='hover:bg-slate-50/70'><Td>{fmtDate(s.date)}</Td><Td>{s.invoiceNo}</Td><Td>{s.customer}</Td><Td strong>{s.item}</Td><Td><span className='capitalize'>{s.type}</span></Td><Td right>{s.qty}</Td><Td right strong>{money(s.amount)}</Td></tr>)}</Wrap>
     {sales.length>0&&<div className='flex justify-between border-t border-slate-100 px-4 py-3 text-[13px]'><span className='text-slate-500'>{sales.length} lines</span><b>{money(sales.reduce((a,s)=>a+s.amount,0))}</b></div>}</Card>
-  :tab==='appointments'?<Card>{apt.loading?<Loading/>:<Wrap empty={!apptRows.length} cols={[th('Date','date'),th('Client','client'),th('Service','service'),{label:'Doctor'},{label:'Invoice'},{label:'Balance',right:true},{label:'Status'}]}>
-    {apptRows.slice(0,200).map(({r,inv:i})=><tr key={r.id} className='hover:bg-slate-50/70'><Td>{fmtDate(r.payload.dateTime)}</Td><Td strong>{r.payload.customer}</Td><Td>{r.payload.service}</Td><Td>{r.payload.doctor||'—'}</Td><Td>{i?<Link className='text-[#1976D2] hover:underline' href={`/module/invoices/invoice-list?q=${encodeURIComponent(i.payload.invoiceNo)}`}>{i.payload.invoiceNo}</Link>:<span className='text-slate-400'>Not billed</span>}</Td><Td right>{i?(num(i.payload.balance)>0?<b className='text-red-600'>{money(i.payload.balance)}</b>:money(0)):'—'}</Td><Td><Badge tone={tone(r.status)}>{pretty(r.status)}</Badge></Td></tr>)}</Wrap>}</Card>
   :<Card><Wrap empty={!links.length} cols={[{label:'Invoice'},{label:'Client'},{label:'Due'},{label:'Balance',right:true},{label:'Status'},{label:'Link',right:true}]}>
     {links.slice(0,200).map(r=><tr key={r.id} className='hover:bg-slate-50/70'><Td strong>{r.payload.invoiceNo}</Td><Td>{r.payload.customer}</Td><Td>{fmtDate(r.payload.dueDate)}</Td><Td right strong>{money(r.payload.balance)}</Td><Td><Badge tone={tone(r.status)}>{pretty(r.status)}</Badge></Td>
-     <Td right>{meta.can('invoices','edit')?<Btn onClick={()=>makeLink(r)}><Link2 size={14}/>Copy link</Btn>:<span className='text-slate-400'>—</span>}</Td></tr>)}</Wrap></Card>}
+     <Td right>{meta.can('invoices','edit')?<Btn onClick={()=>shareLink(r)}><Share2 size={14}/>Share link</Btn>:<span className='text-slate-400'>—</span>}</Td></tr>)}</Wrap></Card>}
   </div>
  </div>;
 }
@@ -139,7 +135,8 @@ function ChipSel({icon,label,value,onChange,options}:{icon?:React.ReactNode;labe
  return <label className={`relative inline-flex h-10 items-center gap-2 rounded-full border pl-1.5 pr-8 text-[14px] ${value?'border-[#1976D2] text-[#1976D2]':'border-slate-200 text-slate-800'}`}>{icon&&<span className='grid h-7 w-7 place-items-center rounded-full bg-[#1F2433] text-white'>{icon}</span>}<span className={icon?'':'pl-2.5'}>{value||label}</span><ChevronDown size={15} className='pointer-events-none absolute right-2.5 text-slate-500'/>
   <select aria-label={label} value={value} onChange={e=>onChange(e.target.value)} className='absolute inset-0 cursor-pointer opacity-0'><option value=''>All {label.toLowerCase()}</option>{options.map(o=><option key={o} value={o}>{o}</option>)}</select></label>;
 }
-function PaymentsPanel({rows,canExport}:{rows:Row[];canExport:boolean}){
+function PaymentsPanel({rows,invoices,canExport}:{rows:Row[];invoices:Row[];canExport:boolean}){
+ const [view,setView]=useState<Row|null>(null);
  const [period,setPeriod]=useState('month');const [status,setStatus]=useState('all');const [q,setQ]=useState('');
  const [client,setClient]=useState('');const [team,setTeam]=useState('');const [type,setType]=useState('');const [prov,setProv]=useState('');
  const [sk,setSk]=useState('paidAt');const [dir,setDir]=useState<1|-1>(-1);const [cols,setCols]=useState(false);const [hide,setHide]=useState<string[]>(['provider']);
@@ -156,7 +153,7 @@ function PaymentsPanel({rows,canExport}:{rows:Row[];canExport:boolean}){
  const picked=list.filter(r=>sel[r.id]);
  const cell=(r:Row,k:string)=>{const p=r.payload;switch(k){
   case 'receiptNo':return <span className='text-slate-800'>{p.receiptNo}</span>;
-  case 'invoiceNo':return p.invoiceNo?<Link className='text-slate-800 hover:text-[#1976D2] hover:underline' href={`/module/invoices/invoice-list?q=${encodeURIComponent(p.invoiceNo)}`}>{p.invoiceNo}</Link>:'—';
+  case 'invoiceNo':{const i=invoices.find(x=>x.payload.invoiceNo===p.invoiceNo);return i?<button type='button' onClick={()=>setView(i)} className='text-[#1976D2] hover:underline'>{p.invoiceNo}</button>:p.invoiceNo||'—';}
   case 'paidAt':return p.paidAt?new Date(p.paidAt).toLocaleString('en-GB',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}).replace(',',''):'—';
   case 'customer':return p.customer?<span className='inline-flex items-center gap-2'><span className='grid h-7 w-7 place-items-center rounded-full bg-sky-50 text-[11px] font-semibold text-[#1F3B5B]'>{String(p.customer).split(/\s+/).slice(0,2).map((x:string)=>x[0]).join('').toUpperCase()}</span><b className='font-semibold text-slate-900 underline decoration-slate-300 underline-offset-4'>{p.customer}</b></span>:'Walk-in';
   case 'method':return <span className='capitalize'>{METHOD(p.method)}</span>;
@@ -166,6 +163,7 @@ function PaymentsPanel({rows,canExport}:{rows:Row[];canExport:boolean}){
   default:return <Badge tone={tone(r.status)}>{pretty(r.status)}</Badge>;}};
  const exportRows=(rs:Row[])=>downloadCsv('payments',vis.map(c=>({key:c.k,label:c.l})),rs.map(r=>({...r.payload,provider:provider(r.payload.method),status:r.status})));
  return <Card className='px-5 pb-4 pt-5'>
+  {view&&<InvoicePopup inv={view} onClose={()=>setView(null)}/>}
   <div className='flex flex-wrap items-center gap-3'><h3 className='text-[20px] font-semibold text-slate-900'>Payments</h3>
    <div className='ml-auto flex flex-wrap items-center gap-2.5'><span className='text-[14px] text-slate-500'>{list.length} Payment{list.length===1?'':'s'}</span>
     <label className='relative inline-flex h-11 items-center gap-2 rounded-xl border border-[#1976D2] px-4 text-[14px] text-[#1976D2]'><CalendarDays size={16}/>{PERIODS.find(p=>p.key===period)?.label}<ChevronDown size={15}/><select aria-label='Period' value={period} onChange={e=>setPeriod(e.target.value)} className='absolute inset-0 cursor-pointer opacity-0'>{PERIODS.map(p=><option key={p.key} value={p.key}>{p.label}</option>)}</select></label>
@@ -192,6 +190,26 @@ function PaymentsPanel({rows,canExport}:{rows:Row[];canExport:boolean}){
    <span>• <b className='text-slate-900'>{list.length?(pg-1)*per+1:0}—{Math.min(pg*per,list.length)}</b> of <b className='text-slate-900'>{list.length}</b></span>
    <span className='ml-auto flex items-center gap-1'>{([['«',1],['‹',pg-1],['›',pg+1],['»',pages]] as [string,number][]).map(([l,p],i)=><React.Fragment key={l}>{i===2&&<span className='grid h-8 min-w-8 place-items-center rounded-lg bg-[#EEF5FD] px-2 font-semibold text-[#1976D2]'>{pg}</span>}<button type='button' aria-label={['First page','Previous page','Next page','Last page'][i]} disabled={p<1||p>pages||p===pg} onClick={()=>setPage(p)} className='grid h-8 w-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40'>{l}</button></React.Fragment>)}</span></div>
  </Card>;
+}
+type Share={url:string;phone:string;email:string;customer:string;invoiceNo:string;balance:number;clinic:string};
+function ShareModal({share,onClose}:{share:Share;onClose:()=>void}){
+ const toast=useToast();const {url,phone,email}=share;
+ const subject=`Invoice ${share.invoiceNo} from ${share.clinic}`;
+ const text=`Hello ${share.customer}, ${money(share.balance)} is due on invoice ${share.invoiceNo} from ${share.clinic}. View it here: ${url}`;
+ const copy=async()=>{try{await navigator.clipboard.writeText(url);toast.push('ok','Payment link copied');}catch{window.prompt('Copy this payment link',url);}};
+ const row='flex w-full items-center gap-3 rounded-xl border border-slate-200 px-4 py-3 text-left text-[14px]';
+ const Option=({icon,label,sub,href,missing}:{icon:React.ReactNode;label:string;sub:string;href:string;missing:string})=>{const body=<>{icon}<span className='min-w-0'><b className='block font-semibold text-slate-900'>{label}</b><span className='block truncate text-[12.5px] text-slate-500'>{sub||missing}</span></span></>;
+  return sub?<a href={href} target='_blank' rel='noreferrer' className={`${row} hover:bg-slate-50`}>{body}</a>:<div aria-disabled='true' className={`${row} opacity-50`}>{body}</div>;};
+ return <div className='fixed inset-0 z-[80] grid place-items-center bg-slate-900/40 p-4' onClick={onClose}><div role='dialog' aria-modal='true' aria-label='Share payment link' onClick={e=>e.stopPropagation()} className='w-full max-w-[420px] rounded-2xl bg-white p-5 shadow-2xl'>
+  <div className='flex items-start justify-between'><div><h3 className='text-[18px] font-semibold text-slate-900'>Share payment link</h3><p className='text-[13px] text-slate-500'>{share.invoiceNo} · {share.customer}</p></div><button type='button' aria-label='Close' onClick={onClose} className='rounded-lg p-1 text-slate-500 hover:bg-slate-100'><XIcon size={18}/></button></div>
+  <div className='mt-4 space-y-2'>
+   <button type='button' onClick={copy} className={`${row} hover:bg-slate-50`}><Copy size={18} className='shrink-0 text-slate-600'/><span className='min-w-0'><b className='block font-semibold text-slate-900'>Copy link</b><span className='block truncate text-[12.5px] text-slate-500'>{url}</span></span></button>
+   <Option icon={<MessageCircle size={18} className='shrink-0 text-emerald-600'/>} label='WhatsApp' sub={phone} missing='No phone number on file' href={`https://wa.me/${phone.replace(/[^0-9]/g,'')}?text=${encodeURIComponent(text)}`}/>
+   <Option icon={<Mail size={18} className='shrink-0 text-[#1976D2]'/>} label='Gmail' sub={email} missing='No email address on file' href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`}/>
+   <Option icon={<Smartphone size={18} className='shrink-0 text-violet-600'/>} label='SMS' sub={phone} missing='No phone number on file' href={`sms:${phone}?body=${encodeURIComponent(text)}`}/>
+  </div>
+  {url.includes('//localhost')&&<p className='mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800'>This link only opens on this computer. Clients can open it once the app is on a public web address.</p>}
+ </div></div>;
 }
 function WalletModal({payments,onClose}:{payments:Row[];onClose:()=>void}){
  const today=todayStr();const month=monthStart(today);

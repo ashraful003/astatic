@@ -8,6 +8,7 @@ import {api} from '@/lib/api';
 import {money,pretty} from '@/lib/format';
 import {useMeta2 as useMeta,Row,Action} from '@/lib/meta';
 import {printInvoice,printReceipt} from '@/lib/printDoc';
+import InvoicePopup from '../InvoicePopup';
 import {useToast} from '../ui';
 import {useOrg} from '@/lib/org';
 import InvoiceItems,{ItemRow,toRows,toBody} from './InvoiceItems';
@@ -63,8 +64,10 @@ export default function EditInvoice({id,actions,onAction,onEditItems,onClose,onC
    for(const [pid,ch] of Object.entries(edits))await api(`/modules/invoices/${id}/payments/${pid}`,{method:'PUT',body:JSON.stringify(ch.paidAt?{...ch,paidAt:toIso(ch.paidAt)}:ch)});
    toast.push('ok','Invoice saved');await load();onChanged?.();return true;}
   catch(e:any){setErr(e.message);return false;}finally{setBusy(false);}};
+ const [paidInv,setPaidInv]=useState<any>(null);
  const addPay=async()=>{if(!add)return;setBusy(true);setErr('');
-  try{await api(`/modules/invoices/${id}/payments`,{method:'POST',body:JSON.stringify({...add,paidAt:toIso(add.paidAt),amount:n(add.amount)})});setAdd(null);toast.push('ok','Payment added');await load();onChanged?.();}
+  try{await api(`/modules/invoices/${id}/payments`,{method:'POST',body:JSON.stringify({...add,paidAt:toIso(add.paidAt),amount:n(add.amount)})});setAdd(null);toast.push('ok','Payment added');await load();onChanged?.();
+   await api<any>(`/modules/invoices/${id}`).then(r=>setPaidInv(r.data||r)).catch(()=>{});}
   catch(e:any){setErr(e.message);}finally{setBusy(false);}};
  const remove=async()=>{if(!rm)return;setBusy(true);setErr('');
   try{await api(`/modules/invoices/${id}/payments/${rm.id}?reason=${encodeURIComponent(why)}`,{method:'DELETE'});setRm(null);setWhy('');toast.push('ok','Payment removed');await load();onChanged?.();}
@@ -83,6 +86,7 @@ export default function EditInvoice({id,actions,onAction,onEditItems,onClose,onC
  const iconBtn='grid h-9 w-9 place-items-center rounded-md text-slate-500 hover:bg-slate-100 disabled:opacity-40';
 
  return <div className='fixed inset-0 z-[46] flex flex-col overflow-hidden bg-[#F4F7FA]' role='dialog' aria-modal='true' aria-label={`Edit invoice ${inv.invoiceNo||''}`}>
+  {paidInv&&<InvoicePopup inv={paidInv} title='Payment received' onClose={()=>setPaidInv(null)}/>}
   <header className='flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6'>
    <div className='flex items-center gap-3'>
     <button type='button' aria-label='Back' onClick={()=>back()} className='grid h-9 w-9 place-items-center rounded-full text-slate-500 hover:bg-slate-100'><ChevronLeft size={20}/></button>

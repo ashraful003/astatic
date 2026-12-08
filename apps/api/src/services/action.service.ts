@@ -159,7 +159,7 @@ const PAYABLE=['finalized','partially_paid','overdue'];
 export async function invoicePayLink(actor:Actor,id:string,channel?:string){
  const inv=await loadOne('invoices',id,actor);if(!inv)throw new HttpError(404,'Invoice not found');
  if(!PAYABLE.includes(inv.status))throw new HttpError(409,inv.status==='draft'?'Finalize the invoice before sharing a payment link.':'This invoice has nothing left to pay.');
- let token=String(inv.payload.payToken||'');const fresh=!token;if(fresh)token=randomBytes(16).toString('hex');
+ let token=String(inv.payload.payToken||'');const fresh=!/^[a-f0-9]{32}$/.test(token);if(fresh)token=randomBytes(16).toString('hex');
  const web=String(process.env.WEB_ORIGIN||'http://localhost:3001').split(',')[0].replace(/\/$/,'');const url=`${web}/pay/${token}`;
  let message='Payment link ready.';
  if(channel){if(!['Email','WhatsApp','SMS'].includes(channel))throw new HttpError(400,'Choose Email, WhatsApp or SMS');const c=await contactOf(inv.payload.customer,channel);
@@ -167,7 +167,9 @@ export async function invoicePayLink(actor:Actor,id:string,channel?:string){
   await logDelivery(actor,channel,c.to,`Pay invoice ${inv.payload.invoiceNo}: ${url}`);
   await patchRow(inv,{payToken:token,lastSentAt:nowIso()},actor,['Payment link sent',`${channel} to ${c.to}`]);message=`Payment link queued on ${channel} to ${c.to}. ${PROVIDER_NOTE}`;}
  else if(fresh)await patchRow(inv,{payToken:token},actor,['Payment link created','']);
- return {url,message};
+ // the client's own number and address, for sharing the link from this computer
+ const people=[];for(const key of ['customers','patients','leads']){const r=await find(key,x=>same(x.payload.name,inv.payload.customer));if(r)people.push(r.payload);}
+ return {url,message,phone:normalizePhone(people.find(p=>p.phone)?.phone),email:String(people.find(p=>p.email)?.email||'')};
 }
 // what the client sees on the payment page — no login, only this invoice, only what they need
 export async function publicInvoice(token:string){

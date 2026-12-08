@@ -55,7 +55,7 @@ export default function TeamLeave(){
   </div>
   {err&&<p role='alert' className='mb-4 rounded-xl bg-red-50 px-4 py-3 text-[14px] text-red-700'>{err}</p>}
   {!rows?(!err&&<div className='h-72 animate-pulse rounded-2xl bg-white'/>):<div className='overflow-x-auto rounded-2xl border border-slate-200 bg-white'><table className='plain w-full min-w-[820px] text-left text-[14.5px]'>
-   <thead><tr><th className='py-4 pl-5'>Team member</th><th>Type</th><th>From</th><th>To</th><th>Days</th><th>State</th><th>Reason</th><th><span className='sr-only'>Actions</span></th></tr></thead>
+   <thead><tr><th className='py-4 !pl-5'>Team member</th><th>Type</th><th>From</th><th>To</th><th>Days</th><th>State</th><th>Reason</th><th><span className='sr-only'>Actions</span></th></tr></thead>
    <tbody>{list.map(r=>{const p=r.payload;const t=TYPES.find(x=>x[0]===p.type);const [sl,sc]=stateOf(p);return <tr key={r.id} className='border-t border-slate-100'>
     <td className='py-3 pl-5'><span className='flex items-center gap-2.5'><span className='grid h-8 w-8 place-items-center rounded-full bg-[#EEF3F8] text-[11.5px] font-semibold text-slate-600'>{ini(p.doctor)}</span>{p.doctor}</span></td>
     <td><span className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ${t?.[2]||''}`}>{t?.[1]||p.type}</span></td>

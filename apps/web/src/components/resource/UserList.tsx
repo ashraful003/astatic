@@ -96,7 +96,7 @@ export default function UserList({rows,loading,pageActions,bulkActions,onPage,on
   {loading&&!rows.length?<div className='mx-6 mb-6 h-72 animate-pulse rounded-xl bg-slate-50'/>:
   <div className='overflow-x-auto'><table className='plain w-full min-w-[860px] text-left text-[14.5px]'>
    <thead><tr className='border-y border-slate-100'>
-    <th className='w-14 py-4 pl-6'><input type='checkbox' aria-label='Select all on this page' checked={allOn} onChange={toggleAll} className='h-5 w-5 accent-[#1976D2]'/></th>
+    <th className='w-14 py-4 !pl-6'><input type='checkbox' aria-label='Select all on this page' checked={allOn} onChange={toggleAll} className='h-5 w-5 accent-[#1976D2]'/></th>
     <th className='py-4'><button type='button' onClick={()=>head('name')} className='inline-flex items-center gap-2 font-semibold text-slate-700'><User size={16} className='text-slate-500'/> Name <ChevronsUpDown size={14} className={sort.key==='name'?'text-[#1976D2]':'text-slate-400'}/></button></th>
     {cols.map(k=>{const c=COLS.find(x=>x.key===k)!;const I=c.icon;return <th key={k} className={`py-4 ${k==='phone'?'bg-[#F4F7FA]':''}`}><button type='button' onClick={()=>head(k)} aria-label={`Sort by ${c.label}`} className='inline-flex items-center gap-2 px-2 font-semibold text-slate-700'><I size={16} className='text-slate-500'/> {c.label} <ChevronsUpDown size={14} className={sort.key===k?'text-[#1976D2]':'text-slate-400'}/></button></th>;})}
     <th className='w-14 pr-4'><span className='sr-only'>Actions</span></th></tr></thead>

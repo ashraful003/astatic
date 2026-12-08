@@ -50,7 +50,7 @@ function generic(f:FieldDef,i:number,key:string):any{
  if(lk==='method')return pick(['cash','bkash','nagad','card','bank_transfer'],i);
  if(lk==='address')return `House ${10+i}, Road ${(i%9)+1}, Dhaka`;
  if(lk==='subject')return pick(['Appointment inquiry','Price question','Follow-up on treatment','Package details'],i);
- if(lk==='reason'||lk==='notes')return '';
+ if(lk==='reason'||lk==='notes'||lk==='paytoken')return '';
  return `${f.label} ${i}`;
 }
 const statusFor=(def:ResourceDef,i:number)=>{const ok=def.statuses.filter(s=>!['archived','cancelled','merged','rejected','blocked'].includes(s));return i%7===6?def.statuses[(i/7|0)%def.statuses.length]:ok[i%ok.length];};

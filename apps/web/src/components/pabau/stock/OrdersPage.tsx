@@ -2,19 +2,21 @@
 // Stock → Orders: purchase orders to suppliers. "Create a new order" opens a full-page cart that groups
 // products by supplier and places one purchase order per supplier.
 import React,{useEffect,useMemo,useState} from 'react';
-import {ArrowLeft,ArrowRight,Filter,LayoutGrid,List,Minus,MoreVertical,Package,PencilLine,Plus,Search,Sparkles,X,XCircle} from 'lucide-react';
+import {ArrowLeft,ArrowRight,Filter,LayoutGrid,List,Mail,Printer,Minus,MoreVertical,Package,PencilLine,Plus,Search,Sparkles,X,XCircle} from 'lucide-react';
 import {api} from '@/lib/api';
 import {money,fmtDate} from '@/lib/format';
 import {useMeta,Row} from '@/lib/meta';
 import {useToast} from '../../ui';
 import {useRows,Badge,Btn,Loading,Empty,ConfirmModal,initials} from '../kit';
 import ReceiveDelivery from '../../resource/ReceiveDelivery';
+import {printPurchaseOrder} from '@/lib/printDoc';
 
 const CHIPS=[{key:'all',label:'All'},{key:'open',label:'Open'},{key:'processing',label:'Processing'},{key:'sent',label:'Sent'},{key:'paused',label:'Paused'},{key:'received',label:'Received'},{key:'completed',label:'Completed'}];
 const GROUP:Record<string,string>={draft:'open',submitted:'processing',approved:'processing',ordered:'sent',partially_received:'received',received:'completed'};
 const BADGE:Record<string,[string,'good'|'warn'|'info'|'neutral'|'bad']>={draft:['Open','neutral'],submitted:['Processing','warn'],approved:['Processing','warn'],ordered:['Sent','info'],partially_received:['Part Received','info'],received:['Completed','good'],cancelled:['Cancelled','bad']};
 const HUE=['bg-amber-400','bg-sky-600','bg-emerald-600','bg-violet-600','bg-rose-500','bg-slate-700'];
 const hue=(s:string)=>HUE[[...String(s||'?')].reduce((a,c)=>a+c.charCodeAt(0),0)%HUE.length];
+const COLS='grid grid-cols-[minmax(240px,1.6fr)_minmax(0,1fr)_110px_minmax(0,1fr)_140px_40px] items-center gap-4 px-5';
 const linesOf=(r:Row)=>Array.isArray(r.payload.lines)?r.payload.lines:[];
 const Logo=({name,size=28}:{name:string;size?:number})=><span className={`grid shrink-0 place-items-center rounded-md font-semibold text-white ${hue(name)}`} style={{width:size,height:size,fontSize:size*.45}}>{String(name||'?')[0].toUpperCase()}</span>;
 
@@ -48,8 +50,10 @@ export default function OrdersPage(){
     <div className='flex items-center justify-between'><p className='font-semibold text-slate-900'>Order Ref# {r.payload.poNumber}</p><Badge tone={b[1]}>{b[0]}</Badge></div>
     <p className='mt-1 text-[12.5px] text-slate-500'>{fmtDate(r.payload.orderDate)} · {linesOf(r).reduce((s:number,l:any)=>s+Number(l.quantity||0),0)} items ordered</p>
     <div className='mt-3 flex items-center justify-between'><span className='inline-flex items-center gap-2 text-[13.5px]'><Logo name={r.payload.supplier}/>{r.payload.supplier}</span><b>{money(r.payload.total)}</b></div></button>;})}</div>:
-  <div className='divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white'>{shown.map(r=>{const ls=linesOf(r);const b=BADGE[r.status]||['—','neutral'];const items=ls.reduce((s:number,l:any)=>s+Number(l.quantity||0),0);
-   return <div key={r.id} role='button' tabIndex={0} onClick={()=>setOpen(r)} onKeyDown={e=>{if(e.key==='Enter')setOpen(r);}} className='grid cursor-pointer grid-cols-[minmax(240px,1.6fr)_1fr_110px_1fr_140px_40px] items-center gap-4 px-5 py-4 hover:bg-slate-50/70'>
+  <div className='max-h-[max(320px,calc(100dvh-170px))] divide-y divide-slate-100 overflow-auto rounded-2xl border border-slate-200 bg-white'>
+   <div className={`${COLS} sticky top-0 z-10 bg-[#fafbfb] py-3 text-[12px] font-semibold uppercase tracking-wide text-slate-500`}><span>Order</span><span>Supplier</span><span>Total</span><span>Created by</span><span>Status</span><span/></div>
+   {shown.map(r=>{const ls=linesOf(r);const b=BADGE[r.status]||['—','neutral'];const items=ls.reduce((s:number,l:any)=>s+Number(l.quantity||0),0);
+   return <div key={r.id} role='button' tabIndex={0} onClick={()=>setOpen(r)} onKeyDown={e=>{if(e.key==='Enter')setOpen(r);}} className={`${COLS} cursor-pointer py-4 hover:bg-slate-50/70`}>
     <div className='flex items-center gap-3'><span className='grid h-10 w-10 place-items-center rounded-lg bg-slate-100 text-slate-500'><Package size={18}/></span><div><p className='text-[14.5px] font-semibold text-slate-900'>Order Ref# {r.payload.poNumber} <span className='ml-1 text-[12px] font-normal text-slate-400'>{r.payload.orderDate||String(r.created_at).slice(0,10)}</span></p><p className='text-[12.5px] text-slate-500'>{items} Items Ordered</p></div></div>
     <span className='inline-flex min-w-0 items-center gap-2 text-[13.5px] text-slate-700'><Logo name={r.payload.supplier}/><span className='truncate'>{r.payload.supplier}</span></span>
     <span className='text-[14px] font-semibold text-slate-900'>{money(r.payload.total)}</span>
@@ -69,30 +73,45 @@ export default function OrdersPage(){
 
 function OrderDetail({row,onClose,onChanged}:{row:Row;onClose:()=>void;onChanged:()=>void}){
  const meta=useMeta();const toast=useToast();const [busy,setBusy]=useState('');const [err,setErr]=useState('');const [rcv,setRcv]=useState(false);const [cancel,setCancel]=useState(false);
- const ls=linesOf(row);const b=BADGE[row.status]||['—','neutral'];
+ const [sup,setSup]=useState<Record<string,any>|null>(null);const [org,setOrg]=useState<Record<string,string>>({});
+ const p=row.payload;const ls=linesOf(row);const b=BADGE[row.status]||['—','neutral'];const supplier=sup||{};
+ useEffect(()=>{api<any>(`/modules/suppliers?where=${encodeURIComponent(JSON.stringify({name:row.payload.supplier}))}&limit=1`).then(r=>setSup(r.data?.[0]?.payload||{})).catch(()=>setSup({}));api<any>('/system/org').then(setOrg).catch(()=>{});},[row]);
  const run=async(action:string,input:any={},msg:string)=>{setBusy(action);setErr('');try{await api(`/modules/purchaseorders/${row.id}/actions/${action}`,{method:'POST',body:JSON.stringify(input)});toast.push('ok',msg);onChanged();}catch(x:any){setErr(x.message);}finally{setBusy('');}};
- const sendOrder=async()=>{const sup=await api<any>(`/modules/suppliers?where=${encodeURIComponent(JSON.stringify({name:row.payload.supplier}))}&limit=1`).catch(()=>null);const email=sup?.data?.[0]?.payload?.email;
-  if(!email){setErr(`${row.payload.supplier} has no email address. Add one under Suppliers first.`);return;}run('email_supplier',{toEmail:email},`Order sent to ${email}`);};
+ const markSent=()=>{if(!supplier.email){setErr(`${p.supplier} has no email address. Add one under Suppliers first.`);return;}run('email_supplier',{toEmail:supplier.email},'Order marked as sent');};
+ const clinic=org.org_name||'our clinic';
+ const mail=[`Dear ${supplier.contactPerson||p.supplier},`,'',`Please supply the following order.`,'',
+  `Purchase order: ${p.poNumber}`,`Order date: ${fmtDate(p.orderDate||row.created_at)}`,...(p.expectedDate?[`Needed by: ${fmtDate(p.expectedDate)}`]:[]),...(supplier.paymentTerms?[`Payment terms: ${supplier.paymentTerms}`]:[]),'',
+  ...ls.map((l:any,i:number)=>`${i+1}. ${l.product}: ${l.quantity} × ${money(l.unitCost)} = ${money(Number(l.quantity)*Number(l.unitCost))}`),'',`Total: ${money(p.total)}`,
+  ...(p.notes?['',`Notes: ${p.notes}`]:[]),'','Please confirm receipt of this order and the delivery date.','','Regards,',clinic,...[org.org_address,org.org_phone,org.org_email].filter(Boolean)].join('\n');
+ const gmail=`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(supplier.email||'')}&su=${encodeURIComponent(`Purchase order ${p.poNumber} from ${clinic}`)}&body=${encodeURIComponent(mail)}`;
  if(rcv)return <ReceiveDelivery po={row} money={(n:number)=>money(n)} onClose={()=>setRcv(false)} onDone={()=>{setRcv(false);onChanged();}}/>;
- return <div className='fixed inset-0 z-50 flex justify-end bg-slate-900/40' onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
-  <aside role='dialog' aria-modal='true' aria-label={`Order ${row.payload.poNumber}`} className='flex h-full w-full max-w-[560px] flex-col bg-white shadow-2xl'>
-   <div className='flex items-start justify-between border-b border-slate-100 p-5'><div><p className='text-[12px] text-slate-500'>Purchase order</p><h3 className='text-[19px] font-semibold'>Order Ref# {row.payload.poNumber}</h3><div className='mt-1 flex items-center gap-2 text-[13px] text-slate-600'><Logo name={row.payload.supplier} size={22}/>{row.payload.supplier}<Badge tone={b[1]}>{b[0]}</Badge></div></div><button aria-label='Close' onClick={onClose} className='rounded p-1 text-slate-500 hover:bg-slate-100'><X size={18}/></button></div>
-   <div className='flex-1 overflow-y-auto p-5'>
-    <dl className='grid grid-cols-2 gap-3 text-[13px]'><div><dt className='text-slate-500'>Ordered</dt><dd>{fmtDate(row.payload.orderDate)}</dd></div><div><dt className='text-slate-500'>Expected</dt><dd>{fmtDate(row.payload.expectedDate)}</dd></div></dl>
-    <table className='mt-5 w-full text-left text-[13.5px]'><thead className='border-b border-slate-200 text-[12px] uppercase tracking-wide text-slate-500'><tr><th className='py-2'>Product</th><th className='py-2'>Qty</th><th className='py-2'>Received</th><th className='py-2 text-right'>Cost</th></tr></thead>
-     <tbody className='divide-y divide-slate-100'>{ls.map((l:any,i:number)=><tr key={i}><td className='py-2.5 pr-2'>{l.product}</td><td className='py-2.5'>{l.quantity}</td><td className='py-2.5'>{l.received||0}</td><td className='py-2.5 text-right'>{money(Number(l.quantity)*Number(l.unitCost))}</td></tr>)}
-      {!ls.length&&<tr><td colSpan={4} className='py-6 text-center text-slate-500'>No products on this order yet.</td></tr>}</tbody></table>
-    <p className='mt-4 flex justify-between border-t border-slate-200 pt-3 text-[15px] font-semibold'><span>Total</span><span>{money(row.payload.total)}</span></p>
+ const Info=({label,children}:{label:string;children:React.ReactNode})=><div><dt className='text-slate-500'>{label}</dt><dd className='text-slate-900'>{children||'—'}</dd></div>;
+ return <div className='fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4' onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
+  <div role='dialog' aria-modal='true' aria-label={`Order ${p.poNumber}`} className='flex max-h-[92dvh] w-full max-w-[720px] flex-col rounded-2xl bg-white shadow-2xl'>
+   <div className='flex items-start justify-between border-b border-slate-100 p-5'><div><p className='text-[12px] text-slate-500'>Purchase order</p><h3 className='flex items-center gap-2 text-[19px] font-semibold'>Order Ref# {p.poNumber}<Badge tone={b[1]}>{b[0]}</Badge></h3></div><button aria-label='Close' onClick={onClose} className='rounded p-1 text-slate-500 hover:bg-slate-100'><X size={18}/></button></div>
+   <div className='min-h-0 flex-1 overflow-y-auto p-5'>
+    <section className='rounded-xl border border-slate-200 p-4'><p className='flex items-center gap-2 text-[15px] font-semibold text-slate-900'><Logo name={p.supplier} size={24}/>{p.supplier}</p>
+     <dl className='mt-3 grid gap-3 text-[13px] sm:grid-cols-2'><Info label='Contact person'>{supplier.contactPerson}</Info><Info label='Phone'>{supplier.phone}</Info><Info label='Email'>{supplier.email}</Info><Info label='Address'>{supplier.address}</Info><Info label='Payment terms'>{supplier.paymentTerms}</Info></dl></section>
+    <dl className='mt-4 grid grid-cols-2 gap-3 text-[13px] sm:grid-cols-4'><Info label='Ordered'>{fmtDate(p.orderDate)}</Info><Info label='Expected'>{fmtDate(p.expectedDate)}</Info><Info label='Emailed'>{p.emailedAt?fmtDate(p.emailedAt):''}</Info><Info label='Supplier invoice no.'>{p.supplierInvoiceNo}</Info></dl>
+    <table className='mt-5 w-full text-left text-[13.5px]'><thead className='border-b border-slate-200 text-[12px] uppercase tracking-wide text-slate-500'><tr><th className='py-2'>Product</th><th className='py-2'>Qty</th><th className='py-2'>Received</th><th className='py-2 text-right'>Unit cost</th><th className='py-2 text-right'>Amount</th></tr></thead>
+     <tbody className='divide-y divide-slate-100'>{ls.map((l:any,i:number)=><tr key={i}><td className='py-2.5 pr-2'>{l.product}</td><td className='py-2.5'>{l.quantity}</td><td className='py-2.5'>{l.received||0}</td><td className='py-2.5 text-right'>{money(l.unitCost)}</td><td className='py-2.5 text-right'>{money(Number(l.quantity)*Number(l.unitCost))}</td></tr>)}
+      {!ls.length&&<tr><td colSpan={5} className='py-6 text-center text-slate-500'>No products on this order yet.</td></tr>}</tbody></table>
+    <p className='mt-4 flex justify-between border-t border-slate-200 pt-3 text-[15px] font-semibold'><span>Total</span><span>{money(p.total)}</span></p>
+    {p.notes&&<p className='mt-3 text-[13px] text-slate-600'><b>Notes:</b> {p.notes}</p>}
+    {['draft','submitted'].includes(row.status)&&<p className='mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800'>This order is not approved yet.</p>}
+    {sup&&!supplier.email&&<p className='mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800'>{p.supplier} has no email address. Add one under Suppliers to email this order.</p>}
     {err&&<p role='alert' className='mt-4 rounded-lg bg-red-50 p-3 text-[13px] text-red-600'>{err}</p>}
    </div>
-   <div className='flex flex-wrap justify-end gap-2 border-t border-slate-100 p-4'>
-    {['draft','submitted','approved'].includes(row.status)&&meta.can('purchaseorders','edit')&&<Btn kind='danger' onClick={()=>setCancel(true)}>Cancel order</Btn>}
+   <div className='flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 p-4'>
+    {['draft','submitted','approved'].includes(row.status)&&meta.can('purchaseorders','edit')&&<span className='mr-auto'><Btn kind='danger' onClick={()=>setCancel(true)}>Cancel order</Btn></span>}
+    <Btn disabled={!sup||!ls.length} onClick={()=>{void printPurchaseOrder(row,supplier);}}><Printer size={15}/>Print / PDF</Btn>
+    {row.status!=='cancelled'&&<Btn kind={['draft','submitted'].includes(row.status)?'outline':'primary'} disabled={!supplier.email||!ls.length} onClick={()=>{window.open(gmail,'_blank','noopener');}}><Mail size={15}/>Email supplier</Btn>}
     {row.status==='draft'&&<Btn kind='primary' disabled={!!busy||!ls.length} onClick={()=>run('submit',{},'Order submitted for approval')}>Submit order</Btn>}
     {row.status==='submitted'&&meta.can('purchaseorders','approve')&&<Btn kind='primary' disabled={!!busy} onClick={()=>run('approve',{},'Order approved')}>Approve</Btn>}
-    {row.status==='approved'&&<Btn kind='primary' disabled={!!busy} onClick={sendOrder}>Send to supplier</Btn>}
-    {['approved','ordered','partially_received'].includes(row.status)&&<Btn kind={row.status==='approved'?'outline':'primary'} onClick={()=>setRcv(true)}>Receive stock</Btn>}
+    {row.status==='approved'&&<Btn disabled={!!busy} onClick={markSent}>Mark as sent</Btn>}
+    {['approved','ordered','partially_received'].includes(row.status)&&<Btn onClick={()=>setRcv(true)}>Receive stock</Btn>}
    </div>
-  </aside>
+  </div>
   {cancel&&<CancelOrder onClose={()=>setCancel(false)} onYes={()=>run('cancel',{},'Order cancelled')}/>}
  </div>;
 }

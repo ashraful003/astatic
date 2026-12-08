@@ -15,7 +15,7 @@ const CSS=`*{box-sizing:border-box}body{font-family:Inter,Segoe UI,Arial,sans-se
 .org{font-size:11.5px;color:#475569;line-height:1.5;margin-top:6px}
 .doc{text-align:right}.doc h2{margin:0;font-size:24px;letter-spacing:.18em;color:#17343B}.doc p{margin:3px 0;color:#475569}.doc b{color:#1f2d33}
 .meta{display:flex;gap:30px;margin:20px 0 6px}.meta>div{flex:1}.lbl{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:#B89A63;font-weight:700;margin-bottom:5px}
-.meta p{margin:2px 0}.stamp{display:inline-block;border:2px solid;border-radius:8px;padding:3px 12px;font-weight:800;letter-spacing:.15em;font-size:13px;transform:rotate(-4deg)}
+.meta p{margin:2px 0}.state{padding:9px 10px 0;font-weight:800;font-size:14px}
 table.items{width:100%;border-collapse:collapse;margin-top:14px}table.items th{background:#17343B;color:#fff;text-align:left;padding:9px 10px;font-size:11.5px;letter-spacing:.06em}
 table.items th.r,table.items td.r{text-align:right}table.items td{padding:9px 10px;border-bottom:1px solid #e5eaec;vertical-align:top}
 table.items tr:nth-child(even) td{background:#fafbfb}.type{color:#66757a;font-size:11px}
@@ -51,12 +51,13 @@ export async function printInvoice(inv:Row){
   const by=me?.name||me?.email||'';const at=dmyT(new Date().toISOString());
   const lines:any[]=Array.isArray(p.lines)?p.lines:[];const vat=Number(org.vat_rate||0);
   const credit=(p.creditNotes||[]).reduce((s:number,c:any)=>s+Number(c.amount||0),0);
-  const state=inv.status==='paid'?['PAID','#2f855a']:inv.status==='cancelled'?['CANCELLED','#c53030']:inv.status==='refunded'?['REFUNDED','#c53030']:inv.status==='draft'?['DRAFT','#66757a']:Number(p.balance)>0?['BALANCE DUE','#c53030']:null;
+  const state=inv.status==='paid'?['Paid','#2f855a']:inv.status==='cancelled'?['Cancelled','#c53030']:inv.status==='refunded'?['Refunded','#c53030']:inv.status==='draft'?['Draft','#66757a']:Number(p.balance)>0?['Balance due','#c53030']:[pretty(inv.status),'#1f2d33'];
   const body=`${header(org,`<h2>INVOICE</h2><p><b>${esc(p.invoiceNo)}</b></p><p>Date: <b>${dmy(p.issueDate||inv.created_at)}</b></p>${p.dueDate?`<p>Due: <b>${dmy(p.dueDate)}</b></p>`:''}`)}
   <div class="meta"><div><div class="lbl">Billed to</div><p><b style="font-size:15px">${esc(p.customer)}</b></p>${cus?.payload.phone?`<p>${esc(cus.payload.phone)}</p>`:''}${cus?.payload.email?`<p>${esc(cus.payload.email)}</p>`:''}</div>
-   <div><div class="lbl">Status</div>${state?`<span class="stamp" style="color:${state[1]};border-color:${state[1]}">${state[0]}</span>`:`<b>${esc(pretty(inv.status))}</b>`}</div></div>
+  </div>
   <table class="items"><thead><tr><th style="width:34px">#</th><th>Description</th><th>Type</th><th class="r">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead><tbody>
   ${lines.length?lines.map((l,i)=>`<tr><td>${i+1}</td><td><b>${esc(l.description)}</b></td><td class="type">${esc(TYPE[l.itemType]||l.itemType||'')}</td><td class="r">${esc(l.quantity)}</td><td class="r">${money(l.unitPrice)}</td><td class="r">${money(l.amount)}</td></tr>`).join(''):'<tr><td colspan="6" style="text-align:center;color:#66757a;padding:22px">No items on this invoice yet.</td></tr>'}</tbody></table>
+  <div class="state" style="color:${state[1]}">${esc(state[0])}</div>
   <div class="tot"><table><tr><td>Subtotal</td><td>${money(p.subtotal)}</td></tr>
    ${Number(p.discount)>0?`<tr><td>Discount</td><td>− ${money(p.discount)}</td></tr>`:''}
    ${Number(p.tax)>0?`<tr><td>VAT${vat?` (${vat}%)`:''}</td><td>${money(p.tax)}</td></tr>`:''}
@@ -124,4 +125,21 @@ table{width:100%;border-collapse:collapse}th,td{border:1px solid #d6dfe1;padding
 ${rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc([r.age&&r.age+' yrs',r.gender].filter(Boolean).join(' / '))}</td><td>${esc(r.phone)}</td><td>${esc(r.visits)}</td><td>${esc(r.last)}</td><td>${esc(r.matched)}</td></tr>`).join('')}</tbody></table>
 <div class="foot"><span>${user?`Printed by ${esc(user)}`:''}</span><span>${esc(orgName)}</span></div><div class="nop"><button onclick="window.print()">Print</button></div></body></html>`);
  w.document.close();setTimeout(()=>{try{w.focus();w.print();}catch{}},350);return true;
+}
+
+// Purchase order: the document that goes to the supplier.
+export async function printPurchaseOrder(po:Row,supplier:Record<string,any>){
+ const w=openDoc();if(!w)return;
+ try{
+  const p=po.payload;const org=await api<Record<string,string>>('/system/org').catch(()=>({} as Record<string,string>));
+  const lines:any[]=Array.isArray(p.lines)?p.lines:[];
+  const body=`${header(org,`<h2>PURCHASE ORDER</h2><p><b>${esc(p.poNumber)}</b></p><p>Date: <b>${dmy(p.orderDate||po.created_at)}</b></p>${p.expectedDate?`<p>Expected: <b>${dmy(p.expectedDate)}</b></p>`:''}`)}
+  <div class="meta"><div><div class="lbl">Supplier</div><p><b style="font-size:15px">${esc(p.supplier)}</b></p>${[supplier.contactPerson,supplier.phone,supplier.email,supplier.address].filter(Boolean).map(v=>`<p>${esc(v)}</p>`).join('')}${supplier.paymentTerms?`<p>Payment terms: ${esc(supplier.paymentTerms)}</p>`:''}</div></div>
+  <table class="items"><thead><tr><th style="width:34px">#</th><th>Product</th><th class="r">Qty</th><th class="r">Unit cost</th><th class="r">Amount</th></tr></thead><tbody>
+  ${lines.map((l,i)=>`<tr><td>${i+1}</td><td><b>${esc(l.product)}</b></td><td class="r">${esc(l.quantity)}</td><td class="r">${money(l.unitCost)}</td><td class="r">${money(Number(l.quantity)*Number(l.unitCost))}</td></tr>`).join('')}</tbody></table>
+  <div class="tot"><table><tr class="grand"><td>Total</td><td>${money(p.total)}</td></tr></table></div>
+  ${p.notes?`<div class="note"><b>Notes:</b> ${esc(p.notes)}</div>`:''}
+  <div class="sign"><div>Supplier signature</div><div class="auth">Authorised signature</div></div>`;
+  finish(w,`Purchase order ${p.poNumber}`,body);
+ }catch(e:any){w.document.body.innerHTML=`<p style="color:#c53030">Could not prepare the order: ${esc(e.message)}</p>`;}
 }
