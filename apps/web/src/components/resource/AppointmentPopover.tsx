@@ -5,6 +5,7 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {AlertTriangle,CalendarClock,CalendarPlus,Check,CheckCircle2,ChevronDown,ClipboardList,Clock,CreditCard,FileText,History,House,Mail,Maximize2,NotebookPen,Pencil,Phone,Plus,Printer,ReceiptText,ShieldCheck,ShoppingCart,Stethoscope,UserX,X,XCircle} from 'lucide-react';
 import {api} from '@/lib/api';
+import VipBadge from '../VipBadge';
 import {money,pretty} from '@/lib/format';
 import type {Row,Action,Resource} from '@/lib/meta';
 import {useContact} from './DayGrid';
@@ -62,7 +63,7 @@ export default function AppointmentPopover({row,res,allowed,onAction,onEdit,onCa
    <aside className='hidden w-[300px] shrink-0 flex-col border-r border-slate-200 bg-white md:flex'>
     <div className='flex items-center gap-3 px-5 pb-2 pt-4'><button type='button' onClick={onClose} aria-label='Close' className='text-slate-500 hover:text-slate-800'><X size={18}/></button><span className='text-[12px] font-semibold uppercase tracking-[.14em] text-slate-500'>Client overview</span><button type='button' onClick={onCard} aria-label='Open client card' title='Open client card' className='ml-auto text-slate-500 hover:text-slate-800'><Maximize2 size={16}/></button></div>
     <div className='min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-5'>
-     <div className='flex items-center gap-3 px-1 pt-2'><button type='button' onClick={onCard} className='grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#2F5D50] text-[17px] font-semibold text-white'>{initials(name)}</button><div className='min-w-0'><button type='button' onClick={onCard} className='block max-w-full truncate text-left text-[20px] font-semibold text-slate-900 hover:underline'>{name}</button><p className='mt-0.5 flex items-center gap-1.5 text-[12px] text-slate-500'><ClipboardList size={13}/>{card?.appointments?.length??'—'}</p></div></div>
+     <div className='flex items-center gap-3 px-1 pt-2'><button type='button' onClick={onCard} className='grid h-14 w-14 shrink-0 place-items-center rounded-full bg-[#2F5D50] text-[17px] font-semibold text-white'>{initials(name)}</button><div className='min-w-0'><button type='button' onClick={onCard} className='block max-w-full truncate text-left text-[20px] font-semibold text-slate-900 hover:underline'>{name}</button>{pt.vip&&<VipBadge reason={pt.vipReason}/>}<p className='mt-0.5 flex items-center gap-1.5 text-[12px] text-slate-500'><ClipboardList size={13}/>{card?.appointments?.length??'—'}</p></div></div>
      {pt.patientCode&&<span className='ml-1 inline-flex items-center gap-1.5 rounded-full bg-[#E8F5FC] px-3 py-1 text-[12px] font-medium text-[#1E6FB8]'><Check size={12}/>{pt.patientCode}</span>}
      <div className='space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3'>
       <div className='flex items-center gap-3'><span className='grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-500'><Phone size={15}/></span><div className='min-w-0'><p className='text-[11px] text-slate-500'>Phone</p>{ct.phone?<a href={`tel:${ct.phone}`} className='block truncate text-[13.5px] font-semibold text-slate-800 hover:underline'>{ct.phone}</a>:<p className='text-[13px] text-slate-400'>No phone</p>}</div></div>

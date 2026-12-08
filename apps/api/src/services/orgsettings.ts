@@ -2,7 +2,7 @@ import {Actor} from './store';
 import {HttpError} from './record.service';
 import {sys,findAll,patchRow} from './hooks.service';
 
-type Def={key:string;def:string;group:string;max:number;kind?:'color'|'number'|'email'|'logo'};
+type Def={key:string;def:string;group:string;max:number;kind?:'color'|'number'|'email'|'logo'|'whole'};
 export const ORG_FIELDS:Def[]=[
  {key:'org_name',def:'Revere Aesthetic & Wellness Clinic',group:'organization',max:120},
  {key:'org_tagline',def:'The Art of Luxurious Aesthetics',group:'organization',max:160},
@@ -24,7 +24,12 @@ export const ORG_FIELDS:Def[]=[
  {key:'bank_account_no',def:'',group:'bank',max:40},
  {key:'bank_name',def:'',group:'bank',max:120},
  {key:'bank_branch',def:'',group:'bank',max:120},
- {key:'bank_routing',def:'',group:'bank',max:40}
+ {key:'bank_routing',def:'',group:'bank',max:40},
+ // who counts as a VIP client (see vip.service); 0 switches a limit off
+ {key:'vip_spend',def:'100000',group:'vip',max:12,kind:'whole'},
+ {key:'vip_visits',def:'5',group:'vip',max:4,kind:'whole'},
+ {key:'vip_visit_spend',def:'25000',group:'vip',max:12,kind:'whole'},
+ {key:'vip_months',def:'12',group:'vip',max:3,kind:'whole'}
 ];
 
 export async function getOrg():Promise<Record<string,string>>{
@@ -39,6 +44,7 @@ export async function saveOrg(input:Record<string,any>,actor:Actor){
   if(!(f.key in input))continue;let v=String(input[f.key]??'').trim();
   if(f.kind==='color'&&!/^#[0-9a-fA-F]{6}$/.test(v))throw new HttpError(400,'Colours must look like #17343B');
   if(f.kind==='number'){const n=Number(v||0);if(!isFinite(n)||n<0||n>100)throw new HttpError(400,'VAT must be between 0 and 100');v=String(n);}
+  if(f.kind==='whole'){const n=Number(v||0);if(!Number.isInteger(n)||n<0)throw new HttpError(400,'VIP limits must be whole numbers, 0 or more');v=String(n);}
   if(f.kind==='email'&&v&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))throw new HttpError(400,'That email address does not look right');
   if(f.kind==='logo'&&!v)v=f.def;
   if(f.kind==='logo'&&v!==f.def&&!/^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,/.test(v))throw new HttpError(400,'The logo must be a PNG, JPG, WebP or SVG image');

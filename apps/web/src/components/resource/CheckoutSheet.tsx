@@ -6,6 +6,7 @@ import {api} from '@/lib/api';
 import {money} from '@/lib/format';
 import {useMeta,Row} from '@/lib/meta';
 import {printInvoice} from '@/lib/printDoc';
+import {VipByName} from '../VipBadge';
 
 const ICON:Record<string,any>={Banknote,CreditCard,Smartphone,Landmark,Globe};
 const n=(v:any)=>Number(v)||0;
@@ -27,7 +28,7 @@ export default function CheckoutSheet({invoiceId,patient,onClose,onRebook,onOpen
 
  return <div className='fixed inset-0 z-[72] flex items-start justify-center overflow-y-auto bg-slate-900/30 px-3 py-[5vh]' onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
   <div role='dialog' aria-modal='true' aria-label={`Checkout — ${patient||String(p.customer||'')}`} className='w-full max-w-[980px] overflow-hidden rounded-3xl bg-white shadow-2xl'>
-   <div className='flex items-center justify-between border-b border-slate-100 px-6 py-4'><p className='text-[17px] font-semibold'>{done?'Payment received':'Checkout'}{p.invoiceNo?<span className='ml-2 text-[14px] font-normal text-muted'>Invoice {p.invoiceNo}</span>:null}</p><button type='button' aria-label='Close' onClick={onClose} className='icon-btn'><X size={18}/></button></div>
+   <div className='flex items-center justify-between border-b border-slate-100 px-6 py-4'><p className='text-[17px] font-semibold'>{done?'Payment received':'Checkout'}{p.invoiceNo?<span className='ml-2 text-[14px] font-normal text-muted'>Invoice {p.invoiceNo}</span>:null}<span className='ml-2'><VipByName name={String(p.customer||'')}/></span></p><button type='button' aria-label='Close' onClick={onClose} className='icon-btn'><X size={18}/></button></div>
    {!inv&&!err?<div className='h-72 animate-pulse bg-slate-50'/>
    :done?(()=>{const d=done.payload;const paid=n(d.balance)<=0;return <div className='grid gap-6 p-6 md:grid-cols-[1fr_360px]'>
      <div className='grid place-items-center py-6 text-center'><div><span className='mx-auto grid h-16 w-16 place-items-center rounded-full bg-[#E8F5EE] text-[#2F855A]'><Check size={30}/></span>

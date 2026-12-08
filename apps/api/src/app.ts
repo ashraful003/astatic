@@ -1,4 +1,5 @@
 import publicRoutes from './routes/public.routes';
+import {syncVip} from './services/vip.service';
 import './asyncErrors';
 import {isDbDown,DB_DOWN_MESSAGE} from './db/errors';
 import express from 'express';import compression from 'compression';import cors from 'cors';import helmet from 'helmet';import rateLimit from 'express-rate-limit';
@@ -17,7 +18,12 @@ app.use('/api',(req,res,next)=>{
  if(['GET','HEAD','OPTIONS'].includes(req.method)||req.path.startsWith('/auth/login')||req.path.startsWith('/webhooks'))return next();
  let release=()=>{};const gate=new Promise<void>(r=>{release=r;});
  const prev=writeTail;writeTail=prev.then(()=>gate);
- let done=false;const free=()=>{if(!done){done=true;release();}};
+ let done=false;const free=()=>{if(done)return;done=true;
+  // a change to money, visits or the VIP limits: work out who is VIP again before the next write starts
+  if(process.env.NODE_ENV!=='test'&&res.statusCode<400&&/^\/(modules\/(invoices|payments|appointments|refunds|patients|customers)|system\/org)/.test(req.originalUrl.slice(4)))
+   syncVip().catch(e=>console.error('[vip]',e?.message||e)).finally(release);
+  else release();
+ };
  res.on('finish',free);res.on('close',free);setTimeout(free,60000).unref();
  prev.then(()=>next());
 });

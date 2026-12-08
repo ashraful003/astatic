@@ -1,7 +1,7 @@
 'use client';
 import {useMeta} from '@/lib/meta';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Building2,Palette,Phone,Receipt,Upload,Trash2,Save,RotateCcw,Landmark} from 'lucide-react';
+import {Crown,Building2,Palette,Phone,Receipt,Upload,Trash2,Save,RotateCcw,Landmark} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useToast} from '../ui';
 import {useAuth} from '../AuthProvider';
@@ -20,10 +20,12 @@ export default function OrgSetupView({refreshKey}:{refreshKey:number}){
  const L_=useMeta().lists;const SWATCHES:[string,string,string][]=L_.brandSwatches||[];const CURRENCIES:[string,string][]=L_.currencies||[];const ZONES:string[]=L_.timezones||[];
  const toast=useToast();const {user}=useAuth();const canEdit=!!user&&['super_admin','clinic_admin'].includes(user.role);
  const [saved,setSaved]=useState<Org|null>(null);const [v,setV]=useState<Org>({});const [err,setErr]=useState('');const [busy,setBusy]=useState(false);
- const file=useRef<HTMLInputElement>(null);
+ const file=useRef<HTMLInputElement>(null); const vipRef=useRef<HTMLDivElement>(null);
  useEffect(()=>{api<Org>('/system/org').then(r=>{const o={...r};setSaved(o);setV(o);}).catch(e=>setErr(e.message));},[refreshKey]);
  const dirty=useMemo(()=>!!saved&&Object.keys(v).some(k=>v[k]!==saved[k]),[v,saved]);
  const set=(k:string,val:string)=>setV(o=>({...o,[k]:val}));
+ // Setup → VIP clients jumps straight to its card
+ useEffect(()=>{if(saved&&location.hash==='#vip')vipRef.current?.scrollIntoView({block:'center'});},[!!saved]);
  useEffect(()=>{if(saved)applyTheme(v);},[v.org_primary_color,v.org_accent_color]);
  useEffect(()=>()=>{if(saved)applyTheme(saved);},[saved]);
 
@@ -83,6 +85,12 @@ export default function OrgSetupView({refreshKey}:{refreshKey:number}){
     <Field label='VAT / tax %' hint='Added to every new invoice. Use 0 for no tax.'><input className='field' type='number' min={0} max={100} step='0.01' disabled={dis} value={v.vat_rate} onChange={e=>set('vat_rate',e.target.value)}/></Field>
     <Field label='Invoice prefix' hint='Starts every invoice number, e.g. INV-0001'><input className='field' disabled={dis} value={v.invoice_prefix} onChange={e=>set('invoice_prefix',e.target.value.toUpperCase())} maxLength={10}/></Field>
     <Field label='Receipt footer note' hint='A thank-you or policy line at the bottom of receipts' wide><textarea className='field' rows={2} disabled={dis} value={v.receipt_footer} onChange={e=>set('receipt_footer',e.target.value)} maxLength={300} placeholder='Thank you for choosing us!'/></Field></div></Card>
+
+  <div id='vip' ref={vipRef}><Card icon={Crown} title='VIP clients' hint='Clients become VIP by themselves when they meet either limit. Set a limit to 0 to switch it off.'><div className='grid md:grid-cols-2 gap-4'>
+    <Field label='Spend limit (৳)' hint='VIP when a client has paid this much, even in one visit.'><input className='field' type='number' min={0} step={1} disabled={dis} value={v.vip_spend??''} onChange={e=>set('vip_spend',e.target.value)}/></Field>
+    <Field label='Count over the last (months)' hint='Only payments and visits in this period count. 0 counts everything.'><input className='field' type='number' min={0} step={1} disabled={dis} value={v.vip_months??''} onChange={e=>set('vip_months',e.target.value)}/></Field>
+    <Field label='Visit limit' hint='VIP after this many visits (one per day).'><input className='field' type='number' min={0} step={1} disabled={dis} value={v.vip_visits??''} onChange={e=>set('vip_visits',e.target.value)}/></Field>
+    <Field label='Minimum spend for the visit limit (৳)' hint='Frequent visitors must also have paid at least this. 0 means visits alone are enough.'><input className='field' type='number' min={0} step={1} disabled={dis} value={v.vip_visit_spend??''} onChange={e=>set('vip_visit_spend',e.target.value)}/></Field></div></Card></div>
 
   <Card icon={Landmark} title='Bank details' hint='Printed at the bottom of every invoice so clients can pay by bank transfer.'><div className='grid md:grid-cols-2 gap-4'>
     <Field label='Account name'><input className='field' disabled={dis} value={v.bank_account_name||''} onChange={e=>set('bank_account_name',e.target.value)} maxLength={120}/></Field>
