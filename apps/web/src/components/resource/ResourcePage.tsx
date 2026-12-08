@@ -10,6 +10,7 @@ import PatientProfile from './PatientProfile';
 import PatientCard from './PatientCard';
 import AppointmentPopover from './AppointmentPopover';
 import CheckoutSheet from './CheckoutSheet';
+import InvoicePopup from '../InvoicePopup';
 import NewSale from './NewSale';
 import EditInvoice from './EditInvoice';
 import PayLayout from './PayLayout';
@@ -229,6 +230,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
   if(r.data?.view)setResult(r.data.view);
   setAct(null);setDetail(d=>d&&r.record&&r.record.id===d.id?r.record:d);bump();
  };
+ const [paidInv,setPaidInv]=useState<Row|null>(null);
  const submitAction=async()=>{
   if(!act)return;const {action,row,ids,values}=act;
   const miss=missingRequired(action.inputs||[],values);if(miss.length){setFormErr(`Required: ${miss.join(', ')}`);return;}
@@ -236,6 +238,8 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
   try{
    if(ids)finishBulk(await api(`/modules/${res.key}/bulk`,{method:'POST',body:JSON.stringify({ids,action:action.key,input:values})}));
    else finishAction(await api(row?`/modules/${res.key}/${row.id}/actions/${action.key}`:`/modules/${res.key}/actions/${action.key}`,{method:'POST',body:JSON.stringify(values)}));
+   // money just taken: show the invoice so it can be printed
+   if(!ids&&row&&res.key==='invoices'&&action.key==='collect_payment')await api<any>(`/modules/invoices/${row.id}`).then(r=>setPaidInv(r.data||r)).catch(()=>{});
   }catch(e:any){setFormErr(e.message)}finally{setBusy(false)}
  };
  const finishBulk=(r:any)=>{toast.push(r.failed?'info':'ok',`${r.ok} done, ${r.failed} failed${r.failed?`: ${r.results.find((x:any)=>!x.ok)?.message}`:''}`);setAct(null);bump();};
@@ -612,8 +616,8 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
 
   {loading&&!rowsRaw.length?<div className='h-48 rounded-3xl bg-white border border-slate-100 animate-pulse'/>
   :prRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{prAny?'No products match these filters.':'No products yet.'}</div>
-  :<section className='bg-white rounded-3xl border border-slate-100 overflow-hidden'>
-   <header className='hidden md:grid grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_auto] gap-4 px-5 py-3 border-b border-slate-100 bg-slate-50/60 text-[11.5px] uppercase tracking-wide text-muted'><span>Product</span><span>Stock</span><span>Supplier</span><span>Price</span><span className='w-[88px] text-right'>Actions</span></header>
+  :<section className='bg-white rounded-3xl border border-slate-100 overflow-clip'>
+   <header className='hidden md:grid grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_auto] gap-4 px-5 py-3 border-b border-slate-100 bg-slate-50 md:sticky md:top-14 z-10 text-[11.5px] uppercase tracking-wide text-muted'><span>Product</span><span>Stock</span><span>Supplier</span><span>Price</span><span className='w-[88px] text-right'>Actions</span></header>
    <ul className='divide-y divide-slate-100'>{prShown.map(r=>{const lv=prLevel(r);const c=lv==='out'?'#C25B5B':lv==='low'?'#D08A3C':'#3F8F6B';const pct=lvl(r)?Math.min(100,qty(r)/(lvl(r)*2)*100):100;const cat=String(r.payload.category||'—');const ci=Math.max(0,prCats.indexOf(cat));const mg=sell(r)>0&&cost(r)>0?Math.round((sell(r)-cost(r))/sell(r)*100):null;
     return <li key={r.id} className='grid md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_auto] gap-x-4 gap-y-2 items-center px-5 py-3.5 hover:bg-slate-50/70'>
      <div className='flex items-center gap-3 min-w-0'><span className='w-10 h-10 rounded-xl grid place-items-center text-white font-semibold shrink-0' style={{background:CATCOL[ci%CATCOL.length]}}>{String(r.payload.name||'?')[0]}</span>
@@ -830,13 +834,13 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  const ptSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
  const GCOL:Record<string,string>={Female:'#B5547A',Male:'#2B6CB0',Other:'#6B8E9B'};
  const bookAct=res?.actions.find(a=>a.key==='book');
- const ptCreate=pageActions.find(a=>a.client==='create'&&!res.noCreate);const ptOther=pageActions.filter(a=>a!==ptCreate);
  const ptTabbed=ptRows.filter(r=>ptTab==='all'?true:ptTab==='active'?r.status==='active':ptTab==='inactive'?r.status!=='active':String(r.created_at).slice(0,7)===todayS.slice(0,7));
  const ptSorted=ptAsc?[...ptTabbed].reverse():ptTabbed;const ptPage=ptSorted.slice(0,ptShow);
  const PT_COLS:[string,string,React.ReactNode][]=[['email','Email',<MailIcon key='e' size={14}/>],['labels','Labels',<Tag key='l' size={14}/>],['mobile','Client Mobile',<PhoneIcon key='m' size={14}/>],['created','Client Created Date',<CalendarCheck key='c' size={14}/>],['gender','Gender',<Users key='g' size={14}/>],['blood','Blood Group',<Activity key='b' size={14}/>]];
  const ptColOn=(k:string)=>!ptHide.includes(k)&&(!['gender','blood'].includes(k)||ptPick.includes(k));
  const ptLabels=(p:any)=>{const out:[string,string][]=[];if(p.vip)out.push(['VIP','#B7791F']);(Array.isArray(p.tags)?p.tags:String(p.tags||'').split(',')).map((t:string)=>t.trim()).filter(Boolean).forEach((t:string)=>out.push([t,'#C2185B']));if(String(p.alerts||'').trim())out.push(['Alert','#C53030']);if(ptList(p.allergies).length)out.push(['Allergy','#DD6B20']);return out;};
  const ptAllSel=ptPage.length>0&&ptPage.every(r=>!!sel[r.id]);
+ const ptOther=pageActions.filter(a=>a.client!=='create');
  const ptView=!isPT?null:<div className='rounded-2xl border border-slate-200 bg-white shadow-sm'>
   <div className='flex flex-wrap items-center gap-3 px-6 pb-3 pt-6'>
    <h2 className='mr-auto text-[22px] font-semibold text-slate-900'>Clients</h2>
@@ -845,7 +849,6 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
    <div className='relative w-full max-w-[240px]'><Search size={15} className='absolute left-3.5 top-3 text-slate-400'/><input aria-label='Search by client name' className='h-10 w-full rounded-full border border-slate-200 bg-slate-50/60 pl-10 pr-4 text-[14px] outline-none focus:border-[#1976D2]' placeholder='Search by client name' value={q} onChange={e=>{setQ(e.target.value);setPtShow(24);}}/></div>
    <div className='relative'><button type='button' aria-label='More options' aria-haspopup='menu' aria-expanded={ptMenu} onClick={()=>setPtMenu(v=>!v)} className='grid h-10 w-10 place-items-center rounded-full text-slate-600 hover:bg-slate-100'><MoreHorizontal size={18}/></button>
     {ptMenu&&<><div className='fixed inset-0 z-30' onClick={()=>setPtMenu(false)}/><div role='menu' className='absolute right-0 z-40 mt-1 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl'>{ptOther.map(a=><button key={a.key} type='button' role='menuitem' onClick={()=>{setPtMenu(false);startAction(a,null);}} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] text-slate-700 hover:bg-slate-50'>{a.client==='import'?<Upload size={15}/>:a.client==='export'?<Download size={15}/>:a.client==='print'?<Printer size={15}/>:<Zap size={15}/>}{a.label}</button>)}<button type='button' role='menuitem' onClick={()=>{setPtMenu(false);bump();}} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] text-slate-700 hover:bg-slate-50'><RefreshCw size={15}/> Refresh</button></div></>}</div>
-   {(ptCreate||(canDo('create')&&!res.noCreate))&&<button type='button' onClick={()=>ptCreate?startAction(ptCreate,null):openForm('create')} className='h-11 rounded-full bg-[#1565C0] px-6 text-[15px] font-semibold text-white shadow-sm hover:bg-[#0D47A1]'>Create client</button>}
   </div>
   <div className='px-6'><div className='inline-flex rounded-xl bg-slate-100 p-1' role='tablist'>{([['all','All'],['active','Active'],['inactive','Inactive'],['new','New this month']] as const).map(([k,l])=><button key={k} type='button' role='tab' aria-selected={ptTab===k} onClick={()=>{setPtTab(k);setPtShow(24);}} className={`rounded-lg px-4 py-1.5 text-[14px] font-medium transition ${ptTab===k?'bg-white text-slate-900 shadow-sm':'text-slate-600 hover:text-slate-900'}`}>{l}</button>)}</div></div>
   <div className='flex items-center justify-end gap-2 px-6 pb-3 pt-4'>
@@ -860,7 +863,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
     <th className='w-12 px-4 py-4'><input type='checkbox' aria-label='Select all' checked={ptAllSel} onChange={e=>{const on=e.target.checked;setSel(x=>{const n={...x};ptPage.forEach(r=>{if(on)n[r.id]=true;else delete n[r.id];});return n;});}}/></th>
     <th className='px-4 py-4 font-semibold'><span className='inline-flex items-center gap-2'><Users size={14} className='text-[#1976D2]'/>Client Name</span></th>
     {PT_COLS.filter(([k])=>ptColOn(k)).map(([k,l,ic])=><th key={k} className={`px-4 py-4 font-semibold ${k==='created'?'bg-[#EEF5FD] text-[#1976D2]':''}`}><span className='inline-flex items-center gap-2'><span className='text-[#1976D2]'>{ic}</span>{l}</span></th>)}</tr></thead>
-   <tbody>{ptPage.length===0?<tr><td colSpan={8} className='py-14 text-center text-[14px] text-slate-500'>{ptAny||ptTab!=='all'?'No clients match these filters.':'No clients yet. Use Create client or Import Excel.'}</td></tr>
+   <tbody>{ptPage.length===0?<tr><td colSpan={8} className='py-14 text-center text-[14px] text-slate-500'>{ptAny||ptTab!=='all'?'No clients match these filters.':'No clients yet. Use Import Excel, or book an appointment to register one.'}</td></tr>
     :ptPage.map(r=>{const p=r.payload;const g=String(p.gender||'');const gc=GCOL[g]||'#17343B';const open=()=>setPtCard({name:String(p.name||''),tab:sp.get('card')==='appointments'?'appointments':undefined});
      return <tr key={r.id} className='group border-b border-slate-100 hover:bg-slate-50/70'>
       <td className='px-4 py-3.5'><input type='checkbox' aria-label={`Select ${p.name}`} checked={!!sel[r.id]} onChange={e=>{const on=e.target.checked;setSel(x=>{const n={...x};if(on)n[r.id]=true;else delete n[r.id];return n;});}}/></td>
@@ -1634,6 +1637,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  {detail&&res.key==='patients'&&<PatientProfile res={res} row={detail} related={related} onOpenCustomer={()=>{const t=related?.link?.title;setDetail(null);if(t)router.push(`/module/customers/customer-list?q=${encodeURIComponent(t)}`)}} onClose={()=>setDetail(null)} onOpenRelated={(rk,t)=>{const m=meta.moduleOf(rk);if(m)router.push(`/module/${m.mod.key}/${m.sub.slug}?q=${encodeURIComponent(t)}`)}}
   actions={<>{editable(detail)&&<button className='btn-outline' onClick={()=>openForm('edit',detail)}><Pencil size={13}/> Edit</button>}<button className='btn-outline' onClick={()=>RXK.includes(res.key)?setRxView({kind:res.key as any,id:detail.id}):printRecord(res,detail,user?.email)}><Printer size={13}/> {RXK.includes(res.key)?'Prescription':'Print'}</button>{rowActions(detail).filter(a=>a.client!=='print'&&a.client!=='detail').slice(0,6).map(a=><button key={a.key} className={`btn-outline ${a.tone==='danger'?'!text-red-600':''}`} onClick={()=>startAction(a,detail)}>{a.label}</button>)}</>}
   addNote={res.actions.some(a=>a.key==='add_note')?<div className='flex gap-2 mt-5'><input className='field' placeholder='Add a note…' value={note} onChange={e=>setNote(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addNote()}}/><button className='btn-primary' onClick={addNote}>Add</button></div>:undefined}/>}
+ {paidInv&&<InvoicePopup inv={paidInv} title='Payment received' onClose={()=>setPaidInv(null)}/>}
  {detail&&res.key==='invoices'&&<EditInvoice id={detail.id} refreshKey={tick} actions={res.actions} onAction={(a,row)=>startAction(a,{...detail,status:row.status,payload:{...detail.payload,...row.payload}})} onEditItems={(id,c)=>{setDetail(null);setSale({patient:c,invoiceId:id});}} onClose={()=>{setDetail(null);bump();}} onChanged={bump}/>}
  {detail&&res.key!=='patients'&&res.key!=='invoices'&&!(isDC&&detail.payload.role==='doctor')&&<Modal drawer title={titleOf(detail)} eyebrow={`${res.singular} · ${pretty(detail.status)}`} onClose={()=>setDetail(null)}>
   <div className='p-5'>

@@ -48,3 +48,11 @@ select:not([multiple]):not([size]):not([data-native]){
 
 
 main article,main .grid>*{min-width:0}
+
+/* Table titles stay on top while the rows scroll. A long table scrolls inside its own box,
+   short enough to leave room for the top bar and the paging row. Not applied to print. */
+@media screen{
+ div:has(>table){max-height:max(320px,calc(100dvh - 170px));overflow:auto}
+ div:has(>table)>table>thead{position:sticky;top:0;z-index:5;background-color:#fafbfb;box-shadow:0 1px 0 #edf0f0}
+ div:has(>table)>table.plain>thead th{padding-top:10px;padding-bottom:10px}
+}
