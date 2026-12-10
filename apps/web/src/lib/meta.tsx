@@ -17,7 +17,13 @@ const C=createContext<Meta>({lists:{},loaded:false,error:'',modules:[],resources
 export const useMeta=()=>useContext(C);
 export function MetaProvider({children}:{children:React.ReactNode}){
  const {user}=useAuth();const [d,setD]=useState<any>(null);const [error,setError]=useState('');const [n,setN]=useState(0);
- useEffect(()=>{if(!user){setD(null);return;}api('/modules').then(setD).catch(e=>setError(e.message))},[user,n]);
+ // Always read the setup from the server (MySQL); nothing is kept in browser storage.
+ useEffect(()=>{
+  if(!user){setD(null);return;}
+  let live=true;
+  api('/modules').then(x=>{if(live){setD(x);setError('');}}).catch(e=>{if(live)setError(e.message)});
+  return()=>{live=false};
+ },[user,n]);
  const value=useMemo<Meta>(()=>{
   const resources:Record<string,Resource>={};(d?.resources||[]).forEach((r:Resource)=>{resources[r.key]=r});
   const permissions=d?.permissions||{};

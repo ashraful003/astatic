@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Search,Check} from 'lucide-react';
+import {rectOf,viewport} from '@/lib/zoom';
 
 type Opt={value:string;label:string;disabled:boolean;group:string};
 type State={el:HTMLSelectElement;rect:DOMRect;seed:string}|null;
@@ -24,7 +25,7 @@ export default function SelectEnhancer(){
  const [st,setSt]=useState<State>(null);const [q,setQ]=useState('');const [cur,setCur]=useState(0);
  const box=useRef<HTMLDivElement>(null);const inp=useRef<HTMLInputElement>(null);const list=useRef<HTMLUListElement>(null);
 
- const open=useCallback((el:HTMLSelectElement,seed='')=>{setQ(seed);setSt({el,rect:el.getBoundingClientRect(),seed});},[]);
+ const open=useCallback((el:HTMLSelectElement,seed='')=>{setQ(seed);setSt({el,rect:rectOf(el),seed});},[]);
  const close=useCallback((refocus=true)=>{setSt(s=>{if(s&&refocus)s.el.focus({preventScroll:true});return null;});},[]);
 
  useEffect(()=>{
@@ -67,9 +68,9 @@ export default function SelectEnhancer(){
  };
 
  if(!st||typeof document==='undefined')return null;
- const {rect}=st;const w=Math.max(rect.width,240);const below=window.innerHeight-rect.bottom;const up=below<300&&rect.top>below;
- const left=Math.min(Math.max(8,rect.left),window.innerWidth-w-8);
- const style:React.CSSProperties={position:'fixed',left,width:w,zIndex:1000,...(up?{bottom:window.innerHeight-rect.top+6}:{top:rect.bottom+6})};
+ const {rect}=st;const vp=viewport();const w=Math.max(rect.width,240);const below=vp.height-rect.bottom;const up=below<300&&rect.top>below;
+ const left=Math.min(Math.max(8,rect.left),vp.width-w-8);
+ const style:React.CSSProperties={position:'fixed',left,width:w,zIndex:1000,...(up?{bottom:vp.height-rect.top+6}:{top:rect.bottom+6})};
  const maxH=Math.max(160,Math.min(320,(up?rect.top:below)-80));
  let lastGroup='';
  return createPortal(

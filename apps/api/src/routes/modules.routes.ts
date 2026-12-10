@@ -5,6 +5,9 @@ import {resourcesForUi,overridesForUi,effectiveOptions,addOption,renameOption,re
 import {auth} from '../middleware/auth';
 import {listRecords,getRecord,createRecord,updateRecord,deleteRecord,allRecords,validate,HttpError,normalizePhone,normalizeEmail,res as resDef,maskRow,today} from '../services/record.service';
 import {runAction,bulkAction,permissionFor,createSale,replaceInvoiceLines,saveInvoiceItems,invoicePayments,invoicePayLink,addInvoicePayment,editInvoicePayment,voidInvoicePayment} from '../services/action.service';
+import {invoicePdf,invoicePreview} from '../services/invoicedoc.service';
+import {poSendPlan,sendPurchaseOrder} from '../services/posend.service';
+import {invoiceSendPlan,invoiceSendPdf,invoiceShared} from '../services/invoicesend.service';
 import {can,permissionsFor,AREAS,ACTIONS,areaOf,clearPermissionCache,effectiveMatrices,userOverrides,clearOverrideCache} from '../services/permissions';
 import {find,findAll,patchRow,SYSTEM,ACTIVE_APPT} from '../services/hooks.service';
 import {loadOne,saveRow,loadAll,insertRow,removeRow} from '../services/store';
@@ -119,6 +122,24 @@ router.post('/invoices/sale',wrap(async(req,res)=>{await guard(req,'invoices','c
 router.put('/invoices/:id/lines',wrap(async(req,res)=>{await guard(req,'invoices','edit');const inv=await replaceInvoiceLines(req.user as any,String(req.params.id),req.body||{});res.json({id:inv.id,total:inv.payload.total});}));
 router.put('/invoices/:id/items',wrap(async(req,res)=>{await guard(req,'invoices','edit');const inv=await saveInvoiceItems(req.user as any,String(req.params.id),req.body||{});res.json({id:inv.id,status:inv.status,total:inv.payload.total});}));
 router.post('/invoices/:id/pay-link',wrap(async(req,res)=>{await guard(req,'invoices','edit');res.json(await invoicePayLink(req.user as any,String(req.params.id),req.body?.channel?String(req.body.channel):undefined));}));
+// the invoice as a PDF file (same layout as Print; ?inline=1 opens it in the browser), and Send → Email / WhatsApp
+// with that PDF (invoicesend.service): GET preview is the page the PDF is printed from, for its picture in the message,
+// GET send-pdf says what Send will do, POST send-pdf sends it with the PDF attached,
+// POST share records that Send opened WhatsApp / a new email on this computer with the PDF link instead
+router.get('/invoices/:id/pdf',wrap(async(req,res)=>{await guard(req,'invoices','view');const {fileName,pdf}=await invoicePdf(req.user as any,String(req.params.id));
+ const inline=req.query.inline==='1';
+ // the browser's PDF viewer does not run under this API's content policy
+ if(inline)res.removeHeader('Content-Security-Policy');
+ res.setHeader('Content-Type','application/pdf');res.setHeader('Content-Disposition',`${inline?'inline':'attachment'}; filename="${fileName}"`);res.setHeader('Cache-Control','no-store');res.send(pdf);}));
+// Purchase order → Send: email it to the supplier with the quantities set in the Send popup (posend.service)
+const apiBase=(req:any)=>process.env.PUBLIC_API_URL||`${req.protocol}://${req.get('host')}`;
+router.get('/purchaseorders/:id/send-plan',wrap(async(req,res)=>{await guard(req,'purchaseorders','view');res.json(await poSendPlan(req.user as any,String(req.params.id),apiBase(req)));}));
+router.post('/purchaseorders/:id/send',wrap(async(req,res)=>{await guard(req,'purchaseorders','edit');res.json(await sendPurchaseOrder(req.user as any,String(req.params.id),req.body||{},apiBase(req)));}));
+router.get('/invoices/:id/preview',wrap(async(req,res)=>{await guard(req,'invoices','view');res.setHeader('Cache-Control','no-store');res.json(await invoicePreview(req.user as any,String(req.params.id)));}));
+router.get('/invoices/:id/send-pdf',wrap(async(req,res)=>{await actionGuard(req,'invoices','send');
+ res.json(await invoiceSendPlan(req.user as any,String(req.params.id),String(req.query.channel||''),process.env.PUBLIC_API_URL||`${req.protocol}://${req.get('host')}`));}));
+router.post('/invoices/:id/send-pdf',wrap(async(req,res)=>{await actionGuard(req,'invoices','send');res.json(await invoiceSendPdf(req.user as any,String(req.params.id),String(req.body?.channel||'')));}));
+router.post('/invoices/:id/share',wrap(async(req,res)=>{await actionGuard(req,'invoices','send');res.json(await invoiceShared(req.user as any,String(req.params.id),String(req.body?.channel||'')));}));
 router.get('/invoices/:id/payments',wrap(async(req,res)=>{await guard(req,'invoices','view');res.json(await invoicePayments(req.user as any,String(req.params.id)));}));
 router.post('/invoices/:id/payments',wrap(async(req,res)=>{await guard(req,'invoices','edit');await guard(req,'payments','create');const p=await addInvoicePayment(req.user as any,String(req.params.id),req.body||{});res.status(201).json({id:p.id,receiptNo:p.payload.receiptNo,status:p.status});}));
 router.put('/invoices/:id/payments/:pid',wrap(async(req,res)=>{await guard(req,'invoices','edit');const p=await editInvoicePayment(req.user as any,String(req.params.id),String(req.params.pid),req.body||{});res.json({id:p.id});}));
@@ -204,6 +225,13 @@ router.get('/appointments/availability',wrap(async(req,res)=>{
  }
  slots.sort((x,y)=>x.time.localeCompare(y.time));
  res.json({slots,source,step});
+}));
+// the clinic's active doctors by name, for anyone who books appointments: the call center books them but cannot open
+// the staff list itself (names only; the same names already show on appointments, the calendar and services)
+router.get('/appointments/doctors',wrap(async(req,res)=>{
+ await guard(req,'appointments','view');
+ const staff=await allRecords('staff',req.user!);
+ res.json({doctors:[...new Set(staff.filter(s=>s.payload.role==='doctor'&&s.status==='active').map(s=>String(s.payload.name||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b))});
 }));
 
 // Team page: everyone with a login, the permissions their role gives them, timesheets and leave

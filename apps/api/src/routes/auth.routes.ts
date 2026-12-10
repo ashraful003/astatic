@@ -51,7 +51,9 @@ router.get('/me',auth,async(req,res)=>{
  res.json({user:rows[0]?shape(rows[0]):req.user});
 });
 
-const PREF_KEYS:Record<string,(v:any)=>boolean>={bellSound:v=>typeof v==='boolean',rxPaper:v=>['a4','a5','slip'].includes(v),navClosed:v=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length<50&&Object.values(v).every(x=>typeof x==='boolean'),
+const PREF_KEYS:Record<string,(v:any)=>boolean>={bellSound:v=>typeof v==='boolean',rxPaper:v=>['a4','a5','slip'].includes(v),
+ // display size: 'auto' scales the app down on laptop-size windows, '100' keeps it at full size
+ uiScale:v=>v==='auto'||v==='100',navClosed:v=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length<50&&Object.values(v).every(x=>typeof x==='boolean'),
  // Leads list: chosen columns and saved views
  userColumns:v=>Array.isArray(v)&&v.length<=20&&v.every((x:any)=>typeof x==='string'&&x.length<40),
  leadColumns:v=>Array.isArray(v)&&v.length<=20&&v.every((x:any)=>typeof x==='string'&&x.length<40),
@@ -60,6 +62,8 @@ const PREF_KEYS:Record<string,(v:any)=>boolean>={bellSound:v=>typeof v==='boolea
  leadQuickFilters:v=>Array.isArray(v)&&v.length<=10&&v.every((x:any)=>['stage','owner','source','priority','service','campaign','follow'].includes(x)),
  // More menu items pinned into the sidebar
  sidebarPins:v=>Array.isArray(v)&&v.length<=20&&v.every((x:any)=>typeof x==='string'&&x.startsWith('/')&&x.length<120),
+ // the demo-mode notice across the top: false once the user hides it
+ demoBanner:v=>typeof v==='boolean',
  // Home: sections switched on or off with Customize
  homeSections:v=>{const S=['greeting','activity','drafts','resources','renew','review','quarter','today','tasks'];return !!v&&typeof v==='object'&&!Array.isArray(v)&&Object.entries(v).every(([k,x])=>S.includes(k)&&typeof x==='boolean');},
  // patient card Summary: widget order and the widgets switched off
@@ -82,7 +86,7 @@ router.get('/login-screen',async(_req,res)=>{try{
 
 router.post('/logout',async(req,res)=>{
  const t=(req.headers.authorization?.startsWith('Bearer ')?req.headers.authorization.slice(7):null)||parseCookies(req.headers.cookie)[COOKIE];
- try{const u:any=jwt.verify(String(t),SECRET());revokeToken(u.jti,u.exp);await log(u.id,'LOGOUT',u.email,req);}catch{}
+ try{const u:any=jwt.verify(String(t),SECRET());await revokeToken(u.jti,u.exp,u.id);await log(u.id,'LOGOUT',u.email,req);}catch{}
  res.setHeader('Set-Cookie',clearCookie());res.json({ok:true});
 });
 

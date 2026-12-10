@@ -7,6 +7,7 @@ import {useToast} from '../ui';
 import {useAuth} from '../AuthProvider';
 import {Org,setOrg,applyTheme} from '@/lib/org';
 import SmsSettings from './SmsSettings';
+import EmailSettings from './EmailSettings';
 
 
 const Card=({icon:I,title,hint,children}:{icon:any;title:string;hint:string;children:React.ReactNode})=>
@@ -26,6 +27,8 @@ export default function OrgSetupView({refreshKey}:{refreshKey:number}){
  const set=(k:string,val:string)=>setV(o=>({...o,[k]:val}));
  // Setup → VIP clients jumps straight to its card
  useEffect(()=>{if(saved&&location.hash==='#vip')vipRef.current?.scrollIntoView({block:'center'});},[!!saved]);
+ // Setup → Clinic email (linked from Send and Restock): its card loads on its own, so wait for it
+ useEffect(()=>{if(!saved||location.hash!=='#email')return;let n=0;const t=setInterval(()=>{const el=document.getElementById('email');if(el||++n>20){clearInterval(t);el?.scrollIntoView({block:'start'});}},150);return ()=>clearInterval(t);},[!!saved]);
  useEffect(()=>{if(saved)applyTheme(v);},[v.org_primary_color,v.org_accent_color]);
  useEffect(()=>()=>{if(saved)applyTheme(saved);},[saved]);
 
@@ -99,6 +102,7 @@ export default function OrgSetupView({refreshKey}:{refreshKey:number}){
     <Field label='Branch'><input className='field' disabled={dis} value={v.bank_branch||''} onChange={e=>set('bank_branch',e.target.value)} maxLength={120}/></Field>
     <Field label='Routing number'><input className='field' disabled={dis} value={v.bank_routing||''} onChange={e=>set('bank_routing',e.target.value)} maxLength={120}/></Field></div></Card>
 
+  {canEdit&&<EmailSettings/>}
   {canEdit&&<SmsSettings/>}
 
   {canEdit&&<div className={`fixed bottom-0 left-0 right-0 z-30 transition-transform ${dirty?'translate-y-0':'translate-y-full'} no-print`}>

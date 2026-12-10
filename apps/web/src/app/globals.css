@@ -1,5 +1,19 @@
 @tailwind base;@tailwind components;@tailwind utilities;
-:root{--c-teal:23 52 59;--c-gold:184 154 99;}
+:root{--c-teal:23 52 59;--c-gold:184 154 99;--z:1;}
+/* Display size (lib/zoom.ts): on laptop-size windows <html> carries a CSS zoom and --z holds it. Viewport units
+   shrink with the zoom, so full-height boxes divide them by --z to still reach the bottom of the window. */
+.min-h-screen{min-height:calc(100vh / var(--z))}.h-screen{height:calc(100vh / var(--z))}.max-h-screen{max-height:calc(100vh / var(--z))}
+@media print{html{zoom:1!important;--z:1!important}}
+/* Phones (under 640px): page titles, hero lines and big numbers step down to a phone type scale, so a title fits
+   on one line and a card is not all heading. Body text keeps its size. Wider screens use the sizes as written. */
+@media screen and (max-width:639px){
+ [class~="text-[24px]"],[class~="text-2xl"]{font-size:20px}
+ [class~="text-[26px]"],[class~="text-[27px]"],[class~="text-[28px]"]{font-size:22px}
+ [class~="text-[30px]"],[class~="text-[32px]"],[class~="text-3xl"]{font-size:24px}
+ [class~="text-[34px]"],[class~="text-[36px]"],[class~="text-[38px]"],[class~="text-4xl"]{font-size:26px}
+ [class~="text-[40px]"],[class~="text-[44px]"],[class~="text-5xl"]{font-size:30px}
+ [class~="text-[64px]"],[class~="text-[72px]"]{font-size:48px}
+}
 :root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f7f8f8;color:#263238;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 button,input,select,textarea{font:inherit}button{cursor:pointer}
 
@@ -52,7 +66,7 @@ main article,main .grid>*{min-width:0}
 /* Table titles stay on top while the rows scroll. A long table scrolls inside its own box,
    short enough to leave room for the top bar and the paging row. Not applied to print. */
 @media screen{
- div:has(>table){max-height:max(320px,calc(100dvh - 170px));overflow:auto}
+ div:has(>table){max-height:max(320px,calc(100dvh / var(--z) - 114px - var(--shell-top,56px)));overflow:auto}
  div:has(>table)>table>thead{position:sticky;top:0;z-index:5;background-color:#fafbfb;box-shadow:0 1px 0 #edf0f0}
  div:has(>table)>table.plain>thead th{padding-top:10px;padding-bottom:10px}
 }

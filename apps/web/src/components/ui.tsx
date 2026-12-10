@@ -14,7 +14,7 @@ export function ToastProvider({children}:{children:React.ReactNode}){
 
 export function Modal({title,eyebrow,onClose,children,wide,drawer}:{title:string;eyebrow?:string;onClose:()=>void;children:React.ReactNode;wide?:boolean;drawer?:boolean}){
  return <div className={`fixed inset-0 bg-slate-900/40 ${drawer?'z-40 flex justify-end':'z-50 grid place-items-center p-4'}`} onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}>
-  <div role='dialog' aria-modal='true' aria-label={title} className={`bg-white shadow-2xl overflow-y-auto ${drawer?'h-full w-full max-w-[640px]':`rounded-2xl w-full ${wide?'max-w-4xl':'max-w-2xl'} max-h-[90vh]`}`}>
+  <div role='dialog' aria-modal='true' aria-label={title} className={`bg-white shadow-2xl overflow-y-auto ${drawer?'h-full w-full max-w-[640px]':`rounded-2xl w-full ${wide?'max-w-4xl':'max-w-2xl'} max-h-[calc(90vh/var(--z))]`}`}>
    <div className='p-5 border-b border-slate-100 flex justify-between items-center sticky top-0 bg-white z-10'><div>{eyebrow&&<p className='text-xs text-gold uppercase tracking-widest'>{eyebrow}</p>}<h3 className='font-semibold text-lg'>{title}</h3></div><button className='icon-btn' aria-label='Close' onClick={onClose}><X size={18}/></button></div>
    {children}
   </div></div>;

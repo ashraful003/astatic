@@ -97,8 +97,8 @@ export default function PackageEditor(){
      <span className='text-[14px] tabular-nums text-slate-700'>{money(s.price)}</span>{f.services[slot]===s.name&&<Check size={15} className='text-[#1976D2]'/>}</button></li>;})}
      {!filtered.length&&<li className='px-4 py-6 text-center text-[14px] text-slate-500'>No service matches “{pq}”.</li>}</ul></div>}</div>;};
 
- return <div className='-m-4 flex min-h-[calc(100vh-82px)] flex-col bg-[#F4F7FA] md:-m-9'>
-  <div className='sticky top-[82px] z-10 border-b border-slate-200 bg-white'>
+ return <div className='-m-4 flex min-h-[calc(100vh/var(--z)-82px)] flex-col bg-[#F4F7FA] md:-m-9'>
+  <div className='sticky top-[var(--shell-top,64px)] z-10 border-b border-slate-200 bg-white'>
    <div className='flex flex-wrap items-center gap-3 px-5 pt-4 sm:px-8'>
     <button type='button' aria-label='Back to packages' onClick={leave} className='grid h-9 w-9 place-items-center rounded-full text-slate-600 hover:bg-slate-100'><ArrowLeft size={19}/></button>
     <h1 className='text-[20px] font-semibold text-slate-900'>{id?`Edit Package${row?` · ${row.payload.name}`:''}`:'Create Package'}</h1>
@@ -165,7 +165,7 @@ export default function PackageEditor(){
       <ul className='mt-3 grid gap-2 sm:grid-cols-2'>{branches.map(b=>{const on=f.branches.includes(b);return <li key={b}><label className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 ${on?'border-[#1976D2] bg-[#F3F8FD]':'border-slate-200'}`}><input type='checkbox' className='h-5 w-5 accent-[#1976D2]' checked={on} onChange={()=>set({branches:on?f.branches.filter(x=>x!==b):[...f.branches,b]})}/><MapPin size={16} className='text-slate-500'/><span className='text-[15px]'>{b}</span></label></li>;})}</ul></>}</section>}
    </fieldset>
 
-   <aside className='h-fit lg:sticky lg:top-[210px]' aria-label='Price breakdown'>
+   <aside className='h-fit lg:sticky' style={{top:'calc(var(--shell-top,64px) + 128px)'}} aria-label='Price breakdown'>
     <div className='rounded-2xl border border-slate-200 bg-white p-6'>
      <p className='text-[13px] font-semibold uppercase tracking-[.14em] text-slate-700'>Price breakdown</p>
      {!chosen.length?<p className='mt-4 text-[15px] text-slate-600'>Pick a service to see the breakdown</p>:<dl className='mt-4 space-y-3 text-[14.5px]'>

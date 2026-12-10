@@ -2,18 +2,19 @@
 import {useAuth} from './AuthProvider';
 import React,{Suspense,useState} from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {useRouter} from 'next/navigation';
 import Shell from './Shell';
-import ResourcePage from './resource/ResourcePage';
-import ReportCenter from './reports/ReportCenter';
-import AppointmentDesk from './resource/AppointmentDesk';
-import RxPad from './RxPad';
-import StockOverview from './resource/StockOverview';
+const ResourcePage=dynamic(()=>import('./resource/ResourcePage'));
+const ReportCenter=dynamic(()=>import('./reports/ReportCenter'));
+const AppointmentDesk=dynamic(()=>import('./resource/AppointmentDesk'));
+const RxPad=dynamic(()=>import('./RxPad'));
+const StockOverview=dynamic(()=>import('./resource/StockOverview'));
 import StockTabs,{isStockScreen} from './pabau/StockTabs';
-import TransfersPage from './pabau/stock/TransfersPage';
-import OrdersPage from './pabau/stock/OrdersPage';
-import BatchesPage from './pabau/stock/BatchesPage';
-import MovementPage from './pabau/stock/MovementPage';
+const TransfersPage=dynamic(()=>import('./pabau/stock/TransfersPage'));
+const OrdersPage=dynamic(()=>import('./pabau/stock/OrdersPage'));
+const BatchesPage=dynamic(()=>import('./pabau/stock/BatchesPage'));
+const MovementPage=dynamic(()=>import('./pabau/stock/MovementPage'));
 const CUSTOM:Record<string,React.ComponentType>={'products/stock-transfers':TransfersPage,'suppliers/purchase-orders':OrdersPage,'products/batch-expiry':BatchesPage,'products/stock-movement':MovementPage};
 import {useMeta} from '@/lib/meta';
 const CAL='/module/appointments/calendar';
@@ -28,12 +29,18 @@ const STRIP=['services','packages','suppliers','users','integrations','encounter
 export default function ModulePage({moduleKey,slug}:{moduleKey:string;slug?:string}){
  const meta=useMeta();const router=useRouter();const {user}=useAuth();const [createTick,setCreateTick]=useState(0);const [deskTick,setDeskTick]=useState(0);
  const mod=meta.modules.find(m=>m.key===moduleKey);const sub=mod?.submodules.find(s=>s.slug===slug)||(slug?undefined:mod?.submodules[0]);
- const moved=MOVED[`${moduleKey}/${slug||''}`]&&MOVED[`${moduleKey}/${slug||''}`]!==`/module/${moduleKey}/${slug}`?MOVED[`${moduleKey}/${slug||''}`]:MOVED[moduleKey];
+ const movedTo=MOVED[`${moduleKey}/${slug||''}`]&&MOVED[`${moduleKey}/${slug||''}`]!==`/module/${moduleKey}/${slug}`?MOVED[`${moduleKey}/${slug||''}`]:MOVED[moduleKey];
+ // the Team page needs permission to see users: without it (a doctor, say) the doctor schedule, availability and
+ // doctor list open here instead of a page that would only say "no permission"
+ const moved=movedTo?.startsWith('/team')&&!meta.can('users','view')?undefined:movedTo;
  React.useEffect(()=>{if(moved)router.replace(moved);},[moved,router]);
  React.useEffect(()=>{if(!moved&&mod&&!slug&&mod.submodules[0])router.replace(`/module/${mod.key}/${mod.submodules[0].slug}`)},[mod,slug,router]);
  if(moved)return <Shell title='Opening…'><div className='panel text-muted'>Opening…</div></Shell>;
  if(!meta.loaded)return <Shell title='Loading…'><div className='panel text-muted'>{meta.error||'Loading workspace…'}</div></Shell>;
  if(!mod||!sub)return <Shell title='Not found'><div className='panel'>Module or sub-module not found.</div></Shell>;
+ // the list views check this themselves; the custom screens (stock, orders, transfers, the prescription pad…) showed a
+ // raw permission error instead. Reports are left out: the server picks the reports each role may see.
+ if(sub.view!=='report'&&!meta.can(sub.resource,'view'))return <Shell title={mod.label}><div className='panel py-16 text-center'><h3 className='font-semibold'>Access denied</h3><p className='mt-1 text-sm text-muted'>Your role ({user?.role}) does not have permission to view {sub.label}.</p></div></Shell>;
  const stock=isStockScreen(mod.key,sub.slug);
  return <Shell title={stock?'Stock':(mod.key==='appointments'&&sub.slug==='calendar')?sub.label:mod.label}>
   {stock&&<StockTabs current={`${mod.key}/${sub.slug}`}/>}

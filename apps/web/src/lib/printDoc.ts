@@ -19,7 +19,7 @@ const CSS=`*{box-sizing:border-box}body{font-family:Inter,Segoe UI,Arial,sans-se
 table.items{width:100%;border-collapse:collapse;margin-top:14px}table.items th{background:#17343B;color:#fff;text-align:left;padding:9px 10px;font-size:11.5px;letter-spacing:.06em}
 table.items th.r,table.items td.r{text-align:right}table.items td{padding:9px 10px;border-bottom:1px solid #e5eaec;vertical-align:top}
 table.items tr:nth-child(even) td{background:#fafbfb}.type{color:#66757a;font-size:11px}
-.tot{display:flex;justify-content:flex-end;margin-top:14px}.tot table{width:300px;border-collapse:collapse}.tot td{padding:6px 10px}.tot td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.tot{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-top:14px}.stampwrap{flex:1;display:flex;align-items:center;justify-content:center;align-self:stretch;padding:6px 10px}.stamp{display:inline-block;transform:rotate(-8deg);border:4px solid currentColor;border-radius:8px;padding:4px 12px;outline:2px solid currentColor;outline-offset:-9px;font-size:46px;line-height:1;font-weight:900;letter-spacing:.04em;text-transform:uppercase;opacity:.88;font-family:Impact,"Arial Narrow",Arial,sans-serif}.tot table{width:300px;border-collapse:collapse}.tot td{padding:6px 10px}.tot td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .tot .grand td{border-top:2px solid #17343B;font-size:15px;font-weight:800;color:#17343B;padding-top:9px}.tot .bal td{font-weight:800}.red{color:#c53030}.green{color:#2f855a}
 h3{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#17343B;margin:22px 0 6px}
 table.pay{width:100%;border-collapse:collapse}table.pay th{text-align:left;font-size:11px;color:#66757a;padding:6px 8px;border-bottom:1px solid #cfd8dc}table.pay td{padding:6px 8px;border-bottom:1px solid #eef1f2}
@@ -45,7 +45,8 @@ export async function printInvoice(inv:Row){
   const [org,pays,cus,me]=await Promise.all([
    api<Record<string,string>>('/system/org').catch(()=>({} as Record<string,string>)),
    api<any>(`/modules/payments?limit=100&q=${encodeURIComponent(p.invoiceNo)}`).then(r=>(r.data as Row[]).filter(x=>x.payload.invoiceNo===p.invoiceNo&&['verified','refunded'].includes(x.status)).sort((a,b)=>String(a.payload.paidAt).localeCompare(String(b.payload.paidAt))||String(a.payload.receiptNo).localeCompare(String(b.payload.receiptNo)))).catch(()=>[] as Row[]),
-   api<any>(`/modules/customers?limit=5&q=${encodeURIComponent(p.customer)}`).then(r=>(r.data as Row[]).find(x=>x.payload.name===p.customer)).catch(()=>undefined),
+   // the client's patient ID: kept on the invoice, else from their patient record
+   p.patientCode?Promise.resolve(String(p.patientCode)):api<any>(`/modules/patients?limit=5&q=${encodeURIComponent(p.customer)}`).then(r=>String((r.data as Row[]).find(x=>String(x.payload.name||'').trim().toLowerCase()===String(p.customer||'').trim().toLowerCase())?.payload.patientCode||'')).catch(()=>''),
    api<{user:{name:string;email:string}}>('/auth/me').then(r=>r.user).catch(()=>undefined)]);
   // the authorised signature: the signed-in user who is billing, with the date & time it was printed
   const by=me?.name||me?.email||'';const at=dmyT(new Date().toISOString());
@@ -53,12 +54,11 @@ export async function printInvoice(inv:Row){
   const credit=(p.creditNotes||[]).reduce((s:number,c:any)=>s+Number(c.amount||0),0);
   const state=inv.status==='paid'?['Paid','#2f855a']:inv.status==='cancelled'?['Cancelled','#c53030']:inv.status==='refunded'?['Refunded','#c53030']:inv.status==='draft'?['Draft','#66757a']:Number(p.balance)>0?['Balance due','#c53030']:[pretty(inv.status),'#1f2d33'];
   const body=`${header(org,`<h2>INVOICE</h2><p><b>${esc(p.invoiceNo)}</b></p><p>Date: <b>${dmy(p.issueDate||inv.created_at)}</b></p>${p.dueDate?`<p>Due: <b>${dmy(p.dueDate)}</b></p>`:''}`)}
-  <div class="meta"><div><div class="lbl">Billed to</div><p><b style="font-size:15px">${esc(p.customer)}</b></p>${cus?.payload.phone?`<p>${esc(cus.payload.phone)}</p>`:''}${cus?.payload.email?`<p>${esc(cus.payload.email)}</p>`:''}</div>
+  <div class="meta"><div><div class="lbl">Billed to</div><p><b style="font-size:15px">${esc(p.customer)}</b></p>${cus?`<p>Patient ID: <b>${esc(cus)}</b></p>`:''}</div>
   </div>
   <table class="items"><thead><tr><th style="width:34px">#</th><th>Description</th><th>Type</th><th class="r">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead><tbody>
   ${lines.length?lines.map((l,i)=>`<tr><td>${i+1}</td><td><b>${esc(l.description)}</b></td><td class="type">${esc(TYPE[l.itemType]||l.itemType||'')}</td><td class="r">${esc(l.quantity)}</td><td class="r">${money(l.unitPrice)}</td><td class="r">${money(l.amount)}</td></tr>`).join(''):'<tr><td colspan="6" style="text-align:center;color:#66757a;padding:22px">No items on this invoice yet.</td></tr>'}</tbody></table>
-  <div class="state" style="color:${state[1]}">${esc(state[0])}</div>
-  <div class="tot"><table><tr><td>Subtotal</td><td>${money(p.subtotal)}</td></tr>
+  <div class="tot"><div class="stampwrap"><div class="stamp" style="color:${state[0]==='Paid'?'#c53030':state[1]}">${esc(state[0])}</div></div><table><tr><td>Subtotal</td><td>${money(p.subtotal)}</td></tr>
    ${Number(p.discount)>0?`<tr><td>Discount</td><td>− ${money(p.discount)}</td></tr>`:''}
    ${Number(p.tax)>0?`<tr><td>VAT${vat?` (${vat}%)`:''}</td><td>${money(p.tax)}</td></tr>`:''}
    ${credit>0?`<tr><td>Credit / refund adjustment</td><td>− ${money(credit)}</td></tr>`:''}

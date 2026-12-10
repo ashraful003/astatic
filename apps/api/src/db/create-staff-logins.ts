@@ -10,6 +10,10 @@ const DEMO:Record<string,string>={'nusrat.jahan@revere.local':'Nusrat@2026','dr.
 const WORDS=['Amber','Cedar','Coral','Delta','Ember','Falcon','Harbor','Indigo','Jasmine','Lotus','Maple','Orchid','Pearl','River','Saffron','Tiger'];
 const newPassword=()=>`${WORDS[randomInt(WORDS.length)]}-${WORDS[randomInt(WORDS.length)]}-${randomInt(1000,9999)}`;
 
+// optional: --only <email or role>[,...] makes logins for just those people, e.g.
+// npm run db:staff-logins -w apps/api -- --only dr.tareq.hasan@revere.local,call_center_agent
+const onlyArg=(()=>{const i=process.argv.indexOf('--only');const v=i>=0?process.argv[i+1]:process.argv.find(a=>a.startsWith('--only='))?.slice(7);return new Set(String(v||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean));})();
+
 async function main(){
  const [staff]:any=await pool.query("SELECT payload FROM resource_records WHERE module_key='staff' AND status='active'");
  const [branches]:any=await pool.query('SELECT id,name FROM branches');
@@ -19,6 +23,7 @@ async function main(){
  for(const r of staff){
   const p=typeof r.payload==='string'?JSON.parse(r.payload):r.payload;
   const email=String(p.email||'').trim().toLowerCase();const role=String(p.role||'');const name=String(p.name||'').trim();
+  if(onlyArg.size&&!onlyArg.has(email)&&!onlyArg.has(role.toLowerCase()))continue;
   if(!email||!name){skipped.push(`${name||'(no name)'}: no email`);continue;}
   if(!ROLES.includes(role)){skipped.push(`${name}: unknown role "${role}"`);continue;}
   if(have.has(email)){skipped.push(`${name}: already has a login`);continue;}

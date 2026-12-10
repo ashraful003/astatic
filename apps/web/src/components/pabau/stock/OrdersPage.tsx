@@ -2,7 +2,7 @@
 // Stock → Orders: purchase orders to suppliers. "Create a new order" opens a full-page cart that groups
 // products by supplier and places one purchase order per supplier.
 import React,{useEffect,useMemo,useState} from 'react';
-import {ArrowLeft,ArrowRight,Filter,LayoutGrid,List,Mail,Printer,Minus,MoreVertical,Package,PencilLine,Plus,Search,Sparkles,X,XCircle} from 'lucide-react';
+import {ArrowLeft,ArrowRight,Filter,LayoutGrid,List,Mail,Printer,Minus,MoreVertical,Package,PencilLine,Plus,Search,Send,Sparkles,Trash2,X,XCircle} from 'lucide-react';
 import {api} from '@/lib/api';
 import {money,fmtDate} from '@/lib/format';
 import {useMeta,Row} from '@/lib/meta';
@@ -50,7 +50,7 @@ export default function OrdersPage(){
     <div className='flex items-center justify-between'><p className='font-semibold text-slate-900'>Order Ref# {r.payload.poNumber}</p><Badge tone={b[1]}>{b[0]}</Badge></div>
     <p className='mt-1 text-[12.5px] text-slate-500'>{fmtDate(r.payload.orderDate)} · {linesOf(r).reduce((s:number,l:any)=>s+Number(l.quantity||0),0)} items ordered</p>
     <div className='mt-3 flex items-center justify-between'><span className='inline-flex items-center gap-2 text-[13.5px]'><Logo name={r.payload.supplier}/>{r.payload.supplier}</span><b>{money(r.payload.total)}</b></div></button>;})}</div>:
-  <div className='max-h-[max(320px,calc(100dvh-170px))] divide-y divide-slate-100 overflow-auto rounded-2xl border border-slate-200 bg-white'>
+  <div className='max-h-[max(320px,calc(100dvh/var(--z)-170px))] divide-y divide-slate-100 overflow-auto rounded-2xl border border-slate-200 bg-white'>
    <div className={`${COLS} sticky top-0 z-10 bg-[#fafbfb] py-3 text-[12px] font-semibold uppercase tracking-wide text-slate-500`}><span>Order</span><span>Supplier</span><span>Total</span><span>Created by</span><span>Status</span><span/></div>
    {shown.map(r=>{const ls=linesOf(r);const b=BADGE[r.status]||['—','neutral'];const items=ls.reduce((s:number,l:any)=>s+Number(l.quantity||0),0);
    return <div key={r.id} role='button' tabIndex={0} onClick={()=>setOpen(r)} onKeyDown={e=>{if(e.key==='Enter')setOpen(r);}} className={`${COLS} cursor-pointer py-4 hover:bg-slate-50/70`}>
@@ -73,21 +73,16 @@ export default function OrdersPage(){
 
 function OrderDetail({row,onClose,onChanged}:{row:Row;onClose:()=>void;onChanged:()=>void}){
  const meta=useMeta();const toast=useToast();const [busy,setBusy]=useState('');const [err,setErr]=useState('');const [rcv,setRcv]=useState(false);const [cancel,setCancel]=useState(false);
- const [sup,setSup]=useState<Record<string,any>|null>(null);const [org,setOrg]=useState<Record<string,string>>({});
+ const [sup,setSup]=useState<Record<string,any>|null>(null);const [send,setSend]=useState(false);
  const p=row.payload;const ls=linesOf(row);const b=BADGE[row.status]||['—','neutral'];const supplier=sup||{};
- useEffect(()=>{api<any>(`/modules/suppliers?where=${encodeURIComponent(JSON.stringify({name:row.payload.supplier}))}&limit=1`).then(r=>setSup(r.data?.[0]?.payload||{})).catch(()=>setSup({}));api<any>('/system/org').then(setOrg).catch(()=>{});},[row]);
+ useEffect(()=>{api<any>(`/modules/suppliers?where=${encodeURIComponent(JSON.stringify({name:row.payload.supplier}))}&limit=1`).then(r=>setSup(r.data?.[0]?.payload||{})).catch(()=>setSup({}));},[row]);
  const run=async(action:string,input:any={},msg:string)=>{setBusy(action);setErr('');try{await api(`/modules/purchaseorders/${row.id}/actions/${action}`,{method:'POST',body:JSON.stringify(input)});toast.push('ok',msg);onChanged();}catch(x:any){setErr(x.message);}finally{setBusy('');}};
  const markSent=()=>{if(!supplier.email){setErr(`${p.supplier} has no email address. Add one under Suppliers first.`);return;}run('email_supplier',{toEmail:supplier.email},'Order marked as sent');};
- const clinic=org.org_name||'our clinic';
- const mail=[`Dear ${supplier.contactPerson||p.supplier},`,'',`Please supply the following order.`,'',
-  `Purchase order: ${p.poNumber}`,`Order date: ${fmtDate(p.orderDate||row.created_at)}`,...(p.expectedDate?[`Needed by: ${fmtDate(p.expectedDate)}`]:[]),...(supplier.paymentTerms?[`Payment terms: ${supplier.paymentTerms}`]:[]),'',
-  ...ls.map((l:any,i:number)=>`${i+1}. ${l.product}: ${l.quantity} × ${money(l.unitCost)} = ${money(Number(l.quantity)*Number(l.unitCost))}`),'',`Total: ${money(p.total)}`,
-  ...(p.notes?['',`Notes: ${p.notes}`]:[]),'','Please confirm receipt of this order and the delivery date.','','Regards,',clinic,...[org.org_address,org.org_phone,org.org_email].filter(Boolean)].join('\n');
- const gmail=`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(supplier.email||'')}&su=${encodeURIComponent(`Purchase order ${p.poNumber} from ${clinic}`)}&body=${encodeURIComponent(mail)}`;
+ if(send)return <SendOrder row={row} supplier={supplier} onClose={()=>setSend(false)} onSent={()=>{setSend(false);onChanged();}}/>;
  if(rcv)return <ReceiveDelivery po={row} money={(n:number)=>money(n)} onClose={()=>setRcv(false)} onDone={()=>{setRcv(false);onChanged();}}/>;
  const Info=({label,children}:{label:string;children:React.ReactNode})=><div><dt className='text-slate-500'>{label}</dt><dd className='text-slate-900'>{children||'—'}</dd></div>;
  return <div className='fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4' onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
-  <div role='dialog' aria-modal='true' aria-label={`Order ${p.poNumber}`} className='flex max-h-[92dvh] w-full max-w-[720px] flex-col rounded-2xl bg-white shadow-2xl'>
+  <div role='dialog' aria-modal='true' aria-label={`Order ${p.poNumber}`} className='flex max-h-[calc(92dvh/var(--z))] w-full max-w-[720px] flex-col rounded-2xl bg-white shadow-2xl'>
    <div className='flex items-start justify-between border-b border-slate-100 p-5'><div><p className='text-[12px] text-slate-500'>Purchase order</p><h3 className='flex items-center gap-2 text-[19px] font-semibold'>Order Ref# {p.poNumber}<Badge tone={b[1]}>{b[0]}</Badge></h3></div><button aria-label='Close' onClick={onClose} className='rounded p-1 text-slate-500 hover:bg-slate-100'><X size={18}/></button></div>
    <div className='min-h-0 flex-1 overflow-y-auto p-5'>
     <section className='rounded-xl border border-slate-200 p-4'><p className='flex items-center gap-2 text-[15px] font-semibold text-slate-900'><Logo name={p.supplier} size={24}/>{p.supplier}</p>
@@ -105,7 +100,7 @@ function OrderDetail({row,onClose,onChanged}:{row:Row;onClose:()=>void;onChanged
    <div className='flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 p-4'>
     {['draft','submitted','approved'].includes(row.status)&&meta.can('purchaseorders','edit')&&<span className='mr-auto'><Btn kind='danger' onClick={()=>setCancel(true)}>Cancel order</Btn></span>}
     <Btn disabled={!sup||!ls.length} onClick={()=>{void printPurchaseOrder(row,supplier);}}><Printer size={15}/>Print / PDF</Btn>
-    {row.status!=='cancelled'&&<Btn kind={['draft','submitted'].includes(row.status)?'outline':'primary'} disabled={!supplier.email||!ls.length} onClick={()=>{window.open(gmail,'_blank','noopener');}}><Mail size={15}/>Email supplier</Btn>}
+    {!['cancelled','received'].includes(row.status)&&<Btn kind={['draft','submitted'].includes(row.status)?'outline':'primary'} disabled={!sup} onClick={()=>setSend(true)}><Send size={15}/>Send</Btn>}
     {row.status==='draft'&&<Btn kind='primary' disabled={!!busy||!ls.length} onClick={()=>run('submit',{},'Order submitted for approval')}>Submit order</Btn>}
     {row.status==='submitted'&&meta.can('purchaseorders','approve')&&<Btn kind='primary' disabled={!!busy} onClick={()=>run('approve',{},'Order approved')}>Approve</Btn>}
     {row.status==='approved'&&<Btn disabled={!!busy} onClick={markSent}>Mark as sent</Btn>}
@@ -114,6 +109,93 @@ function OrderDetail({row,onClose,onChanged}:{row:Row;onClose:()=>void;onChanged
   </div>
   {cancel&&<CancelOrder onClose={()=>setCancel(false)} onYes={()=>run('cancel',{},'Order cancelled')}/>}
  </div>;
+}
+
+// Purchase order → Send: the order as it goes to the supplier (No., item, quantity). Items can be added (+ Add item,
+// then choose a product), taken off, and their quantities changed. Email supplier saves the items and emails the order
+// to the supplier the same way an invoice goes to a client (api posend.service): from the clinic's email with the PDF
+// attached when that is connected, else in a new Gmail email with the link to its PDF, where staff press Send.
+type SendPlan={to:string;contact:string;auto:boolean;via:string;file:string;local:boolean};
+// from: the line of the order it was (null for an item added here); received: already delivered, so it stays
+type SendLine={key:string;from:number|null;product:string;quantity:number;unitCost:number;received:number};
+function SendOrder({row,supplier,onClose,onSent}:{row:Row;supplier:Record<string,any>;onClose:()=>void;onSent:()=>void}){
+ const toast=useToast();const p=row.payload;
+ const [lines,setLines]=useState<SendLine[]>(()=>linesOf(row).map((l:any,i:number)=>({key:`o${i}`,from:i,product:String(l.product||''),quantity:Number(l.quantity)||0,unitCost:Number(l.unitCost)||0,received:Number(l.received)||0})));
+ const [busy,setBusy]=useState(false);const [err,setErr]=useState('');const [plan,setPlan]=useState<SendPlan|null>(null);
+ const {rows:prods}=useRows('products',{limit:2000});
+ useEffect(()=>{api<SendPlan>(`/modules/purchaseorders/${row.id}/send-plan`).then(setPlan).catch((x:any)=>setErr(x.message));},[row.id]);
+ // Escape closes the popup, but not while a product list is open (that list takes the Escape)
+ useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!e.defaultPrevented)onClose();};window.addEventListener('keydown',k);return ()=>window.removeEventListener('keydown',k);},[onClose]);
+ const products=useMemo(()=>prods.filter(r=>r.status==='active').map(r=>({name:String(r.payload.name||''),cost:Number(r.payload.unitCost)||0,supplier:String(r.payload.supplier||''),stock:Number(r.payload.quantity)||0})).filter(x=>x.name).sort((a,b)=>a.name.localeCompare(b.name)),[prods]);
+ const lc=(s:string)=>s.trim().toLowerCase();
+ const edit=(key:string,ch:Partial<SendLine>)=>setLines(ls=>ls.map(l=>l.key===key?{...l,...ch}:l));
+ const setQty=(l:SendLine,n:number)=>edit(l.key,{quantity:Math.max(Math.max(1,l.received),Math.min(100000,Math.floor(n)||0))});
+ const choose=(l:SendLine,name:string)=>{const x=products.find(y=>y.name===name);edit(l.key,{product:name,unitCost:x?x.cost:0});};
+ const add=()=>setLines(ls=>[...ls,{key:`n${Date.now()}`,from:null,product:'',quantity:1,unitCost:0,received:0}]);
+ const remove=(key:string)=>setLines(ls=>ls.filter(l=>l.key!==key));
+ const blank=lines.some(l=>!l.product);
+ const total=lines.reduce((s,l)=>s+l.quantity*l.unitCost,0);const units=lines.reduce((s,l)=>s+l.quantity,0);
+ const to=plan?plan.to:String(supplier.email||'');
+ const go=async()=>{if(!plan)return;setErr('');setBusy(true);
+  // without the clinic's email, Gmail opens in a tab that opens during the click (so the browser lets it through)
+  const w=plan.auto?null:window.open('about:blank','_blank');
+  try{const r=await api<{sent:boolean;to:string;via:string;file:string;subject:string;text:string}>(`/modules/purchaseorders/${row.id}/send`,{method:'POST',body:JSON.stringify({lines:lines.map(l=>({from:l.from,product:l.product,quantity:l.quantity}))})});
+   if(r.sent)toast.push('ok',`Order ${p.poNumber} emailed to ${r.to} from ${r.via}, with ${r.file} attached.`);
+   else{const gmail=`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(r.to)}&su=${encodeURIComponent(r.subject)}&body=${encodeURIComponent(r.text)}`;
+    if(w){w.opener=null;w.location.href=gmail;}else window.open(gmail,'_blank','noopener');
+    toast.push('ok',`Gmail opened with order ${p.poNumber} for ${p.supplier}. Press Send there.`);}
+   onSent();}
+  catch(x:any){w?.close();setErr(x.message);}finally{setBusy(false);}};
+ // functions, not components, so the quantity box keeps the cursor while typing
+ const nameOf=(l:SendLine)=>l.product||'the new item';
+ const step=(l:SendLine)=><div className='inline-flex items-center rounded-lg border border-slate-300 bg-white'>
+  <button type='button' aria-label={`Fewer ${nameOf(l)}`} disabled={l.quantity<=Math.max(1,l.received)} onClick={()=>setQty(l,l.quantity-1)} className='px-2.5 py-1.5 text-slate-500 hover:text-slate-900 disabled:opacity-30'><Minus size={14}/></button>
+  <input aria-label={`${nameOf(l)} quantity`} inputMode='numeric' value={l.quantity} onChange={e=>setQty(l,Number(e.target.value.replace(/\D/g,'')))} className='w-12 text-center text-[14px] tabular-nums outline-none'/>
+  <button type='button' aria-label={`More ${nameOf(l)}`} onClick={()=>setQty(l,l.quantity+1)} className='px-2.5 py-1.5 text-slate-500 hover:text-slate-900'><Plus size={14}/></button></div>;
+ // the product list for an added item: this supplier's products first, none that is already on the order
+ const picker=(l:SendLine)=>{const taken=new Set(lines.filter(x=>x.key!==l.key&&x.product).map(x=>lc(x.product)));const free=products.filter(x=>!taken.has(lc(x.name)));
+  const opt=(x:typeof products[number])=><option key={x.name} value={x.name}>{x.name}</option>;
+  const own=free.filter(x=>lc(x.supplier)===lc(String(p.supplier||'')));const other=free.filter(x=>lc(x.supplier)!==lc(String(p.supplier||'')));
+  return <select aria-label='Choose a product' value={l.product} onChange={e=>choose(l,e.target.value)} className={`w-full min-w-0 rounded-lg border bg-white px-2.5 py-1.5 text-[13.5px] outline-none focus:border-[#1976D2] ${l.product?'border-slate-300 font-medium text-slate-900':'border-[#1976D2] text-slate-500'}`}>
+   <option value=''>Choose a product…</option>
+   {own.length>0&&<optgroup label={`From ${p.supplier}`}>{own.map(opt)}</optgroup>}
+   {other.length>0&&<optgroup label={own.length?'Other products':'Products'}>{other.map(opt)}</optgroup>}</select>;};
+ return <div className='fixed inset-0 z-[60] grid place-items-center bg-slate-900/40 p-4' onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
+  <div role='dialog' aria-modal='true' aria-label={`Send order ${p.poNumber}`} className='flex max-h-[calc(92dvh/var(--z))] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl'>
+   <div className='flex items-start justify-between border-b border-slate-100 px-6 py-5'>
+    <div><p className='text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500'>Send purchase order</p><h3 className='mt-0.5 text-[19px] font-semibold text-slate-900'>Order Ref# {p.poNumber}</h3></div>
+    <button aria-label='Close' onClick={onClose} className='rounded-lg p-1.5 text-slate-500 hover:bg-slate-100'><X size={18}/></button></div>
+   <div className='min-h-0 flex-1 overflow-y-auto px-6 py-5'>
+    <div className='grid grid-cols-[1fr_auto] gap-6 rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3.5 text-[13px]'>
+     <div className='min-w-0'><p className='text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500'>To</p>
+      <p className='mt-1 flex items-center gap-2 text-[15px] font-semibold text-slate-900'><Logo name={p.supplier} size={22}/>{p.supplier}</p>
+      <p className='mt-0.5 truncate text-slate-600'>{supplier.contactPerson?`${supplier.contactPerson} · `:''}{to||<span className='text-red-600'>No email address</span>}</p></div>
+     <dl className='space-y-1 text-right'><div><dt className='inline text-slate-500'>Ordered </dt><dd className='inline font-medium text-slate-800'>{fmtDate(p.orderDate||row.created_at)}</dd></div>
+      {p.expectedDate&&<div><dt className='inline text-slate-500'>Needed by </dt><dd className='inline font-medium text-slate-800'>{fmtDate(p.expectedDate)}</dd></div>}</dl></div>
+    <table className='mt-5 w-full text-[13.5px]'>
+     <thead><tr className='border-b border-slate-200 text-left text-[11px] uppercase tracking-[0.1em] text-slate-500'><th className='w-10 pb-2 font-semibold'>No.</th><th className='pb-2 font-semibold'>Item</th><th className='pb-2 text-center font-semibold'>Quantity</th><th className='pb-2 text-right font-semibold'>Unit cost</th><th className='pb-2 text-right font-semibold'>Amount</th><th className='w-10 pb-2'><span className='sr-only'>Remove</span></th></tr></thead>
+     <tbody className='divide-y divide-slate-100'>{lines.map((l,i)=><tr key={l.key} className={l.from===null?'bg-[#F5F9FE]':''}>
+      <td className='py-2.5 pl-1 tabular-nums text-slate-500'>{i+1}</td>
+      <td className='py-2.5 pr-3'>{l.from===null?picker(l):<span className='font-medium text-slate-900'>{l.product}</span>}
+       {l.received>0&&<span className='block text-[11.5px] text-slate-500'>{l.received} already received</span>}</td>
+      <td className='py-2.5 text-center'>{step(l)}</td>
+      <td className='py-2.5 text-right tabular-nums text-slate-600'>{l.product?money(l.unitCost):'—'}</td>
+      <td className='py-2.5 text-right tabular-nums font-medium text-slate-900'>{l.product?money(l.quantity*l.unitCost):'—'}</td>
+      <td className='py-2.5 text-right'><button type='button' aria-label={`Remove ${nameOf(l)}`} title={l.received>0?'Already received, so it stays on the order':'Remove from the order'} disabled={l.received>0} onClick={()=>remove(l.key)} className='rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400'><Trash2 size={16}/></button></td></tr>)}
+      {!lines.length&&<tr><td colSpan={6} className='py-6 text-center text-slate-500'>No items on the order. Add one below.</td></tr>}</tbody></table>
+    <button type='button' onClick={add} disabled={!products.length} className='mt-2 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[13.5px] font-semibold text-[#1976D2] hover:bg-[#F5F9FE] disabled:opacity-50'><Plus size={16}/>Add item</button>
+    <div className='mt-2 flex items-center justify-between border-t border-slate-200 pt-3'><span className='text-[13px] text-slate-500'>{lines.length} item{lines.length===1?'':'s'} · {units} units</span><span className='text-[16px] font-semibold text-slate-900'>Total <span className='ml-3 tabular-nums'>{money(total)}</span></span></div>
+    {blank&&<p className='mt-3 rounded-lg bg-[#F5F9FE] px-3 py-2 text-[12.5px] text-[#1565C0]'>Choose a product for the new item, or remove it.</p>}
+    {plan&&to&&<div className='mt-4 flex items-start gap-2.5 rounded-xl bg-slate-50 p-3 text-[13px] leading-relaxed text-slate-600'><Mail size={15} className='mt-0.5 shrink-0 text-[#1976D2]'/>
+     <div>{plan.auto?<span>Email supplier saves these items and sends the order to <b className='text-slate-800'>{to}</b> from <b className='text-slate-800'>{plan.via}</b>, with <b className='text-slate-800'>{plan.file}</b> attached.</span>
+      :<span>Email supplier saves these items and opens a new Gmail email to <b className='text-slate-800'>{to}</b> with a short message and the link to <b className='text-slate-800'>{plan.file}</b>. Press Send in Gmail.</span>}
+      {!plan.auto&&plan.local&&<p className='mt-1.5 text-[12px] text-amber-700'>The PDF link in the email opens only on this computer until the CRM is online (PUBLIC_API_URL on the server).</p>}</div></div>}
+    {plan&&!to&&<p className='mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800'>{p.supplier} has no email address. Add one under Suppliers first.</p>}
+    {err&&<p role='alert' className='mt-3 rounded-lg bg-red-50 p-3 text-[13px] text-red-600'>{err}</p>}
+   </div>
+   <div className='flex justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4'><Btn onClick={onClose}>Cancel</Btn>
+    <Btn kind='primary' disabled={busy||!plan||!to||!lines.length||blank} onClick={go}><Mail size={15}/>{busy?(plan?.auto?'Sending…':'Opening…'):'Email supplier'}</Btn></div>
+  </div></div>;
 }
 
 function CancelOrder({onClose,onYes}:{onClose:()=>void;onYes:()=>void|Promise<void>}){

@@ -3,6 +3,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {CalendarDays,ChevronLeft,ChevronRight,Loader2} from 'lucide-react';
 import {api} from '@/lib/api';
+import {rectOf,viewport} from '@/lib/zoom';
 
 type Day={available:boolean;reason?:string;windows:[string,string][];booked:{start:string;minutes:number}[]};
 type Avail={slotMinutes:number;hoursSet:boolean;days:Record<string,Day>};
@@ -27,8 +28,8 @@ export default function DoctorDateTime({id,doctor,value,onChange,disabled,requir
  useEffect(()=>{if(!open||!doctor||data[key])return;setErr('');
   api<Avail>(`/system/doctor-availability?doctor=${encodeURIComponent(doctor)}&from=${ymd(grid[0])}&to=${ymd(grid[41])}${exclude?`&exclude=${encodeURIComponent(exclude)}`:''}`)
    .then(r=>setData(x=>({...x,[key]:r}))).catch(e=>setErr(e.message));},[open,doctor,key,grid,exclude,data]);
- const place=()=>{const r=btn.current?.getBoundingClientRect();const el=box.current;if(!r||!el)return;const h=el.offsetHeight,w=el.offsetWidth,pad=8;
-  const top=r.bottom+6+h<=window.innerHeight-pad?r.bottom+6:Math.max(pad,r.top-6-h);setPos({top,left:Math.min(Math.max(pad,r.left),window.innerWidth-w-pad)});};
+ const place=()=>{const r=btn.current?rectOf(btn.current):null;const el=box.current;if(!r||!el)return;const h=el.offsetHeight,w=el.offsetWidth,pad=8;const vp=viewport();
+  const top=r.bottom+6+h<=vp.height-pad?r.bottom+6:Math.max(pad,r.top-6-h);setPos({top,left:Math.min(Math.max(pad,r.left),vp.width-w-pad)});};
  React.useLayoutEffect(()=>{if(open)place();},[open,cur,pick]);
  useEffect(()=>{if(!open)return;const out=(e:MouseEvent)=>{if(!btn.current?.contains(e.target as Node)&&!box.current?.contains(e.target as Node))setOpen(false);};
   const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};const re=()=>place();
@@ -54,7 +55,7 @@ export default function DoctorDateTime({id,doctor,value,onChange,disabled,requir
   {v&&selInfo&&!selInfo.available&&<p className='text-[12px] text-red-600 mt-1'>{doctor} is not available on this day ({selInfo.reason}). Choose another day.</p>}
 
   {open&&typeof document!=='undefined'&&createPortal(<div ref={box} role='dialog' aria-label={`Choose a day ${doctor} is available`} style={{position:'fixed',top:pos?.top??-9999,left:pos?.left??-9999,visibility:pos?'visible':'hidden',zIndex:1000}}
-   className='bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col sm:flex-row max-w-[calc(100vw-16px)]'>
+   className='bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col sm:flex-row max-w-[calc(100vw/var(--z)-16px)]'>
    <div className='p-4 w-[300px]'>
     <div className='flex items-center justify-between mb-2'>
      <button type='button' aria-label='Previous month' className='icon-btn' onClick={()=>setMonth(m=>new Date(m.getFullYear(),m.getMonth()-1,1))}><ChevronLeft size={16}/></button>

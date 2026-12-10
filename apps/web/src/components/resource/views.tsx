@@ -1,5 +1,5 @@
 'use client';
-import React,{useCallback,useEffect,useMemo,useState} from 'react';
+import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {CalendarDays,MoreVertical,ChevronLeft,ChevronRight,ChevronsLeft,ChevronsRight,Crosshair,Eye,EyeOff,Printer,Upload,GitMerge,Save,Download,Image as ImageIcon} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useMeta,Resource,Row,Sub} from '@/lib/meta';
@@ -7,7 +7,9 @@ import {money,pretty,tone,titleCase,downloadCsv,fmtDate} from '@/lib/format';
 import {parseCsv} from '@/lib/csv';
 import {parseXlsx,downloadXlsx} from '@/lib/xlsx';
 import {useToast} from '../ui';
-import {DayGrid} from './DayGrid';
+import {useAuth} from '../AuthProvider';
+import {DayGrid,HoverCard} from './DayGrid';
+import {rectOf} from '@/lib/zoom';
 
 export const Status=({s}:{s:string})=><span className={`status ${tone(s)}`}>{pretty(s)}</span>;
 const titleOf=(res:Resource,r:Row)=>String(r.payload[res.titleField]??r.id.slice(0,8));
@@ -56,7 +58,8 @@ export function CalendarView({res,rows:allRows,dateField,onRange,onOpen,onSlot,f
    <div className='flex items-center rounded-xl border border-slate-200 bg-white px-1 py-1 shadow-sm'>
     <button className='grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100' aria-label='Back one week' onClick={()=>setCursor(c=>addDays(c,-7))}><ChevronsLeft size={16}/></button>
     <button className='grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100' aria-label={mode==='day'?'Previous day':'Previous'} onClick={()=>step(-1)}><ChevronLeft size={16}/></button>
-    <label className='relative flex cursor-pointer items-center gap-2 rounded-lg px-4 py-1 text-[17px] font-semibold text-slate-800 hover:bg-slate-50'>{mode==='day'?longDay:label}<CalendarDays size={15} className='text-[#1976D2]'/><input type='date' aria-label='Go to date' value={iso(cursor)} onChange={e=>{if(e.target.value)setCursor(new Date(e.target.value+'T00:00'));}} className='absolute inset-0 cursor-pointer opacity-0'/></label>
+    {/* one fixed width for the date label, so Day ("Thu, 10 Dec 2026"), Week ("10 Dec 2026 – 16 Dec 2026") and Month ("December 2026") leave the rest of the toolbar, and its wrapping, exactly as it is */}
+    <label className='relative flex min-w-[17.5rem] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-1 text-[17px] font-semibold text-slate-800 hover:bg-slate-50'>{mode==='day'?longDay:label}<CalendarDays size={15} className='text-[#1976D2]'/><input type='date' aria-label='Go to date' value={iso(cursor)} onChange={e=>{if(e.target.value)setCursor(new Date(e.target.value+'T00:00'));}} className='absolute inset-0 cursor-pointer opacity-0'/></label>
     <button className='grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100' aria-label={mode==='day'?'Next day':'Next'} onClick={()=>step(1)}><ChevronRight size={16}/></button>
     <button className='grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100' aria-label='Forward one week' onClick={()=>setCursor(c=>addDays(c,7))}><ChevronsRight size={16}/></button></div>
    <div className='flex flex-wrap items-center justify-end gap-2'>
@@ -191,7 +194,12 @@ export function AvailabilityView({onPick}:{onPick:(p:{doctor:string;dateTime:str
  const [docs,setDocs]=useState<string[]>([]);const [svcs,setSvcs]=useState<string[]>([]);const [doctor,setDoctor]=useState('');const [service,setService]=useState('');
  const [date,setDate]=useState(iso(new Date()));const [d,setD]=useState<any>(null);const [err,setErr]=useState('');const [loading,setLoading]=useState(false);
  const [freeOnly,setFreeOnly]=useState(false);const [part,setPart]=useState<''|'morning'|'afternoon'|'evening'>('');
- useEffect(()=>{api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>{const n=r.data.filter((x:Row)=>x.status==='active').map((x:Row)=>x.payload.name);setDocs(n);setDoctor(n[0]||'')});api<any>('/modules/services?limit=100&statuses=active').then(r=>setSvcs(r.data.map((x:Row)=>x.payload.name)))},[]);
+ // the doctors: from the staff list when this role may open it, otherwise the booking list (the call center books but
+ // cannot open the staff list); a signed-in doctor starts on their own diary
+ const meta=useMeta();const {user}=useAuth();const canStaff=meta.can('staff','view');
+ useEffect(()=>{if(!meta.loaded)return;(canStaff?api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>r.data.filter((x:Row)=>x.status==='active').map((x:Row)=>String(x.payload.name)) as string[]):api<{doctors:string[]}>('/modules/appointments/doctors').then(r=>r.doctors))
+  .then(n=>{setDocs(n);const me=user?.role==='doctor'?n.find(x=>x.toLowerCase()===String(user.name||'').toLowerCase()):undefined;setDoctor(me||n[0]||'');}).catch(e=>setErr(e.message));},[meta.loaded,canStaff]); // eslint-disable-line react-hooks/exhaustive-deps
+ useEffect(()=>{api<any>('/modules/services?limit=100&statuses=active').then(r=>setSvcs(r.data.map((x:Row)=>x.payload.name)))},[]);
  useEffect(()=>{if(!doctor)return;setErr('');setLoading(true);api(`/modules/appointments/availability?doctor=${encodeURIComponent(doctor)}&date=${date}&service=${encodeURIComponent(service)}`).then(setD).catch(e=>setErr(e.message)).finally(()=>setLoading(false));},[doctor,date,service]);
  const days=useMemo(()=>Array.from({length:7},(_,i)=>{const x=new Date();x.setDate(x.getDate()+i);return {v:iso(x),w:x.toLocaleDateString('en-GB',{weekday:'short'}),n:x.getDate(),m:x.toLocaleDateString('en-GB',{month:'short'}),label:i===0?'Today':i===1?'Tomorrow':''};}),[]);
  const shift=(n:number)=>{const x=new Date(date+'T00:00');x.setDate(x.getDate()+n);setDate(iso(x));};
@@ -335,7 +343,14 @@ export function ImportPage({res,onDone}:{res:Resource;onDone:()=>void}){return <
 const APPT_DOT:Record<string,string>={pending:'bg-sky-400',confirmed:'bg-sky-400',rescheduled:'bg-sky-400',checked_in:'bg-blue-600',in_progress:'bg-purple-500',completed:'bg-green-500',follow_up:'bg-green-500',cancelled:'bg-slate-300',no_show:'bg-amber-500'};
 const hm=(d:Date)=>d.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'});
 function ApptMonth({days,month,by,dateField,onOpen,onSlot}:{days:Date[];month:number;by:(day:string)=>Row[];dateField:string;onOpen:(r:Row)=>void;onSlot:(dt:string,doctor?:string)=>void}){
- const [more,setMore]=useState('');const today=iso(new Date());const weeks=Array.from({length:Math.ceil(days.length/7)},(_,i)=>days.slice(i*7,i*7+7));
+ const [more,setMore]=useState('');const today=iso(new Date());
+ // the same appointment popup as the Day and Week views: hold the pointer (or focus) on an appointment to open it
+ const [hov,setHov]=useState<{r:Row;rect:DOMRect;start:number}|null>(null);const tmr=useRef<any>(null);
+ const showHov=(r:Row,el:HTMLElement,start:number)=>{clearTimeout(tmr.current);tmr.current=setTimeout(()=>setHov({r,rect:rectOf(el),start}),220);};
+ const hideHov=()=>{clearTimeout(tmr.current);tmr.current=setTimeout(()=>setHov(null),160);};
+ const keepHov=()=>clearTimeout(tmr.current);
+ useEffect(()=>()=>clearTimeout(tmr.current),[]);
+ const weeks=Array.from({length:Math.ceil(days.length/7)},(_,i)=>days.slice(i*7,i*7+7));
  return <div className='overflow-x-auto rounded-xl border border-slate-200 bg-white'><div className='min-w-[900px]'>
   <div className='grid grid-cols-[48px_repeat(7,1fr)] border-b border-slate-200'><span/>{['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map(d=><div key={d} className='border-l border-slate-200 py-4 text-center text-[15px] font-medium text-slate-700'>{d}</div>)}</div>
   {weeks.map((w,wi)=><div key={wi} className='grid grid-cols-[48px_repeat(7,1fr)] border-b border-slate-200 last:border-b-0'>
@@ -344,10 +359,11 @@ function ApptMonth({days,month,by,dateField,onOpen,onSlot}:{days:Date[];month:nu
     return <div key={key} onClick={()=>onSlot(`${key}T10:00`)} className={`min-h-[150px] cursor-pointer border-l border-slate-200 p-1 hover:bg-slate-50/60 ${out?'bg-slate-50/50':''}`}>
      <p className={`mb-1 pr-1.5 text-right text-[14px] ${key===today?'font-bold text-[#1E88E5]':out?'text-slate-300':'text-slate-700'}`}>{d.getDate()}</p>
      <div className={`space-y-1 ${out?'opacity-40':''}`}>{shown.map(r=>{const p=r.payload;const s=new Date(String(p[dateField]));const e=new Date(s.getTime()+(Number(p.duration)||30)*60000);
-      return <button key={r.id} type='button' onClick={ev=>{ev.stopPropagation();onOpen(r);}} title={`${p.service||'Appointment'} - ${p.customer||''}`} className={`block w-full rounded-md border border-slate-200 px-1.5 py-1 text-left text-[12.5px] leading-snug hover:border-[#1E88E5] hover:bg-[#F3F9FD] ${['cancelled','no_show'].includes(r.status)?'line-through decoration-slate-400':''}`}>
+      const mins=isNaN(+s)?0:s.getHours()*60+s.getMinutes();
+      return <button key={r.id} type='button' onClick={ev=>{ev.stopPropagation();clearTimeout(tmr.current);setHov(null);onOpen(r);}} onMouseEnter={ev=>showHov(r,ev.currentTarget,mins)} onMouseLeave={hideHov} onFocus={ev=>showHov(r,ev.currentTarget,mins)} onBlur={hideHov} className={`block w-full rounded-md border border-slate-200 px-1.5 py-1 text-left text-[12.5px] leading-snug hover:border-[#1E88E5] hover:bg-[#F3F9FD] ${['cancelled','no_show'].includes(r.status)?'line-through decoration-slate-400':''}`}>
        <span className='flex items-center gap-1 font-semibold text-slate-800'><span className={`h-1.5 w-1.5 shrink-0 rounded-full ${APPT_DOT[r.status]||'bg-slate-400'}`}/>{isNaN(+s)?'':`${hm(s)} - ${hm(e)}`}</span>
        <span className='line-clamp-2 text-slate-700'>{p.service||'Appointment'} - {p.customer||'—'}</span></button>;})}
       {list.length>4&&<button type='button' onClick={ev=>{ev.stopPropagation();setMore(open?'':key);}} className='w-full rounded px-1.5 py-0.5 text-left text-[12px] font-semibold text-[#1E88E5] hover:underline'>{open?'Show less':`+${list.length-4} more`}</button>}</div></div>;})}
   </div>)}
- </div></div>;
+ </div>{hov&&<HoverCard key={hov.r.id} r={hov.r} rect={hov.rect} start={hov.start} onEnter={keepHov} onLeave={hideHov} onEdit={()=>{const h=hov;clearTimeout(tmr.current);setHov(null);onOpen(h.r);}}/>}</div>;
 }

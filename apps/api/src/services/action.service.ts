@@ -11,10 +11,10 @@ import {pool} from '../db/pool';
 import {audit} from './audit.service';
 import {Actor,Row,loadAll,loadOne,saveRow} from './store';
 import {HttpError,res,validate,normalizePhone,normalizeEmail,today,nowIso,money,maskRow} from './record.service';
-import {ACTIVE_APPT,SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,followTask,personOf,pickAgent,agentLoads,assignPatch,cashExpected,PROVIDER_NOTE,ageOf} from './hooks.service';
+import {ACTIVE_APPT,SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,followTask,personOf,pickAgent,agentLoads,assignPatch,cashExpected,PROVIDER_NOTE,ageOf,notDoctorsOwn} from './hooks.service';
 import {createRecord} from './record.service';
+import {canDeliver,deliverInvoice} from './invoicesend.service';
 import {sendSocial,SOCIAL_CHANNELS,captureLead,platformOfLabel,handleWebhook,buildTestPayload,graph,subscribeAccount,checkPermissions,newVerifyToken,socialLog} from './social.service';
-
 type Ctx={rec:Row;input:any;actor:Actor;def:ActionDef};
 type Out=void|{patch?:Record<string,any>;status?:string;message?:string;data?:any;created?:{resource:string;id:string}[];activity?:[string,string?]};
 const lc=(v:any)=>String(v??'').trim().toLowerCase();
@@ -842,7 +842,11 @@ H['invoices.finalize']=async({rec,actor})=>{
   const onHand=Number(prod.payload.quantity||0);if(qty>onHand)throw new HttpError(409,`Not enough stock for ${prod.payload.name}: ${onHand} on hand, ${qty} on this invoice.`);plan.push({prod,qty});}
  for(const {prod,qty} of plan){await runAction('products',prod.id,'stock_out',{quantity:qty,reason:'sale'},actor);taken.push(`${qty} × ${prod.payload.name}`);}
  return {patch:{issueDate:rec.payload.issueDate||today(),stockTaken:taken},status:'finalized',activity:['Finalized',taken.length?`Totals locked · stock out: ${taken.join(', ')}`:'Totals locked'],message:`Invoice ${rec.payload.invoiceNo} finalized${taken.length?`. Stock updated: ${taken.join(', ')}`:''}`};};
-H['invoices.send']=async({rec,input,actor})=>{const c=await contactOf(rec.payload.customer,input.channel);await logDelivery(actor,input.channel,c.to||rec.payload.customer,`Invoice ${rec.payload.invoiceNo}`);return {patch:{lastSentAt:nowIso()},activity:['Sent',input.channel],message:`Invoice queued on ${input.channel}. ${PROVIDER_NOTE}`};};
+// Email / WhatsApp go out with the invoice PDF when the clinic's email or WhatsApp Business number is set up (invoicesend.service)
+H['invoices.send']=async({rec,input,actor})=>{
+ if(await canDeliver(rec,input.channel)){const m=await deliverInvoice(actor,rec,input.channel);
+  return {patch:{lastSentAt:nowIso()},activity:['Sent',`${m.channel} to ${m.to} · ${m.file} attached`],message:`Invoice ${m.invoiceNo} sent on ${m.channel} to ${m.to} with ${m.file} attached.`};}
+ const c=await contactOf(rec.payload.customer,input.channel);await logDelivery(actor,input.channel,c.to||rec.payload.customer,`Invoice ${rec.payload.invoiceNo}`);return {patch:{lastSentAt:nowIso()},activity:['Sent',input.channel],message:`Invoice queued on ${input.channel}. ${PROVIDER_NOTE}`};};
 H['invoices.collect_payment']=async({rec,input,actor})=>{
  const p=await createRecord('payments',{invoiceNo:rec.payload.invoiceNo,customer:rec.payload.customer,amount:input.amount,method:input.method,reference:input.reference||''},actor,{system:true});
  return {created:[link(p)],message:p.status==='pending'?`Payment recorded as pending — it is applied only after server-side verification.`:`Payment received. Receipt ${p.payload.receiptNo}.`,activity:['Payment recorded',`৳${input.amount} ${input.method}`]};
@@ -1012,7 +1016,9 @@ export async function runAction(key:string,id:string|null,actionKey:string,raw:a
  if(def.roles&&!def.roles.includes(actor.role)&&actor.role!=='super_admin')throw new HttpError(403,`"${def.label}" is restricted to: ${def.roles.join(', ')}`);
  let rec:Row|null=null;
  if(def.scope==='row'){rec=await loadOne(key,String(id),actor);if(!rec)throw new HttpError(404,'Record not found');
-  if(def.from&&!def.from.includes(rec.status))throw new HttpError(409,`"${def.label}" is not available while the record is ${rec.status.replace(/_/g,' ')}`);}
+  if(def.from&&!def.from.includes(rec.status))throw new HttpError(409,`"${def.label}" is not available while the record is ${rec.status.replace(/_/g,' ')}`);
+  // a colleague's note or prescription can be printed (and a prescription handed out), but not changed or signed
+  if(notDoctorsOwn(key,rec,actor)&&!['print','dispense'].includes(actionKey))throw new HttpError(403,`This ${r.singular.toLowerCase()} was written by ${rec.payload.doctor}. Only they can change or sign it.`);}
  await loadOptionOverrides();
  const input=validate({fields:def.inputs||[],key},raw||{},{system:true});
  const h=H[`${key}.${actionKey}`]||H[`*.${actionKey}`];

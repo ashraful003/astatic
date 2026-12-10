@@ -6,6 +6,7 @@ import {Plus,Pencil,Trash2,Check,X,Search} from 'lucide-react';
 import {api} from '@/lib/api';
 import {useMeta,Field,Row} from '@/lib/meta';
 import {titleCase} from '@/lib/format';
+import {rectOf,viewport} from '@/lib/zoom';
 import {Modal,useToast} from './ui';
 
 const readFile=(file:File):Promise<any>=>new Promise(res=>{
@@ -19,7 +20,7 @@ function Combo({id,value,options,onChange,disabled,required,placeholder}:{id:str
  const [open,setOpen]=useState(false);const [cur,setCur]=useState(0);const ref=React.useRef<HTMLInputElement>(null);const box=React.useRef<HTMLDivElement>(null);const [pos,setPos]=useState<{left:number;top:number;width:number;up:boolean;max:number}|null>(null);
  const n=String(value||'').trim().toLowerCase();
  const shown=options.filter(o=>!n||o.toLowerCase().includes(n)).slice(0,60);
- const place=()=>{const r=ref.current?.getBoundingClientRect();if(!r)return;const below=window.innerHeight-r.bottom;const up=below<260&&r.top>below;setPos({left:r.left,width:Math.max(r.width,220),top:up?r.top-6:r.bottom+6,up,max:Math.max(140,Math.min(280,(up?r.top:below)-24))});};
+ const place=()=>{const r=ref.current?rectOf(ref.current):null;if(!r)return;const below=viewport().height-r.bottom;const up=below<260&&r.top>below;setPos({left:r.left,width:Math.max(r.width,220),top:up?r.top-6:r.bottom+6,up,max:Math.max(140,Math.min(280,(up?r.top:below)-24))});};
  useEffect(()=>{if(!open)return;place();const h=()=>place();window.addEventListener('resize',h);window.addEventListener('scroll',h,true);const out=(e:MouseEvent)=>{if(!ref.current?.contains(e.target as Node)&&!box.current?.contains(e.target as Node))setOpen(false);};document.addEventListener('mousedown',out);return()=>{window.removeEventListener('resize',h);window.removeEventListener('scroll',h,true);document.removeEventListener('mousedown',out);};},[open]);
  useEffect(()=>{setCur(0);},[value]);
  const pick=(o:string)=>{onChange(o);setOpen(false);ref.current?.focus();};
@@ -29,7 +30,7 @@ function Combo({id,value,options,onChange,disabled,required,placeholder}:{id:str
    onFocus={()=>setOpen(true)} onClick={()=>setOpen(true)} onChange={e=>{onChange(e.target.value);setOpen(true);}}
    onKeyDown={e=>{if(e.key==='ArrowDown'){e.preventDefault();setOpen(true);setCur(c=>Math.min(shown.length-1,c+1));}else if(e.key==='ArrowUp'){e.preventDefault();setCur(c=>Math.max(0,c-1));}else if(e.key==='Enter'&&open&&shown[cur]&&!shown.some(o=>o.toLowerCase()===n)){e.preventDefault();pick(shown[cur]);}else if(e.key==='Escape'&&open){e.stopPropagation();setOpen(false);}}}/>
   <button type='button' tabIndex={-1} aria-label='Show options' disabled={disabled} onMouseDown={e=>e.preventDefault()} onClick={()=>{setOpen(o=>!o);ref.current?.focus();}} className='absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-teal text-xs'>▾</button>
-  {open&&pos&&typeof document!=='undefined'&&createPortal(<div ref={box} style={{position:'fixed',left:pos.left,width:pos.width,zIndex:1000,...(pos.up?{bottom:window.innerHeight-pos.top}:{top:pos.top})}} className='bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden'>
+  {open&&pos&&typeof document!=='undefined'&&createPortal(<div ref={box} style={{position:'fixed',left:pos.left,width:pos.width,zIndex:1000,...(pos.up?{bottom:viewport().height-pos.top}:{top:pos.top})}} className='bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden'>
    <ul role='listbox' className='overflow-y-auto py-1' style={{maxHeight:pos.max}}>
     {shown.length===0?<li className='px-4 py-4 text-[13px] text-slate-400'>{value?`No match — “${value}” will be used as typed.`:'Nothing to show yet.'}</li>
     :shown.map((o,i)=><li key={o}><button type='button' role='option' onMouseEnter={()=>setCur(i)} onMouseDown={e=>e.preventDefault()} onClick={()=>pick(o)} className={`w-full text-left px-4 py-2 text-[13.5px] ${i===cur?'bg-cream/70':''} ${o===value?'font-semibold text-teal':''}`}>{o}</button></li>)}</ul></div>,document.body)}

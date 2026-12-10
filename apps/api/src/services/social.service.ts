@@ -29,6 +29,18 @@ export async function graph(path:string,token:string,opts:{method?:'GET'|'POST';
  }catch(e:any){if(e instanceof HttpError)throw e;throw new HttpError(502,`Could not reach Meta: ${e.name==='AbortError'?'timed out':e.message}`);}
  finally{clearTimeout(t);}
 }
+// a file upload to Meta (e.g. WhatsApp media): multipart form instead of JSON
+export async function graphUpload(path:string,token:string,form:FormData):Promise<any>{
+ if(process.env.NODE_ENV==='test')throw new HttpError(503,'Network calls are disabled in test mode');
+ const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),30000);
+ try{
+  const r=await fetch(GRAPH+path,{method:'POST',headers:{Authorization:`Bearer ${token}`},body:form,signal:ctrl.signal});
+  const j:any=await r.json().catch(()=>({}));
+  if(!r.ok||j.error)throw new HttpError(502,`Meta API: ${j.error?.message||`HTTP ${r.status}`}`);
+  return j;
+ }catch(e:any){if(e instanceof HttpError)throw e;throw new HttpError(502,`Could not reach Meta: ${e.name==='AbortError'?'timed out':e.message}`);}
+ finally{clearTimeout(t);}
+}
 export function verifySignature(raw:Buffer|undefined,header:string|undefined,secret:string){
  if(!raw||!header||!header.startsWith('sha256=')||!secret)return false;
  const expected=crypto.createHmac('sha256',secret).update(raw).digest('hex');const got=header.slice(7);

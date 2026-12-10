@@ -45,7 +45,7 @@ export default function PatientPickModal({initial='',onCancel,onCreateNew,onNext
      onClick={()=>{setTerm('');input.current?.focus();}} className='w-10 h-10 grid place-items-center rounded-full text-[#1976D2] hover:bg-blue-50'><QrCode size={20}/></button>
    </form>
 
-   {term.trim()&&<div className='max-h-[50vh] overflow-y-auto'>
+   {term.trim()&&<div className='max-h-[calc(50vh/var(--z))] overflow-y-auto'>
     {err?<p className='text-[13px] text-red-600 px-1 py-2'>{err}</p>
     :hits===null||busy&&!hits.length?<p className='text-[13px] text-slate-500 px-1 py-2'>Searching…</p>
     :!hits.length?<p className='text-[13px] text-slate-500 px-1 py-2'>No patient found for “{term.trim()}”. Use <b>Create New</b> to book for a new patient.</p>

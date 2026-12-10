@@ -1,7 +1,8 @@
 'use client';
 import {Suspense} from 'react';
 import Shell from '@/components/Shell';
-import ResourcePage from '@/components/resource/ResourcePage';
+import dynamic from 'next/dynamic';
+const ResourcePage=dynamic(()=>import('@/components/resource/ResourcePage'));
 import {useMeta} from '@/lib/meta';
 
 const MOD:any={key:'inbox',label:'Inbox',group:'Communication',icon:'Inbox',submodules:[]};

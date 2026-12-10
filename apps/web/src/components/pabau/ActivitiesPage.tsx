@@ -28,7 +28,7 @@ export default function ActivitiesPage(){
  const [tab,setTab]=useState('todo');const [type,setType]=useState('all');const [who,setWho]=useState('all');const [q,setQ]=useState('');
  const [page,setPage]=useState(1);const [per,setPer]=useState(25);
  const [modal,setModal]=useState<null|{kind:'new'}|{kind:'edit';row:Row}|{kind:'done'|'move'|'assign'|'del';row:Row}|{kind:'board';row?:Row}|{kind:'archive';row:Row}>(null);
- const tasks=useRows('tasks',{limit:1000,sort:'created_at'});const boards=useRows('activityboards',{limit:100,statuses:['active']});const staff=useRows('staff',{limit:200});
+ const tasks=useRows('tasks',{limit:1000,sort:'created_at'});const boards=useRows('activityboards',{limit:100,statuses:['active']});const staff=useRows(meta.can('staff','view')?'staff':'',{limit:200}); // names to suggest when assigning; a role that cannot see staff just types one
  useEffect(()=>setPage(1),[tab,type,who,q,per]);
  const now=new Date();const t0=todayStr();const nowKey=`${t0}T${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
  const isOver=(r:Row)=>OPEN.includes(r.status)&&String(r.payload.dueDate||'')<nowKey;
