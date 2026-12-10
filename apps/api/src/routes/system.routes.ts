@@ -1,6 +1,6 @@
 ﻿import {errorStatus} from '../db/errors';
 import {Router} from 'express';import {auth} from '../middleware/auth';import {pool} from '../db/pool';
-import {getOrg,saveOrg} from '../services/orgsettings';import {getSmsPublic,saveSms,sendSmsNow} from '../services/sms';import {logDelivery} from '../services/hooks.service';import * as reorder from '../services/reorder.service';import {overview,distribute,setAutoAssign,agentReport,saveSettings,reassign} from '../services/distribution';import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
+import {getOrg,saveOrg} from '../services/orgsettings';import {getSmsPublic,saveSms,sendSmsNow} from '../services/sms';import {getMailPublic,saveMail,sendTestMail} from '../services/mail.service';import {logDelivery} from '../services/hooks.service';import * as reorder from '../services/reorder.service';import {overview,distribute,setAutoAssign,agentReport,saveSettings,reassign} from '../services/distribution';import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
 import {MODULES,resourceByKey} from '../modules/registry';import {listRecords} from '../services/record.service';
 import * as an from '../services/analytics.service';
 import * as sched from '../services/scheduled.service';
@@ -8,6 +8,7 @@ import {getProgramme,saveProgramme} from '../services/loyalty.service';
 import {getWarehouse,saveWarehouse} from '../services/warehouse.service';
 import {endOfDay,cashRegister} from '../services/eod.service';
 import {stockOverview,bigSpenders} from '../services/stock.service';
+import {clinicWeather} from '../services/weather.service';
 const router=Router();
 router.get('/search',auth,async(req,res)=>{try{
  const q=String(req.query.q||'').trim();if(q.length<2)return res.json({hits:[]});
@@ -38,6 +39,8 @@ router.get('/integrations/status',auth,async(req,res)=>{
 });
 router.get('/doctor-availability',auth,async(req,res)=>{try{const {doctorAvailability}=await import('../services/availability.service');res.json(await doctorAvailability(String(req.query.doctor||''),String(req.query.from||''),String(req.query.to||''),req.query.exclude?String(req.query.exclude):undefined));}catch(e:any){if(e?.status){res.status(e.status).json({message:e.message});return;}console.error(e);res.status(errorStatus(e)).json({message:'Could not load the doctor availability'});}});
 router.get('/lists',auth,async(_req,res)=>{try{const {getLists}=await import('../services/applists.service');res.json(await getLists());}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load lists'});}});
+// Home greeting: the weather where the clinic is ({weather:null} when it is off or cannot be had)
+router.get('/weather',auth,async(_req,res)=>{try{res.json({weather:await clinicWeather()});}catch(e:any){console.error(e);res.json({weather:null});}});
 router.get('/org',auth,async(_req,res)=>{try{res.json(await getOrg());}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load organization settings'});}});
 router.put('/org',auth,async(req,res)=>{try{if(!['super_admin','clinic_admin'].includes(req.user!.role)){res.status(403).json({message:'Only admins can change the organization setup'});return;}res.json(await saveOrg(req.body||{},req.user!));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not save'});}});
 const isAdmin=(req:any,res:any)=>{if(!['super_admin','clinic_admin'].includes(req.user.role)){res.status(403).json({message:'Only admins can change SMS settings'});return false;}return true;};
@@ -48,6 +51,11 @@ router.post('/sms-test',auth,async(req,res)=>{try{if(!isAdmin(req,res))return;co
  if(!out.attempted){res.status(409).json({message:'Turn on the SMS gateway and save it first.'});return;}
  await logDelivery(req.user!,'SMS',to,'SMS gateway test',out.ok?'':out.detail,out.ok?'delivered':'failed',out.providerId);
  if(!out.ok){res.status(502).json({message:'Test failed: '+out.detail});return;}res.json({ok:true,message:'The gateway accepted the test message for '+to+'.',providerId:out.providerId});}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not send the test'});}});
+// Setup → Clinic email: the account invoices, restock requests and scheduled reports are emailed from (mail.service)
+const mailAdmin=(req:any,res:any)=>{if(!['super_admin','clinic_admin'].includes(req.user.role)){res.status(403).json({message:'Only admins can change the clinic’s email'});return false;}return true;};
+router.get('/email-config',auth,async(req,res)=>{try{if(!mailAdmin(req,res))return;res.json(await getMailPublic());}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not load the email settings'});}});
+router.put('/email-config',auth,async(req,res)=>{try{if(!mailAdmin(req,res))return;res.json(await saveMail(req.body||{},req.user!));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not save the email settings'});}});
+router.post('/email-test',auth,async(req,res)=>{try{if(!mailAdmin(req,res))return;res.json(await sendTestMail(req.user!,String(req.body?.to||'').trim()));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not send the test email'});}});
 const STOCK_ROLES=['super_admin','clinic_admin','branch_manager','inventory_manager'];
 const needStock=(req:any,res:any)=>{if(!STOCK_ROLES.includes(req.user.role)){res.status(403).json({message:'Only inventory managers and admins can email suppliers'});return false;}return true;};
 router.get('/reorder',auth,async(req,res)=>{try{res.json({...(await reorder.overview()),canAct:STOCK_ROLES.includes(req.user!.role)});}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load low-stock data'});}});

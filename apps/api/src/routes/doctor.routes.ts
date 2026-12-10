@@ -193,6 +193,7 @@ router.post('/visit',wrap(async(req,res)=>{
  else if(b.encounterId){
   enc=await getRecord('encounters',String(b.encounterId),actor);if(!enc)throw new HttpError(404,'Visit not found');
   if(!same(enc.payload.patient,patient))throw new HttpError(409,'This visit belongs to a different patient.');
+  if(enc.payload.doctor&&!same(enc.payload.doctor,name))throw new HttpError(409,'This visit belongs to a different doctor.');
   visitDate=String(enc.payload.visitDate||visitDate);const adv=String(b.advice||b.notes||'').trim();
   const patch:any={};const treat=proc?`${proc}${b.sessions?` · ${b.sessions} session(s)`:''}`:'';
   if(enc.status==='draft'){if(String(b.symptoms||'').trim())patch.symptoms=String(b.symptoms).trim();if(String(b.diagnosis||'').trim())patch.diagnosis=String(b.diagnosis).trim();

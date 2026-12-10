@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';import {pool} from '../db/pool';import {permCtx} from '../services/permissions';
+import jwt from 'jsonwebtoken';import {pool} from '../db/pool';import {REVOKED_TOKENS_SQL} from '../db/migrate';import {permCtx} from '../services/permissions';
 
 export const SECRET=()=>process.env.JWT_SECRET||'dev-only-secret';
 export const COOKIE='revere_session';
@@ -8,8 +8,27 @@ export const parseCookies=(h?:string)=>Object.fromEntries(String(h||'').split(';
 export const sessionCookie=(token:string)=>`${COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${MAX_AGE_H*3600}${process.env.NODE_ENV==='production'||process.env.COOKIE_SECURE==='true'?'; Secure':''}`;
 export const clearCookie=()=>`${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${process.env.NODE_ENV==='production'||process.env.COOKIE_SECURE==='true'?'; Secure':''}`;
 
+// Signed-out sessions (token id → when the token would have expired, in ms). MySQL (revoked_tokens) holds the list, so a
+// sign-out survives an API restart and reaches every API process; this map is the copy each request is checked against.
 const revoked=new Map<string,number>();
-export const revokeToken=(jti:string,expSec:number)=>{if(jti)revoked.set(jti,expSec*1000);for(const [k,v] of revoked)if(v<Date.now())revoked.delete(k);};
+const remember=(jti:string,expMs:number)=>{if(jti&&expMs>Date.now())revoked.set(jti,expMs);};
+const prune=()=>{const now=Date.now();for(const [k,v] of revoked)if(v<now)revoked.delete(k);};
+export const revokeToken=async(jti:string,expSec:number,userId?:string)=>{
+ if(!jti)return;const expMs=Number(expSec)*1000;remember(jti,expMs);prune();
+ if(process.env.NODE_ENV==='test')return;
+ // this process refuses the token at once; the saved row makes the others (and this one after a restart) refuse it too
+ try{await pool.query('INSERT INTO revoked_tokens (jti,user_id,expires_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE expires_at=VALUES(expires_at)',[jti,userId||null,new Date(expMs)]);}
+ catch(e:any){console.error('[auth] could not save the sign-out:',e?.code||e?.message);}
+};
+// read the saved sign-outs into memory and drop the rows whose tokens have expired anyway
+export const loadRevoked=async()=>{
+ // the table is made at start-up; if MySQL was down then, make it on the first check that finds it missing
+ try{await pool.query('DELETE FROM revoked_tokens WHERE expires_at<UTC_TIMESTAMP()');}
+ catch(e:any){if(e?.code!=='ER_NO_SUCH_TABLE')throw e;await pool.query(REVOKED_TOKENS_SQL);}
+ const [rows]:any=await pool.query('SELECT jti,expires_at FROM revoked_tokens');
+ for(const r of rows)remember(String(r.jti),new Date(r.expires_at).getTime());prune();
+ return revoked.size;
+};
 
 type Seen={at:number;ok:boolean;role:string;epoch:number;must:boolean;mfaNeeded:boolean};
 const mfaRoles=()=>String(process.env.REQUIRE_MFA_ROLES||'').split(',').map(x=>x.trim()).filter(Boolean);

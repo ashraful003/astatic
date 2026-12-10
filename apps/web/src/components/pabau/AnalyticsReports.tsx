@@ -5,16 +5,25 @@ import React,{useMemo,useState} from 'react';
 import {Download} from 'lucide-react';
 import {downloadCsv,money,pretty} from '@/lib/format';
 import {Avatar,Btn,Card,Empty,Loading,PageHead,PERIODS,Pick,Stat,inPeriod,useRows} from './kit';
+import {useMeta} from '@/lib/meta';
 
 const num=(v:any)=>Number(v)||0;
 const th='!bg-transparent !px-4 !py-3 !text-[12px] !normal-case !tracking-normal !font-semibold !text-slate-500';
 
+type TeamRow={name:string;appts:number;done:number;noShow:number;sales:number;invoices:number;leads:number;converted:number;acts:number};
+// a column shows only when the role can see the records behind it, so nobody reads a 0 that only means "not allowed"
+const TEAM_COLS:{key:Exclude<keyof TeamRow,'name'>;label:string;res:string;money?:boolean}[]=[
+ {key:'appts',label:'Appointments',res:'appointments'},{key:'done',label:'Completed',res:'appointments'},{key:'noShow',label:'No-shows',res:'appointments'},
+ {key:'invoices',label:'Invoices',res:'invoices'},{key:'sales',label:'Sales',res:'invoices',money:true},
+ {key:'leads',label:'Leads',res:'leads'},{key:'converted',label:'Converted',res:'leads'},{key:'acts',label:'Activities done',res:'tasks'}];
+
 export function TeamReport(){
- const [period,setPeriod]=useState('30');
- const appts=useRows('appointments',{limit:1000});const inv=useRows('invoices',{limit:1000});const leads=useRows('leads',{limit:1000});const tasks=useRows('tasks',{limit:1000});
+ const [period,setPeriod]=useState('30');const meta=useMeta();const see=(res:string)=>meta.can(res,'view');
+ const appts=useRows(see('appointments')?'appointments':'',{limit:1000});const inv=useRows(see('invoices')?'invoices':'',{limit:1000});const leads=useRows(see('leads')?'leads':'',{limit:1000});const tasks=useRows(see('tasks')?'tasks':'',{limit:1000});
+ const cols=TEAM_COLS.filter(c=>see(c.res));
  const loading=appts.loading||inv.loading||leads.loading||tasks.loading;
  const rows=useMemo(()=>{
-  const m=new Map<string,{name:string;appts:number;done:number;noShow:number;sales:number;invoices:number;leads:number;converted:number;acts:number}>();
+  const m=new Map<string,TeamRow>();
   const get=(n:string)=>{const k=String(n||'').trim();if(!k)return null;if(!m.has(k))m.set(k,{name:k,appts:0,done:0,noShow:0,sales:0,invoices:0,leads:0,converted:0,acts:0});return m.get(k)!;};
   for(const r of appts.rows){if(!inPeriod(r.payload.dateTime,period)||r.status==='cancelled')continue;const e=get(r.payload.doctor);if(!e)continue;e.appts++;if(r.status==='completed')e.done++;if(r.status==='no_show')e.noShow++;}
   for(const r of inv.rows){if(['draft','cancelled','refunded'].includes(r.status)||!inPeriod(r.payload.issueDate,period))continue;const e=get(r.payload.salesperson);if(!e)continue;e.invoices++;for(const l of r.payload.lines||[])e.sales+=num(l.amount);}
@@ -25,12 +34,12 @@ export function TeamReport(){
  const tot=rows.reduce((a,r)=>({appts:a.appts+r.appts,sales:a.sales+r.sales,leads:a.leads+r.leads,acts:a.acts+r.acts}),{appts:0,sales:0,leads:0,acts:0});
  return <div>
   <PageHead crumbs='Analytics' title='Team Report' sub='Appointments, sales, leads and activities for every team member.'>
-   <Btn onClick={()=>downloadCsv('team-report',[{key:'name',label:'Team member'},{key:'appts',label:'Appointments'},{key:'done',label:'Completed'},{key:'noShow',label:'No-shows'},{key:'invoices',label:'Invoices'},{key:'sales',label:'Sales'},{key:'leads',label:'Leads'},{key:'converted',label:'Converted'},{key:'acts',label:'Activities done'}],rows)}><Download size={15}/>Export CSV</Btn></PageHead>
+   <Btn onClick={()=>downloadCsv('team-report',[{key:'name',label:'Team member'},...cols.map(c=>({key:c.key,label:c.label}))],rows)}><Download size={15}/>Export CSV</Btn></PageHead>
   <div className='mb-4'><Pick label='Period' value={period} onChange={setPeriod} options={PERIODS}/></div>
-  <div className='mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5'><Stat label='Team members' value={rows.length}/><Stat label='Appointments' value={tot.appts}/><Stat label='Sales' value={money(tot.sales)} tone='good'/><Stat label='Leads handled' value={tot.leads}/><Stat label='Activities done' value={tot.acts}/></div>
+  <div className='mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5'><Stat label='Team members' value={rows.length}/>{see('appointments')&&<Stat label='Appointments' value={tot.appts}/>}{see('invoices')&&<Stat label='Sales' value={money(tot.sales)} tone='good'/>}{see('leads')&&<Stat label='Leads handled' value={tot.leads}/>}{see('tasks')&&<Stat label='Activities done' value={tot.acts}/>}</div>
   <Card>{loading?<Loading/>:!rows.length?<Empty title='Nothing in this period' sub='Pick a longer period to see more of the team’s work.'/>:
-   <div className='overflow-x-auto'><table className='w-full min-w-[820px]'><thead><tr>{['Team member','Appointments','Completed','No-shows','Invoices','Sales','Leads','Converted','Activities done'].map((h,i)=><th key={h} className={`${th} ${i?'text-right':'text-left'}`}>{h}</th>)}</tr></thead>
-    <tbody className='divide-y divide-slate-100'>{rows.map(r=><tr key={r.name} className='hover:bg-slate-50/70'><td className='!px-4 !py-3 !text-[13.5px] font-medium'><span className='flex items-center gap-2'><Avatar name={r.name} size={28}/>{r.name}</span></td>{[r.appts,r.done,r.noShow,r.invoices].map((v,i)=><td key={i} className='!px-4 !py-3 text-right !text-[13.5px] tabular-nums'>{v}</td>)}<td className='!px-4 !py-3 text-right !text-[13.5px] font-semibold tabular-nums'>{money(r.sales)}</td>{[r.leads,r.converted,r.acts].map((v,i)=><td key={i} className='!px-4 !py-3 text-right !text-[13.5px] tabular-nums'>{v}</td>)}</tr>)}</tbody></table></div>}</Card></div>;
+   <div className='overflow-x-auto'><table className='w-full min-w-[820px]'><thead><tr>{['Team member',...cols.map(c=>c.label)].map((h,i)=><th key={h} className={`${th} ${i?'text-right':'text-left'}`}>{h}</th>)}</tr></thead>
+    <tbody className='divide-y divide-slate-100'>{rows.map(r=><tr key={r.name} className='hover:bg-slate-50/70'><td className='!px-4 !py-3 !text-[13.5px] font-medium'><span className='flex items-center gap-2'><Avatar name={r.name} size={28}/>{r.name}</span></td>{cols.map(c=><td key={c.key} className={`!px-4 !py-3 text-right !text-[13.5px] tabular-nums ${c.money?'font-semibold':''}`}>{c.money?money(r[c.key]):r[c.key]}</td>)}</tr>)}</tbody></table></div>}</Card></div>;
 }
 
 function Rank({title,rows,empty}:{title:string;rows:[string,number][];empty:string}){

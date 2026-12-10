@@ -1,5 +1,5 @@
-import nodemailer from 'nodemailer';
 import {Actor,Row} from './store';
+import {mailConfig,mailFrom,mailTransport} from './mail.service';
 import {HttpError,nowIso} from './record.service';
 import {SYSTEM,sys,find,findAll,patchRow} from './hooks.service';
 
@@ -17,13 +17,9 @@ async function putSetting(key:string,value:string,actor:Actor,description=''){
 export const autoEmailOn=async()=>String((await setting('auto_reorder_email'))||'on').toLowerCase()!=='off';
 export const setAutoEmail=(on:boolean,actor:Actor)=>putSetting('auto_reorder_email',on?'on':'off',actor,'Automatically email suppliers when products reach their reorder level');
 
-export async function smtpConfig(){
- const host=process.env.SMTP_HOST||String((await setting('smtp_host'))||'');
- if(!host)return null;
- return {host,port:num(process.env.SMTP_PORT||(await setting('smtp_port')))||587,user:process.env.SMTP_USER||String((await setting('smtp_user'))||''),pass:process.env.SMTP_PASS||String((await setting('smtp_pass'))||''),
-  from:process.env.SMTP_FROM||String((await setting('smtp_from'))||'')||process.env.SMTP_USER||'no-reply@revere.local'};
-}
-export const emailConfigured=async()=>!!(await smtpConfig());
+// the clinic's email account (Setup → Clinic email, or SMTP_* in .env): mail.service
+export const smtpConfig=mailConfig;
+export const emailConfigured=async()=>!!(await mailConfig());
 
 export const orderQty=(p:Row)=>{const q=num(p.payload.reorderQty);if(q>0)return q;const lvl=num(p.payload.reorderLevel);return Math.max(lvl*2-num(p.payload.quantity),lvl,1);};
 const isLow=(p:Row)=>p.status!=='archived'&&num(p.payload.reorderLevel)>0&&num(p.payload.quantity)<=num(p.payload.reorderLevel);
@@ -68,13 +64,12 @@ export async function sendToSupplier(supplier:string,actor:Actor,trigger:'auto'|
  let status:'sent'|'queued'|'failed'='queued';let error='';
  if(!g.email){status='failed';error='No email address on file for this supplier. Add one in Suppliers.';}
  else{
-  const cfg=await smtpConfig();
+  const cfg=await mailConfig();
   if(cfg){
    try{
-    const tr=nodemailer.createTransport({host:cfg.host,port:cfg.port,secure:cfg.port===465,auth:cfg.user?{user:cfg.user,pass:cfg.pass}:undefined});
-    await tr.sendMail({from:cfg.from,to:g.email,subject:mail.subject,text:mail.text,html:mail.html});status='sent';
+    await mailTransport(cfg).sendMail({from:mailFrom(cfg),to:g.email,subject:mail.subject,text:mail.text,html:mail.html});status='sent';
    }catch(e:any){status='failed';error=String(e?.message||e).slice(0,300);}
-  }else{status='queued';error='Email is not set up yet (no SMTP settings), so this was saved but not sent.';}
+  }else{status='queued';error='The clinic’s email is not connected yet (Setup → Organization Setup → Clinic email), so this was saved but not sent.';}
  }
  const rec=await sys('reorderrequests',{supplier:g.supplier,email:g.email,subject:mail.subject,items:mail.lines.join('\n'),itemCount:items.length,trigger,sentAt:nowIso(),error,by:actor.email||actor.id},status,actor);
  if(status!=='failed'){for(const i of items){const p=await find('products',r=>r.id===i.id);if(p)await patchRow(p,{lastReorderAt:nowIso()},SYSTEM,['Restock requested',`${g.supplier} · ${i.orderQty}`]);}}

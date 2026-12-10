@@ -14,6 +14,7 @@ import InvoicePopup from '../InvoicePopup';
 import VipBadge from '../VipBadge';
 import NewSale from './NewSale';
 import EditInvoice from './EditInvoice';
+import InvoiceShared,{SendPreview,type Shared} from './InvoiceShared';
 import PayLayout from './PayLayout';
 import LinkedRecord from './LinkedRecord';
 import {Receipt as Receipt2,Sparkles,Tag,TrendingDown,Layers,Percent,ArrowRight,Banknote,Building2,Stethoscope,Pill,Syringe,ClipboardList,Activity,Clock as Clock2,Target,Megaphone,CreditCard,Cloud,BarChart3,Plug as Plug2,Boxes,Wallet as Wallet2,AlertTriangle,TrendingUp,PhoneCall,PhoneIncoming,PhoneMissed,CalendarCheck,Timer as Timer2,Phone as PhoneIcon,MessageCircle,Mail as MailIcon,MapPin,Clock as ClockIcon,Users,List as ListIcon,Columns3,X as XIcon,Plus,Search,Download,RefreshCw,Eye,Pencil,ChevronLeft,ChevronRight,CheckCircle2,Upload,Printer,MoreHorizontal,ArrowUpDown,Zap} from 'lucide-react';
@@ -23,6 +24,7 @@ import {api} from '@/lib/api';
 import {useMeta2,Mod,Sub,Row,Action,Resource,Field,useMeta} from '@/lib/meta';
 import {fmtValue,money,pretty,printRecord,downloadCsv,fmtDate,titleCase} from '@/lib/format';
 import {printInvoice,printReceipt,printAppointmentSlip} from '@/lib/printDoc';
+import {sendPlan,sendByServer,noteOpened,openApp,whatsappApp,gmailCompose,type SendPlan} from '@/lib/invoiceShare';
 import {Modal,FormFields,missingRequired,useToast} from '../ui';
 import {useAuth} from '../AuthProvider';
 import RxModal from '../RxModal';
@@ -31,6 +33,7 @@ import {PlatformsView,InboxView} from './social';
 import DistributeView from './DistributeView';
 import DayBookView from './DayBookView';
 import {useLive} from '@/lib/live';
+import {rectOf,viewport} from '@/lib/zoom';
 import InsightsView from './InsightsView';
 import AgentReportView from './AgentReportView';
 import ReorderView from './ReorderView';
@@ -59,8 +62,8 @@ function LeadJourney({lead}:{lead:Row}){
 function FloatingMenu({at,onClose,children}:{at:DOMRect;onClose:()=>void;children:React.ReactNode}){
  const box=useRef<HTMLDivElement>(null);const [pos,setPos]=useState<{top:number;left:number}|null>(null);
  React.useLayoutEffect(()=>{const el=box.current;if(!el)return;const h=el.offsetHeight,w=el.offsetWidth,gap=4,pad=8;
-  const below=at.bottom+gap;const top=below+h<=window.innerHeight-pad?below:Math.max(pad,at.top-gap-h);
-  setPos({top,left:Math.min(Math.max(pad,at.right-w),window.innerWidth-w-pad)});},[at]);
+  const vp=viewport();const below=at.bottom+gap;const top=below+h<=vp.height-pad?below:Math.max(pad,at.top-gap-h);
+  setPos({top,left:Math.min(Math.max(pad,at.right-w),vp.width-w-pad)});},[at]);
  useEffect(()=>{
   const scroll=(e:Event)=>{if(box.current&&e.target instanceof Node&&box.current.contains(e.target))return;onClose();};
   const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};
@@ -74,7 +77,6 @@ function FloatingMenu({at,onClose,children}:{at:DOMRect;onClose:()=>void;childre
 // Last result per list URL: a revisited screen paints instantly, then refreshes from the server.
 // Lives only in this tab's memory and is cleared by the full reload on logout.
 const listCache=new Map<string,{data:Row[];total:number}>();
-
 export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{open:number;onChanged:()=>void}}){
  const meta=useMeta2();const {user}=useAuth();const toast=useToast();const router=useRouter();const sp=useSearchParams();
  const res=meta.resources[sub.resource] as Resource|undefined;
@@ -120,7 +122,9 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  // calendar: the appointment popup, the patient card, and checkout
  // Memberships also lists the VIP clients. VIP is automatic, so they come from the clients, not from membership records.
  const [mbVips,setMbVips]=useState<Row[]>([]);
- useEffect(()=>{if(isMB)api<any>('/modules/patients?limit=1000').then(r=>setMbVips((r.data as Row[]).filter(x=>x.payload.vip&&x.status!=='archived'))).catch(()=>{});},[isMB,tick]);
+ // a role that cannot see clients (a call centre agent, say) gets the membership records only
+ const canMbVip=meta.can('patients','view');
+ useEffect(()=>{if(isMB&&canMbVip)api<any>('/modules/patients?limit=1000').then(r=>setMbVips((r.data as Row[]).filter(x=>x.payload.vip&&x.status!=='archived'))).catch(()=>{});},[isMB,canMbVip,tick]);
  const [apPop,setApPop]=useState<Row|null>(null);const [ptCard,setPtCard]=useState<{name:string;id?:string;form?:string;tab?:'summary'|'financials'|'appointments'|'consentforms'}|null>(null);
  // ?client=<id>&card=consentforms&form=<id>: opens that client's card on the saved consent form (after submitting one)
  useEffect(()=>{const c=sp.get('client');if(c&&sp.get('card')==='consentforms')setPtCard({name:'',id:c,tab:'consentforms',form:sp.get('form')||undefined});},[sp]);const [apBusy,setApBusy]=useState(false);const [checkout,setCheckout]=useState<{id:string;row?:Row;patient:string}|null>(null);
@@ -133,9 +137,22 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  const [newRx,setNewRx]=useState<{encounter:Row|null}|null>(null);const rxForm=RX_FORM_ROLES.includes(String(user?.role));const RXK=['prescriptions','encounters'];const [related,setRelated]=useState<any>(null);const [tab,setTab]=useState<'details'|'related'|'activity'>('details');
  const [act,setAct]=useState<{action:Action;row:Row|null;ids?:string[];values:Record<string,any>}|null>(null);const [result,setResult]=useState<any>(null);const [importOpen,setImportOpen]=useState(false);
  const [menu,setMenu]=useState('');const [menuAt,setMenuAt]=useState<DOMRect|null>(null);const [busy,setBusy]=useState(false);const [formErr,setFormErr]=useState('');const [note,setNote]=useState('');
+ // Invoice → Send by WhatsApp / Email, with the invoice PDF attached (lib/invoiceShare)
+ const [shared,setShared]=useState<Shared|null>(null);
+ const pdfFor=act&&!act.ids&&act.row&&res?.key==='invoices'&&act.action.key==='send'&&['WhatsApp','Email'].includes(act.values.channel)?act.row.id:'';
+ // Send's message and what it will do (the server attaches the PDF and sends it, or what has to be connected first), fetched as the channel is picked
+ const planKey=pdfFor?`${pdfFor}|${act?.values.channel}`:'';
+ const [plan,setPlan]=useState<{key:string;p?:SendPlan;err?:string}|null>(null);
+ useEffect(()=>{if(!planKey)return;let live=true;const [id,ch]=planKey.split('|');setPlan({key:planKey});
+  sendPlan(id,ch).then(p=>{if(live)setPlan({key:planKey,p});},(e:any)=>{if(live)setPlan({key:planKey,err:e.message});});
+  return ()=>{live=false;};},[planKey]);
+ useEffect(()=>{if(!act){setShared(null);setPlan(null);}},[act]);
+ const sendPlanNow=plan?.key===planKey?plan.p:undefined;
  const [doctors,setDoctors]=useState<string[]>([]);
- useEffect(()=>{if(sub.resource==='appointments'&&view==='calendar'&&meta.can('staff','view'))api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>setDoctors(r.data.map((x:Row)=>x.payload.name))).catch(()=>{});},[sub.resource,view,meta.loaded]);
- useEffect(()=>{if(isDS&&meta.can('staff','view'))api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>setDsNames(r.data.filter((x:Row)=>x.status==='active').map((x:Row)=>String(x.payload.name)))).catch(()=>{});},[isDS,meta.loaded]);
+ // a role that books appointments but cannot open the staff list (the call center) gets the doctors' names from the booking list
+ const bookingDoctors=()=>api<{doctors:string[]}>('/modules/appointments/doctors').then(r=>r.doctors);
+ useEffect(()=>{if(sub.resource!=='appointments'||view!=='calendar')return;if(meta.can('staff','view'))api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>setDoctors(r.data.map((x:Row)=>x.payload.name))).catch(()=>{});else if(meta.can('appointments','view'))bookingDoctors().then(setDoctors).catch(()=>{});},[sub.resource,view,meta.loaded]);
+ useEffect(()=>{if(!isDS)return;if(meta.can('staff','view'))api<any>('/modules/staff?limit=100&where='+encodeURIComponent(JSON.stringify({role:'doctor'}))).then(r=>setDsNames(r.data.filter((x:Row)=>x.status==='active').map((x:Row)=>String(x.payload.name)))).catch(()=>{});else if(meta.can('appointments','view'))bookingDoctors().then(setDsNames).catch(()=>{});},[isDS,meta.loaded]);
  const [layout,setLayout]=useState<'cards'|'table'>('cards');
  const [lookups,setLookups]=useState<Record<string,string[]>>({});
  const lookupCache=useRef<Record<string,string[]>>({});
@@ -143,9 +160,12 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  const lookupRes=useMemo(()=>Object.fromEntries(Object.entries(LOOKUP).map(([k,v])=>[k,v[0]])) as Record<string,string>,[]);
  const needLookups=useCallback(async(fields:Field[])=>{
   const out:Record<string,string[]>={};
-  for(const f of fields){const L=LOOKUP[f.key];if(!L||(f.type!=='text'&&f.type!=='list')||!meta.can(L[0],'view'))continue;
-   const ck=L[0]+JSON.stringify(L[1]);
-   if(!lookupCache.current[ck]){try{const r=await api<any>(`/modules/${L[0]}?limit=500${L[1]?`&where=${encodeURIComponent(JSON.stringify(L[1]))}`:''}`);const tf=meta.resources[L[0]]?.titleField||'name';lookupCache.current[ck]=r.data.filter((x:Row)=>x.status!=='archived').map((x:Row)=>String(x.payload[tf]));}catch{lookupCache.current[ck]=[];}}
+  for(const f of fields){const L=LOOKUP[f.key];if(!L||(f.type!=='text'&&f.type!=='list'))continue;
+   // the doctor picker for a role that books appointments but cannot open the staff list (the call center)
+   const viaBooking=L[0]==='staff'&&!meta.can('staff','view')&&meta.can('appointments','view');
+   if(!viaBooking&&!meta.can(L[0],'view'))continue;
+   const ck=viaBooking?'booking-doctors':L[0]+JSON.stringify(L[1]);
+   if(!lookupCache.current[ck]){try{if(viaBooking)lookupCache.current[ck]=(await api<{doctors:string[]}>('/modules/appointments/doctors')).doctors;else{const r=await api<any>(`/modules/${L[0]}?limit=500${L[1]?`&where=${encodeURIComponent(JSON.stringify(L[1]))}`:''}`);const tf=meta.resources[L[0]]?.titleField||'name';lookupCache.current[ck]=r.data.filter((x:Row)=>x.status!=='archived').map((x:Row)=>String(x.payload[tf]));}}catch{lookupCache.current[ck]=[];}}
    out[f.key]=lookupCache.current[ck];}
   setLookups(out);
  },[meta]);
@@ -196,9 +216,11 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  useEffect(()=>{if(!isWS)return;Promise.all([api<any>(`/modules/${sub.resource}/stats?groupBy=source`),isCust?Promise.resolve({groups:[]}):api<any>(`/modules/${sub.resource}/stats?groupBy=owner`)]).then(([a,b])=>setWsOpts({sources:a.groups.map((g:any)=>g.key).filter((k:string)=>k&&k!=='—'),owners:b.groups.map((g:any)=>g.key).filter((k:string)=>k&&k!=='—')})).catch(()=>{});},[isWS,isCust,sub.resource,tick]);
 
  const canDo=(a:string)=>!!res&&meta.can(res.key,a);
- const rowActions=useCallback((r:Row)=>(res?.actions||[]).filter(a=>a.scope==='row'&&meta.allowed(res!.key,a)&&(!a.from||a.from.includes(r.status))&&!(a.key==='redeem_package'&&!(Number(r.hints?.packageSessions)>0))),[res,meta]);
+ // a doctor changes or signs only their own notes and prescriptions; a colleague's stays readable and printable (the server enforces the same)
+ const othersNote=useCallback((r:Row)=>{const lc=(v:any)=>String(v??'').trim().toLowerCase();return user?.role==='doctor'&&(res?.key==='encounters'||res?.key==='prescriptions')&&lc(r.payload.doctor)!==''&&lc(r.payload.doctor)!==lc(user.name);},[user,res]);
+ const rowActions=useCallback((r:Row)=>(res?.actions||[]).filter(a=>a.scope==='row'&&meta.allowed(res!.key,a)&&(!a.from||a.from.includes(r.status))&&!(a.key==='redeem_package'&&!(Number(r.hints?.packageSessions)>0))&&!(othersNote(r)&&!['print','dispense'].includes(a.key))),[res,meta,othersNote]);
  const pageActions=useMemo(()=>(res?.actions||[]).filter(a=>a.scope==='page'&&meta.allowed(res!.key,a)),[res,meta]);
- const editable=(r:Row)=>!!res&&!res.immutable&&canDo('edit')&&!(res.lockedStatuses?.includes(r.status)&&!res.lockedAllow?.length&&false);
+ const editable=(r:Row)=>!!res&&!res.immutable&&canDo('edit')&&!othersNote(r)&&!(res.lockedStatuses?.includes(r.status)&&!res.lockedAllow?.length&&false);
 
  const opened=useRef(false);
  // embedded in Appointments → Report: the "Create Appointment" button opens the patient search, then the form, right there
@@ -235,9 +257,26 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
   setAct(null);setDetail(d=>d&&r.record&&r.record.id===d.id?r.record:d);bump();
  };
  const [paidInv,setPaidInv]=useState<Row|null>(null);
+ // Invoice → Send by WhatsApp / Email: the server attaches the invoice PDF to the "Dear …" message and sends it from
+ // the clinic's email / WhatsApp Business number. A web page cannot put a file into WhatsApp or Gmail on this computer.
+ // Otherwise WhatsApp opens on the client's chat, or a new Gmail email, with the message and the client's PDF link
+ // (nothing is downloaded). Opened during the click, so the browser lets it through.
+ const sendInvoice=async(row:Row,channel:'WhatsApp'|'Email')=>{
+  const p=plan?.key===`${row.id}|${channel}`?plan.p:undefined;if(!p)return;
+  setBusy(true);setFormErr('');
+  try{
+   if(p.auto){setShared({kind:'sent',id:row.id,plan:await sendByServer(row.id,channel)});bump();return;}
+   const lp={...p,text:p.linkText||p.text};
+   if(channel==='WhatsApp')openApp(whatsappApp(lp));else window.open(gmailCompose(lp),'_blank','noopener');
+   setShared({kind:'opened',id:row.id,plan:lp});
+   await noteOpened(row.id,channel).catch(()=>{});bump();
+  }catch(e:any){setFormErr(e.message);}
+  finally{setBusy(false);}
+ };
  const submitAction=async()=>{
   if(!act)return;const {action,row,ids,values}=act;
   const miss=missingRequired(action.inputs||[],values);if(miss.length){setFormErr(`Required: ${miss.join(', ')}`);return;}
+  if(!ids&&row&&res.key==='invoices'&&action.key==='send'&&(values.channel==='WhatsApp'||values.channel==='Email')){await sendInvoice(row,values.channel);return;}
   setBusy(true);setFormErr('');
   try{
    if(ids)finishBulk(await api(`/modules/${res.key}/bulk`,{method:'POST',body:JSON.stringify({ids,action:action.key,input:values})}));
@@ -357,7 +396,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  const sortBy=(k:string)=>{if(sort===k)setDir(d=>d==='ASC'?'DESC':'ASC');else{setSort(k);setDir('ASC');}};
 
  const ActionMenu=({r,compact}:{r:Row;compact?:boolean})=>{const list=rowActions(r);if(!list.length)return null;const open=menu===r.id;
-  return <div className='relative inline-block'><button className={compact?'icon-btn':'btn-outline !py-1.5'} aria-label='Actions' aria-haspopup='menu' aria-expanded={open} onClick={e=>{e.stopPropagation();if(open){setMenu('');return;}setMenuAt(e.currentTarget.getBoundingClientRect());setMenu(r.id);}}>{compact?<MoreHorizontal size={15}/>:<><Zap size={13}/> Actions</>}</button>
+  return <div className='relative inline-block'><button className={compact?'icon-btn':'btn-outline !py-1.5'} aria-label='Actions' aria-haspopup='menu' aria-expanded={open} onClick={e=>{e.stopPropagation();if(open){setMenu('');return;}setMenuAt(rectOf(e.currentTarget));setMenu(r.id);}}>{compact?<MoreHorizontal size={15}/>:<><Zap size={13}/> Actions</>}</button>
    {open&&menuAt&&<FloatingMenu at={menuAt} onClose={()=>setMenu('')}>{list.map(a=><button key={a.key} role='menuitem' onClick={()=>{setMenu('');startAction(a,r);}} className={`w-full text-left px-3 py-2 text-[13px] hover:bg-cream/50 ${a.tone==='danger'?'text-red-600':a.tone==='good'?'text-green-700':''}`}>{a.label}</button>)}</FloatingMenu>}</div>;
  };
 
@@ -621,7 +660,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
   {loading&&!rowsRaw.length?<div className='h-48 rounded-3xl bg-white border border-slate-100 animate-pulse'/>
   :prRows.length===0?<div className='bg-white rounded-3xl border border-slate-100 py-14 text-center text-sm text-muted'>{prAny?'No products match these filters.':'No products yet.'}</div>
   :<section className='bg-white rounded-3xl border border-slate-100 overflow-clip'>
-   <header className='hidden md:grid grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_auto] gap-4 px-5 py-3 border-b border-slate-100 bg-slate-50 md:sticky md:top-14 z-10 text-[11.5px] uppercase tracking-wide text-muted'><span>Product</span><span>Stock</span><span>Supplier</span><span>Price</span><span className='w-[88px] text-right'>Actions</span></header>
+   <header className='hidden md:grid grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_auto] gap-4 px-5 py-3 border-b border-slate-100 bg-slate-50 md:sticky md:top-[var(--shell-top,64px)] z-10 text-[11.5px] uppercase tracking-wide text-muted'><span>Product</span><span>Stock</span><span>Supplier</span><span>Price</span><span className='w-[88px] text-right'>Actions</span></header>
    <ul className='divide-y divide-slate-100'>{prShown.map(r=>{const lv=prLevel(r);const c=lv==='out'?'#C25B5B':lv==='low'?'#D08A3C':'#3F8F6B';const pct=lvl(r)?Math.min(100,qty(r)/(lvl(r)*2)*100):100;const cat=String(r.payload.category||'—');const ci=Math.max(0,prCats.indexOf(cat));const mg=sell(r)>0&&cost(r)>0?Math.round((sell(r)-cost(r))/sell(r)*100):null;
     return <li key={r.id} className='grid md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_auto] gap-x-4 gap-y-2 items-center px-5 py-3.5 hover:bg-slate-50/70'>
      <div className='flex items-center gap-3 min-w-0'><span className='w-10 h-10 rounded-xl grid place-items-center text-white font-semibold shrink-0' style={{background:CATCOL[ci%CATCOL.length]}}>{String(r.payload.name||'?')[0]}</span>
@@ -685,7 +724,9 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  const apRows=apScope.filter(r=>!apStat||r.status===apStat).sort((a,b)=>{const fa=apDay(a)>=todayS,fb=apDay(b)>=todayS;if(fa!==fb)return fa?-1:1;const c=String(a.payload.dateTime).localeCompare(String(b.payload.dateTime));return fa?c:-c;});
  const apCnt=(s:string)=>apScope.filter(r=>r.status===s).length;
  const apToday=apScope.filter(r=>apDay(r)===todayS).length;
- const apUpcoming=apScope.filter(r=>apDay(r)>=todayS&&['pending','confirmed','rescheduled','checked_in','in_progress'].includes(r.status)).length;
+ // "still to come" belongs to the Today card, so it only counts today's open appointments (not every future day)
+ const apUpcoming=apScope.filter(r=>apDay(r)===todayS&&['pending','confirmed','rescheduled','checked_in','in_progress'].includes(r.status)).length;
+ const apLater=apScope.filter(r=>apDay(r)>todayS&&['pending','confirmed','rescheduled'].includes(r.status)).length;
  const apMissed=apCnt('cancelled')+apCnt('no_show');
  const apAny=!!(q||apDoc||apSvc||apSrc||apWhen!=='all'||apStat);
  const apClear=()=>{setQ('');setApDoc('');setApSvc('');setApSrc('');setApWhen('all');setApStat('');};
@@ -695,7 +736,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  const apShown=apRows.slice(0,apShow);const apGroups:[string,Row[]][]=[];apShown.forEach(r=>{const d=apDay(r);const g=apGroups[apGroups.length-1];if(g&&g[0]===d)g[1].push(r);else apGroups.push([d,[r]]);});
  const apSel='rounded-full bg-white border border-slate-200 px-3.5 py-2 text-[13px] outline-none focus:border-teal';
  const apView=!isAP?null:<div className='space-y-5'>
-  <div className='grid grid-cols-2 lg:grid-cols-4 gap-3'>{([[CalendarCheck,'Appointments',apScope.length,'in this view','#17343B'],[ClockIcon,'Today',apToday,`${apUpcoming} still to come`,'#1F6F8B'],[CheckCircle2,'Completed',apCnt('completed'),apScope.length?`${Math.round(apCnt('completed')/apScope.length*100)}% of all`:'—','#2F855A'],[AlertTriangle,'Missed',apMissed,`${apCnt('cancelled')} cancelled · ${apCnt('no_show')} no-show`,'#C53030']] as any[]).map(([I,l,v,h,c])=><div key={l} className='bg-white rounded-2xl border border-slate-100 px-4 py-3.5 flex items-center gap-3'><span className='w-10 h-10 rounded-xl grid place-items-center shrink-0' style={{background:`${c}1a`,color:c}}><I size={18}/></span><div className='min-w-0'><p className='text-[12px] text-muted'>{l}</p><p className='text-xl font-semibold leading-tight'>{v}</p><p className='text-[11.5px] text-muted truncate'>{h}</p></div></div>)}</div>
+  <div className='grid grid-cols-2 lg:grid-cols-4 gap-3'>{([[CalendarCheck,'Appointments',apScope.length,'in this view','#17343B'],[ClockIcon,'Today',apToday,`${apUpcoming} still to come${apLater?` · ${apLater} later`:''}`,'#1F6F8B'],[CheckCircle2,'Completed',apCnt('completed'),apScope.length?`${Math.round(apCnt('completed')/apScope.length*100)}% of all`:'—','#2F855A'],[AlertTriangle,'Missed',apMissed,`${apCnt('cancelled')} cancelled · ${apCnt('no_show')} no-show`,'#C53030']] as any[]).map(([I,l,v,h,c])=><div key={l} className='bg-white rounded-2xl border border-slate-100 px-4 py-3.5 flex items-center gap-3'><span className='w-10 h-10 rounded-xl grid place-items-center shrink-0' style={{background:`${c}1a`,color:c}}><I size={18}/></span><div className='min-w-0'><p className='text-[12px] text-muted'>{l}</p><p className='text-xl font-semibold leading-tight'>{v}</p><p className='text-[11.5px] text-muted truncate'>{h}</p></div></div>)}</div>
 
   <div className='bg-white rounded-2xl border border-slate-100 p-4 space-y-3 no-print'>
    <div className='flex flex-wrap items-center gap-2'>
@@ -854,11 +895,12 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
    <div className='relative'><button type='button' aria-label='More options' aria-haspopup='menu' aria-expanded={ptMenu} onClick={()=>setPtMenu(v=>!v)} className='grid h-10 w-10 place-items-center rounded-full text-slate-600 hover:bg-slate-100'><MoreHorizontal size={18}/></button>
     {ptMenu&&<><div className='fixed inset-0 z-30' onClick={()=>setPtMenu(false)}/><div role='menu' className='absolute right-0 z-40 mt-1 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl'>{ptOther.map(a=><button key={a.key} type='button' role='menuitem' onClick={()=>{setPtMenu(false);startAction(a,null);}} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] text-slate-700 hover:bg-slate-50'>{a.client==='import'?<Upload size={15}/>:a.client==='export'?<Download size={15}/>:a.client==='print'?<Printer size={15}/>:<Zap size={15}/>}{a.label}</button>)}<button type='button' role='menuitem' onClick={()=>{setPtMenu(false);bump();}} className='flex w-full items-center gap-2.5 px-4 py-2 text-left text-[14px] text-slate-700 hover:bg-slate-50'><RefreshCw size={15}/> Refresh</button></div></>}</div>
   </div>
-  <div className='px-6'><div className='inline-flex rounded-xl bg-slate-100 p-1' role='tablist'>{([['all','All'],['active','Active'],['inactive','Inactive'],['new','New this month'],['vip','VIP']] as const).map(([k,l])=><button key={k} type='button' role='tab' aria-selected={ptTab===k} onClick={()=>{setPtTab(k);setPtShow(24);}} className={`rounded-lg px-4 py-1.5 text-[14px] font-medium transition ${ptTab===k?'bg-white text-slate-900 shadow-sm':'text-slate-600 hover:text-slate-900'}`}>{l}</button>)}</div></div>
-  <div className='flex items-center justify-end gap-2 px-6 pb-3 pt-4'>
+  {/* on a phone the tabs scroll sideways instead of pushing the page wider than the screen */}
+  <div className='overflow-x-auto px-4 sm:px-6'><div className='inline-flex rounded-xl bg-slate-100 p-1' role='tablist'>{([['all','All'],['active','Active'],['inactive','Inactive'],['new','New this month'],['vip','VIP']] as const).map(([k,l])=><button key={k} type='button' role='tab' aria-selected={ptTab===k} onClick={()=>{setPtTab(k);setPtShow(24);}} className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[14px] font-medium transition sm:px-4 ${ptTab===k?'bg-white text-slate-900 shadow-sm':'text-slate-600 hover:text-slate-900'}`}>{l}</button>)}</div></div>
+  <div className='flex flex-wrap items-center justify-end gap-2 px-4 pb-3 pt-4 sm:px-6'>
    {ptAny&&<button type='button' className='mr-auto text-[13px] text-[#1976D2] hover:underline' onClick={()=>{ptClear();setPtShow(24);}}>Clear filters</button>}
-   <button type='button' onClick={()=>setPtAsc(v=>!v)} className='inline-flex h-10 items-center gap-2 rounded-full border border-slate-200 px-4 text-[14px] font-semibold text-slate-700 hover:bg-slate-50'><ArrowUpDown size={15}/> Sort: Client created date{ptAsc?' (oldest)':''}</button>
-   <div className='relative'><button type='button' aria-expanded={ptColsOpen} onClick={()=>setPtColsOpen(v=>!v)} className='h-10 rounded-full border border-slate-200 px-4 text-[14px] font-semibold text-slate-700 hover:bg-slate-50'>Edit Columns</button>
+   <button type='button' onClick={()=>setPtAsc(v=>!v)} className='inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-full border border-slate-200 px-4 text-[14px] font-semibold text-slate-700 hover:bg-slate-50'><ArrowUpDown size={15}/> Sort: Client created date{ptAsc?' (oldest)':''}</button>
+   <div className='relative'><button type='button' aria-expanded={ptColsOpen} onClick={()=>setPtColsOpen(v=>!v)} className='h-10 whitespace-nowrap rounded-full border border-slate-200 px-4 text-[14px] font-semibold text-slate-700 hover:bg-slate-50'>Edit Columns</button>
     {ptColsOpen&&<><div className='fixed inset-0 z-30' onClick={()=>setPtColsOpen(false)}/><div className='absolute right-0 z-40 mt-1 w-60 rounded-xl border border-slate-200 bg-white p-2 shadow-xl'>{PT_COLS.map(([k,l])=><label key={k} className='flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] text-slate-700 hover:bg-slate-50'><input type='checkbox' checked={ptColOn(k)} onChange={e=>{const on=e.target.checked;if(['gender','blood'].includes(k))setPtPick(x=>on?[...x,k]:x.filter(y=>y!==k));setPtHide(x=>on?x.filter(y=>y!==k):[...x,k]);}}/>{l}</label>)}</div></>}</div>
   </div>
   {loading&&!rowsRaw.length?<div className='space-y-2 px-6 pb-6'>{[0,1,2,3,4].map(i=><div key={i} className='h-12 animate-pulse rounded-lg bg-slate-50'/>)}</div>
@@ -1613,10 +1655,12 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
    :<div className='flex justify-end gap-2 mt-7'><button type='button' className='btn-outline' onClick={closeForm}>Cancel</button><button className='btn-primary' disabled={busy}><CheckCircle2 size={15}/> {busy?'Saving…':'Save'}</button></div>}</form></Modal>}
 
  {act&&<Modal wide={act.action.key==='collect_payment'&&!!act.row} title={act.action.label} eyebrow={act.ids?`${act.ids.length} records`:act.row?titleOf(act.row):res.label} onClose={()=>setAct(null)}>
-  <div className='p-6'>{act.action.confirm&&<p className='text-sm bg-amber-50 text-amber-800 rounded-xl p-3 mb-4'>{act.action.confirm}</p>}
+  {shared?<InvoiceShared s={shared} onDone={()=>setAct(null)}/>:<div className='p-6'>{act.action.confirm&&<p className='text-sm bg-amber-50 text-amber-800 rounded-xl p-3 mb-4'>{act.action.confirm}</p>}
    {act.action.key==='collect_payment'&&act.row&&res.key==='invoices'?<PayLayout row={act.row} method={act.values.method} setMethod={m=>setAct(a=>a&&({...a,values:{...a.values,method:m}}))}><FormFields lookups={lookups} resourceKey={res.key} lookupRes={lookupRes} onLookupChanged={refreshLookups} fields={(act.action.inputs||[]).filter(f=>f.key!=='method')} values={act.values} onChange={(k,v)=>setAct(a=>a&&({...a,values:{...a.values,[k]:v}}))}/></PayLayout>:act.action.inputs&&act.action.inputs.length>0&&<FormFields lookups={lookups} resourceKey={res.key} lookupRes={lookupRes} onLookupChanged={refreshLookups} schedule={res.key==='appointments'&&act.row&&String(act.row.payload.doctor||'').trim()?{doctor:String(act.row.payload.doctor),duration:Number(act.row.payload.duration)||30,exclude:act.row.id}:undefined} fields={act.action.inputs} values={act.values} onChange={(k,v)=>setAct(a=>a&&({...a,values:{...a.values,[k]:v}}))}/>}
+   {pdfFor&&<SendPreview id={pdfFor} plan={sendPlanNow} err={plan?.key===planKey?plan.err:undefined} channel={act.values.channel}/>}
    {formErr&&<p role='alert' className='text-sm text-red-600 bg-red-50 rounded-lg p-2 mt-4'>{formErr}</p>}
-   <div className='flex justify-end gap-2 mt-6'><button className='btn-outline' onClick={()=>setAct(null)}>Cancel</button><button className={act.action.tone==='danger'?'btn-primary !bg-red-700':'btn-primary'} disabled={busy} onClick={submitAction}>{busy?'Working…':act.action.label}</button></div></div></Modal>}
+   <div className='flex justify-end gap-2 mt-6'><button className='btn-outline' onClick={()=>setAct(null)}>Cancel</button><button className={act.action.tone==='danger'?'btn-primary !bg-red-700':'btn-primary'}
+    disabled={busy||(!!pdfFor&&!sendPlanNow)} onClick={submitAction}>{busy?(pdfFor?(sendPlanNow?.auto?'Sending…':'Opening…'):'Working…'):act.action.label}</button></div></div>}</Modal>}
 
  {result&&<Modal title={result.title} onClose={()=>setResult(null)}><div className='p-6'><dl className='grid gap-3'>{result.rows.map((r:any)=><div key={r.label} className='grid md:grid-cols-[200px_1fr] gap-2 border-b border-slate-100 pb-2'><dt className='text-xs text-muted'>{r.label}</dt><dd className='text-sm font-medium break-words select-all whitespace-pre-wrap'>{r.value}</dd></div>)}</dl><div className='flex justify-end mt-5'><button className='btn-primary' onClick={()=>setResult(null)}>Done</button></div></div></Modal>}
 
@@ -1650,8 +1694,9 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  {paidInv&&<InvoicePopup inv={paidInv} title='Payment received' onClose={()=>setPaidInv(null)}/>}
  {detail&&res.key==='invoices'&&<EditInvoice id={detail.id} refreshKey={tick} actions={res.actions} onAction={(a,row)=>startAction(a,{...detail,status:row.status,payload:{...detail.payload,...row.payload}})} onEditItems={(id,c)=>{setDetail(null);setSale({patient:c,invoiceId:id});}} onClose={()=>{setDetail(null);bump();}} onChanged={bump}/>}
  {detail&&res.key!=='patients'&&res.key!=='invoices'&&!(isDC&&detail.payload.role==='doctor')&&<Modal drawer title={titleOf(detail)} eyebrow={`${res.singular} · ${pretty(detail.status)}`} onClose={()=>setDetail(null)}>
-  <div className='p-5'>
-   <div className='flex flex-wrap gap-2 mb-4'>{editable(detail)&&<button className='btn-outline' onClick={()=>openForm('edit',detail)}><Pencil size={13}/> Edit</button>}<button className='btn-outline' onClick={()=>RXK.includes(res.key)?setRxView({kind:res.key as any,id:detail.id}):printRecord(res,detail,user?.email)}><Printer size={13}/> {RXK.includes(res.key)?'Prescription':'Print'}</button>{rowActions(detail).filter(a=>a.client!=='print'&&a.client!=='detail'&&!(a.key==='make_patient'&&(!related||related.link))).slice(0,8).map(a=><button key={a.key} className={`btn-outline ${a.tone==='danger'?'!text-red-600':''}`} onClick={()=>startAction(a,detail)}>{a.label}</button>)}</div>
+  <div className='p-6'>
+   {res.key==='appointments'&&(()=>{const p=detail.payload;const dt=String(p.dateTime||'');const d=dt?new Date(dt.length<=10?dt+'T00:00':dt):null;const ok=!!d&&!isNaN(+d);return <div className='mb-5 flex items-center gap-4 rounded-2xl border border-slate-100 bg-gradient-to-br from-slate-50 to-white p-4'><div className='grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-[#17343B] text-white leading-none'><span className='text-[11px] uppercase tracking-wider opacity-80'>{ok?d!.toLocaleDateString('en-GB',{month:'short'}):'—'}</span><span className='text-2xl font-semibold'>{ok?d!.getDate():'—'}</span></div><div className='min-w-0 flex-1'><p className='truncate text-[15px] font-semibold text-slate-900'>{String(p.service||'Consultation')}</p><p className='text-[13px] text-slate-600'>{ok?d!.toLocaleString('en-GB',{weekday:'short',hour:'2-digit',minute:'2-digit',hour12:true}):''}{p.duration?` · ${p.duration} min`:''}</p><p className='truncate text-[12.5px] text-slate-500'>{p.doctor?`with ${p.doctor}`:'No doctor assigned'}</p></div><Status s={detail.status}/></div>;})()}
+   <div className='flex flex-wrap gap-2 mb-5'>{editable(detail)&&<button className='btn-outline !rounded-full !py-1.5 !px-3.5 text-[13px]' onClick={()=>openForm('edit',detail)}><Pencil size={13}/> Edit</button>}<button className='btn-outline !rounded-full !py-1.5 !px-3.5 text-[13px]' onClick={()=>RXK.includes(res.key)?setRxView({kind:res.key as any,id:detail.id}):printRecord(res,detail,user?.email)}><Printer size={13}/> {RXK.includes(res.key)?'Prescription':'Print'}</button>{rowActions(detail).filter(a=>a.client!=='print'&&a.client!=='detail'&&!(a.key==='make_patient'&&(!related||related.link))).slice(0,8).map(a=><button key={a.key} className={`btn-outline !rounded-full !py-1.5 !px-3.5 text-[13px] ${a.tone==='danger'?'!border-red-200 !text-red-600 hover:!bg-red-50':''}`} onClick={()=>startAction(a,detail)}>{a.label}</button>)}</div>
    {res.key==='customers'&&related&&<LinkedRecord kind='patient' link={related.link} linkable={related.linkable} onOpen={()=>{setDetail(null);router.push(`/module/patients/patient-list?q=${encodeURIComponent(related.link.title)}`)}} onCreate={()=>{const a=res.actions.find(x=>x.key==='make_patient');if(a)startAction(a,detail)}}/>}
    {res.key==='leads'&&<LeadJourney lead={detail}/>}
    {res.key==='staff'&&detail.payload.role==='doctor'&&(()=>{const n=String(detail.payload.name||'');const hrs=dcSched.filter(x=>x.payload.doctor===n&&x.payload.type==='available'&&x.payload.day&&x.status!=='archived');const offs=dcSched.filter(x=>x.payload.doctor===n&&x.payload.type!=='available'&&x.status!=='archived'&&String(x.payload.dateTo||x.payload.dateFrom||'')>=todayS).sort((a,b)=>String(a.payload.dateFrom).localeCompare(String(b.payload.dateFrom)));
@@ -1664,13 +1709,13 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
      <div className='mt-3 flex flex-wrap items-center gap-2'>{offs.length===0?<span className='text-[12.5px] text-muted'>No leave or blocked time coming up</span>:offs.slice(0,4).map(x=><span key={x.id} className='inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] bg-amber-50 text-amber-800'><b className='capitalize'>{x.payload.type}</b>{fd(x.payload.dateFrom)}{x.payload.dateTo&&x.payload.dateTo!==x.payload.dateFrom?` – ${fd(x.payload.dateTo)}`:''}{x.payload.reason?` · ${x.payload.reason}`:''}</span>)}
       <button className='text-[12.5px] text-teal hover:underline ml-auto' onClick={()=>router.push('/module/appointments/doctor-schedule')}>Add leave or block time</button></div></div>;})()}
    {res.key==='customerpackages'&&<div className='mb-4'><SessionCard big row={detail} isAdmin={isAdmin} canComplete={canComplete} canUndo={canUndo} onComplete={o=>completeSession(detail,o)} onUndo={()=>undoSession(detail)} onAction={a=>cardAction(detail,a)}/></div>}
-   <div className='flex gap-1 border-b border-slate-100 mb-4'>{(['details','related','activity'] as const).map(t=><button key={t} onClick={()=>setTab(t)} className={`px-3 py-2 text-sm capitalize ${tab===t?'border-b-2 border-gold font-semibold':'text-muted'}`}>{t}</button>)}</div>
-   {tab==='details'&&<dl className='grid gap-3'>{res.fields.filter(f=>!f.hidden||detail.payload[f.key]!==undefined&&f.key!=='customerId').map(f=>{const v=detail.payload[f.key];if(v===undefined||v==='')return null;
-    return <div key={f.key} className='grid grid-cols-[150px_1fr] gap-2'><dt className='text-xs text-muted pt-0.5'>{f.label}</dt><dd className='text-sm break-words whitespace-pre-wrap'>{f.type==='file'&&v?.dataUrl?<a className='text-teal underline' href={v.dataUrl} download={v.name}>{v.name}</a>:f.type==='file'&&v?.name?`${v.name} (metadata)`:fmtValue(f,v)}</dd></div>;})}
-    <div className='grid grid-cols-[150px_1fr] gap-2'><dt className='text-xs text-muted'>Status</dt><dd><Status s={detail.status}/></dd></div><div className='grid grid-cols-[150px_1fr] gap-2'><dt className='text-xs text-muted'>Created</dt><dd className='text-sm'>{fmtDate(detail.created_at)}</dd></div>
-    {Array.isArray(detail.payload.lines)&&detail.payload.lines.length>0&&<div className='mt-3'><p className='text-xs text-muted mb-1'>Line items</p><table className='w-full'><thead><tr><th className='text-left'>Item</th><th>Qty</th><th className='text-right'>Price</th></tr></thead><tbody>{detail.payload.lines.map((l:any,i:number)=><tr key={i}><td>{l.description||l.product}</td><td className='text-center'>{l.quantity}{l.received!==undefined?` (recv ${l.received})`:''}</td><td className='text-right'>{money(l.unitPrice??l.unitCost)}</td></tr>)}</tbody></table></div>}
-    {Array.isArray(detail.payload.amendments)&&detail.payload.amendments.length>0&&<div className='mt-3'><p className='text-xs text-muted mb-1'>Amendments</p>{detail.payload.amendments.map((a:any,i:number)=><div key={i} className='text-sm border-l-2 border-gold pl-3 mb-2'><b>{fmtDate(a.at)}</b> · {a.by}<br/>{a.reason}: {a.text}</div>)}</div>}
-    {Array.isArray(detail.payload.messages)&&detail.payload.messages.length>0&&<div className='mt-3'><p className='text-xs text-muted mb-1'>Thread</p><div className='space-y-2'>{detail.payload.messages.map((m:any,i:number)=><div key={i} className={`text-sm rounded-xl p-2.5 max-w-[85%] ${m.dir==='out'?'ml-auto bg-cream':'bg-slate-50'}`}>{m.text}<div className='text-[10px] text-muted mt-1'>{fmtDate(m.at)} · {m.status}</div></div>)}</div></div>}</dl>}
+   <div className='flex gap-2 border-b border-slate-200 mb-5'>{(['details','related','activity'] as const).map(t=><button key={t} onClick={()=>setTab(t)} className={`-mb-px px-4 py-2.5 text-[13.5px] capitalize transition ${tab===t?'border-b-2 border-[#17343B] font-semibold text-slate-900':'text-slate-500 hover:text-slate-800'}`}>{t}</button>)}</div>
+   {tab==='details'&&<dl className='grid gap-3 sm:grid-cols-2'>{res.fields.filter(f=>!f.hidden||detail.payload[f.key]!==undefined&&f.key!=='customerId').map(f=>{const v=detail.payload[f.key];if(v===undefined||v==='')return null;
+    return <div key={f.key} className={`min-w-0 rounded-xl bg-slate-50/70 px-3.5 py-2.5 ${f.type==='textarea'||String(v).length>34?'sm:col-span-2':''}`}><dt className='text-[11px] font-medium uppercase tracking-wider text-slate-500'>{f.label}</dt><dd className='mt-0.5 break-words whitespace-pre-wrap text-[14px] font-medium text-slate-900'>{f.type==='file'&&v?.dataUrl?<a className='text-teal underline' href={v.dataUrl} download={v.name}>{v.name}</a>:f.type==='file'&&v?.name?`${v.name} (metadata)`:fmtValue(f,v)}</dd></div>;})}
+    <div className='rounded-xl bg-slate-50/70 px-3.5 py-2.5'><dt className='text-[11px] font-medium uppercase tracking-wider text-slate-500'>Status</dt><dd className='mt-1'><Status s={detail.status}/></dd></div><div className='rounded-xl bg-slate-50/70 px-3.5 py-2.5'><dt className='text-[11px] font-medium uppercase tracking-wider text-slate-500'>Created</dt><dd className='mt-0.5 text-[14px] font-medium text-slate-900'>{fmtDate(detail.created_at)}</dd></div>
+    {Array.isArray(detail.payload.lines)&&detail.payload.lines.length>0&&<div className='mt-3 sm:col-span-2'><p className='text-xs text-muted mb-1'>Line items</p><table className='w-full'><thead><tr><th className='text-left'>Item</th><th>Qty</th><th className='text-right'>Price</th></tr></thead><tbody>{detail.payload.lines.map((l:any,i:number)=><tr key={i}><td>{l.description||l.product}</td><td className='text-center'>{l.quantity}{l.received!==undefined?` (recv ${l.received})`:''}</td><td className='text-right'>{money(l.unitPrice??l.unitCost)}</td></tr>)}</tbody></table></div>}
+    {Array.isArray(detail.payload.amendments)&&detail.payload.amendments.length>0&&<div className='mt-3 sm:col-span-2'><p className='text-xs text-muted mb-1'>Amendments</p>{detail.payload.amendments.map((a:any,i:number)=><div key={i} className='text-sm border-l-2 border-gold pl-3 mb-2'><b>{fmtDate(a.at)}</b> · {a.by}<br/>{a.reason}: {a.text}</div>)}</div>}
+    {Array.isArray(detail.payload.messages)&&detail.payload.messages.length>0&&<div className='mt-3 sm:col-span-2'><p className='text-xs text-muted mb-1'>Thread</p><div className='space-y-2'>{detail.payload.messages.map((m:any,i:number)=><div key={i} className={`text-sm rounded-xl p-2.5 max-w-[85%] ${m.dir==='out'?'ml-auto bg-cream':'bg-slate-50'}`}>{m.text}<div className='text-[10px] text-muted mt-1'>{fmtDate(m.at)} · {m.status}</div></div>)}</div></div>}</dl>}
    {tab==='related'&&(!related?<p className='text-muted text-sm'>Loading…</p>:related.groups.length===0?<p className='text-muted text-sm'>No related records for this type.</p>:<div className='space-y-4'>{related.groups.map((g:any)=><div key={g.label}><p className='text-xs uppercase tracking-wide text-gold mb-1'>{g.label} ({g.rows.length})</p>{g.rows.length===0?<p className='text-xs text-muted'>None</p>:g.rows.map((x:any)=>{const m=meta.moduleOf(g.resource);return <button key={x.id} onClick={()=>m&&router.push(`/module/${m.mod.key}/${m.sub.slug}?q=${encodeURIComponent(x.title)}`)} className='w-full text-left flex justify-between gap-2 py-2 border-b border-slate-100 text-sm hover:bg-cream/30'><span className='truncate'><b>{x.title}</b> <span className='text-muted text-xs'>{x.summary}</span></span><Status s={x.status}/></button>;})}</div>)}</div>)}
    {tab==='activity'&&<div>{res.actions.some(a=>a.key==='add_note')&&<div className='flex gap-2 mb-4'><input className='field' placeholder='Add a note…' value={note} onChange={e=>setNote(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addNote()}}/><button className='btn-primary' onClick={addNote}>Add</button></div>}
     {(detail.payload.activity||[]).length===0?<p className='text-sm text-muted'>No activity yet.</p>:<ol className='border-l border-slate-200 ml-2 space-y-4'>{detail.payload.activity.map((a:any,i:number)=><li key={i} className='pl-4 relative'><span className='absolute -left-[5px] top-1.5 w-2 h-2 rounded-full bg-gold'/><p className='text-sm font-medium'>{a.action}</p>{a.note&&<p className='text-sm text-muted'>{a.note}</p>}<p className='text-[11px] text-muted'>{fmtDate(a.at)} · {a.by}</p></li>)}</ol>}</div>}

@@ -149,7 +149,7 @@ export default function AppointmentDesk({title,help,onCreate,reloadKey=0}:{title
   {err?<p className='p-6 text-sm text-red-600'>{err}</p>
   :!data?<p className='p-6 text-sm text-muted'>Loading…</p>
   :!slice.length?<p className='py-16 text-center text-sm text-muted'>{fu?`No follow-ups between ${nice(from)} and ${nice(to)}.`:`No ${mode==='all'?'':label.toLowerCase()+' '}appointments between ${nice(from)} and ${nice(to)}.`}</p>
-  :<div className='max-h-[70vh] overflow-y-auto'>{groups.map(([d,list])=><section key={d}>
+  :<div className='max-h-[calc(70vh/var(--z))] overflow-y-auto'>{groups.map(([d,list])=><section key={d}>
     <h3 className='flex items-center gap-2 px-3 pt-4 pb-2 text-[17px] font-semibold text-slate-700'><CalendarDays size={22} className='text-sky-600'/>{dayTitle(d)}</h3>
     {list.map(i=>{const st=ST[i.status]||[i.status,'bg-slate-100 text-slate-700'];const b=(k:string)=>busyId===i.id+k;
      return <div key={i.id} className='flex flex-wrap items-center gap-3 px-3 py-2.5 bg-sky-50/60 border-b border-white hover:bg-sky-50'>

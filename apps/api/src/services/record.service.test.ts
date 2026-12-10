@@ -31,12 +31,12 @@ test('lost reason is required and converted leads cannot be lost',async()=>{
 });
 test('appointment conflicts are blocked and status workflow is enforced',async()=>{
  await createRecord('services',{name:'Facial',price:3000,duration:60},actor);await createRecord('staff',{name:'Dr X',role:'doctor'},actor);
- const a=await createRecord('appointments',{customer:'A',service:'Facial',doctor:'Dr X',dateTime:'2030-12-01T10:00',duration:60},actor);
- await assert.rejects(()=>createRecord('appointments',{customer:'B',service:'Facial',doctor:'Dr X',dateTime:'2030-12-01T10:30',duration:30},actor),/already has an appointment/);
- await assert.rejects(()=>createRecord('appointments',{customer:'A',service:'Facial',doctor:'Dr X',dateTime:'2030-12-01T10:30',duration:30},actor),/already has an appointment|cannot be in two places/);
- await assert.rejects(()=>createRecord('appointments',{customer:'C',service:'Nope',doctor:'Dr X',dateTime:'2030-12-01T15:00'},actor),/not in the service list/);
- await assert.rejects(()=>createRecord('appointments',{customer:'C',service:'Facial',doctor:'Dr X',dateTime:'2020-01-01T11:00'},actor),/already passed/);
- await assert.rejects(()=>createRecord('appointments',{customer:'C',service:'Facial',doctor:'Dr X',dateTime:'2030-12-01T03:00'},actor),/outside/);
+ const a=await createRecord('appointments',{customer:'A',age:30,phone:'01711000005',service:'Facial',doctor:'Dr X',dateTime:'2030-12-01T10:00',duration:60},actor);
+ await assert.rejects(()=>createRecord('appointments',{customer:'B',age:30,phone:'01711000006',service:'Facial',doctor:'Dr X',dateTime:'2030-12-01T10:30',duration:30},actor),/already has an appointment/);
+ await assert.rejects(()=>createRecord('appointments',{customer:'A',age:30,phone:'01711000005',service:'Facial',doctor:'Dr X',dateTime:'2030-12-01T10:30',duration:30},actor),/already has an appointment|cannot be in two places/);
+ await assert.rejects(()=>createRecord('appointments',{customer:'C',age:30,phone:'01711000007',service:'Nope',doctor:'Dr X',dateTime:'2030-12-01T15:00'},actor),/not in the service list/);
+ await assert.rejects(()=>createRecord('appointments',{customer:'C',age:30,phone:'01711000007',service:'Facial',doctor:'Dr X',dateTime:'2020-01-01T11:00'},actor),/already passed/);
+ await assert.rejects(()=>createRecord('appointments',{customer:'C',age:30,phone:'01711000007',service:'Facial',doctor:'Dr X',dateTime:'2030-12-01T03:00'},actor),/outside/);
  await assert.rejects(()=>runAction('appointments',a.id,'complete',{},actor),/not available/);
  await runAction('appointments',a.id,'confirm',{},actor);await runAction('appointments',a.id,'check_in',{},actor);
  const s=await runAction('appointments',a.id,'start_consultation',{},actor);assert.equal(s.created.length,1);
@@ -76,4 +76,28 @@ test('selling a product takes it out of stock, refunds do not reopen the balance
  await runAction('refunds',rf.id,'approve',{},actor);await runAction('refunds',rf.id,'process',{},actor);
  const after=await getRecord('invoices',inv.id,actor);assert.equal(after?.status,'paid');assert.equal(after?.payload.balance,0);assert.equal(after?.payload.paid,2500);
  await assert.rejects(()=>createRecord('expenses',{title:'Bad',date:'2026-01-01',amount:-5},actor),/negative/);
+});
+test('correcting a patient name, phone or email updates the linked customer, but never a value set on purpose',async()=>{
+ const pt=await createRecord('patients',{name:'Old Name',phone:'01711000099',email:'old@example.com'},actor);
+ const cid=pt.payload.customerId;assert.ok(cid,'a linked customer is created');
+ const cust=await getRecord('customers',cid,actor);
+ await updateRecord('customers',cid,{...cust!.payload,email:'chosen@example.com'},actor);
+ await updateRecord('patients',pt.id,{...pt.payload,name:'New Name',phone:'01711000098',email:'new@example.com'},actor);
+ const after=await getRecord('customers',cid,actor);
+ assert.equal(after?.payload.name,'New Name');assert.equal(String(after?.payload.phone).slice(-11),'01711000098');
+ assert.equal(after?.payload.email,'chosen@example.com');
+});
+test('a doctor writes, changes and signs only their own notes; a colleague on the same patient may still read them',async()=>{
+ await createRecord('staff',{name:'Dr. A',role:'doctor'},actor);await createRecord('staff',{name:'Dr. B',role:'doctor'},actor);
+ const drA={id:'dr-a-test',role:'doctor',branchId:null,name:'Dr. A'},drB={id:'dr-b-test',role:'doctor',branchId:null,name:'Dr. B'};
+ await createRecord('patients',{name:'Shared Patient',phone:'01711000077',assignedDoctor:'Dr. B'},actor);
+ // naming a colleague as the doctor does not file the note under their name
+ const enc=await createRecord('encounters',{patient:'Shared Patient',doctor:'Dr. B',symptoms:'itch',diagnosis:'eczema'},drA);
+ assert.equal(enc.payload.doctor,'Dr. A');
+ assert.ok(await getRecord('encounters',enc.id,drB),'the colleague can read it');
+ await assert.rejects(()=>updateRecord('encounters',enc.id,{notes:'changed'},drB),/written by Dr\. A/);
+ await assert.rejects(()=>runAction('encounters',enc.id,'finalize',{},drB),/written by Dr\. A/);
+ await assert.rejects(()=>runAction('encounters',enc.id,'add_prescription',{medicine:'Cetirizine'},drB),/written by Dr\. A/);
+ await updateRecord('encounters',enc.id,{notes:'checked'},drA);
+ assert.equal((await runAction('encounters',enc.id,'finalize',{},drA)).record?.status,'finalized');
 });

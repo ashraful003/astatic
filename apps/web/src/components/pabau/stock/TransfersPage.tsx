@@ -78,7 +78,7 @@ const at=(p:Row,loc:string)=>String(p.payload.location||MAIN)===loc;
 
 function Shell({title,sub,onClose,children,footer}:{title:string;sub?:string;onClose:()=>void;children:React.ReactNode;footer?:React.ReactNode}){
  return <div className='fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4' onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
-  <div role='dialog' aria-modal='true' aria-label={title} className='flex max-h-[92vh] w-full max-w-[1000px] flex-col rounded-3xl bg-white shadow-2xl'>
+  <div role='dialog' aria-modal='true' aria-label={title} className='flex max-h-[calc(92vh/var(--z))] w-full max-w-[1000px] flex-col rounded-3xl bg-white shadow-2xl'>
    <div className='flex items-start justify-between px-7 pb-2 pt-7'><div><h3 className='text-[22px] font-semibold text-slate-900'>{title}</h3>{sub&&<p className='mt-3 text-[15px] text-slate-600'>{sub}</p>}</div><button aria-label='Close' onClick={onClose} className='rounded-lg p-1 text-slate-500 hover:bg-slate-100'><X size={22}/></button></div>
    <div className='flex-1 overflow-y-auto px-7 pb-4'>{children}</div>
    {footer&&<div className='flex flex-wrap justify-end gap-3 px-7 pb-6 pt-3'>{footer}</div>}

@@ -1,10 +1,9 @@
 // Analytics → Scheduled reports: a person picks a report, how often and who receives it; a background check
 // emails the report as CSV when it is due. Runs as the person who made the schedule, so their permissions apply.
-import nodemailer from 'nodemailer';
 import {Actor,Row} from './store';
 import {HttpError,nowIso} from './record.service';
 import {SYSTEM,sys,findAll,find,patchRow} from './hooks.service';
-import {smtpConfig} from './reorder.service';
+import {mailConfig,mailFrom,mailTransport} from './mail.service';
 import {runReport,catalog} from './reports';
 import {pool} from '../db/pool';
 
@@ -62,11 +61,11 @@ export async function send(r:Row,trigger:'auto'|'manual'){
  if(!actor)result='The person who made this schedule can no longer sign in.';
  else try{
   const out=await runReport(r.payload.report,{},actor);
-  const cfg=await smtpConfig();
-  if(!cfg)result='Email is not set up yet (no SMTP settings), so the report was not sent.';
-  else{const tr=nodemailer.createTransport({host:cfg.host,port:cfg.port,secure:cfg.port===465,auth:cfg.user?{user:cfg.user,pass:cfg.pass}:undefined});
+  const cfg=await mailConfig();
+  if(!cfg)result='The clinic’s email is not connected yet (Setup → Organization Setup → Clinic email), so the report was not sent.';
+  else{const tr=mailTransport(cfg);
    const day=new Date();const stamp=`${day.getFullYear()}-${pad(day.getMonth()+1)}-${pad(day.getDate())}`;
-   await tr.sendMail({from:cfg.from,to:emails(r.payload.recipients).join(', '),subject:`${out.title} — ${stamp}`,text:`${out.title}\n${out.filters.from} to ${out.filters.to}\n${out.rowCount} rows attached as CSV.\n\nSent by the ${r.payload.frequency.toLowerCase()} schedule set up by ${r.payload.ownerName||'a colleague'}.`,
+   await tr.sendMail({from:mailFrom(cfg),to:emails(r.payload.recipients).join(', '),subject:`${out.title} — ${stamp}`,text:`${out.title}\n${out.filters.from} to ${out.filters.to}\n${out.rowCount} rows attached as CSV.\n\nSent by the ${r.payload.frequency.toLowerCase()} schedule set up by ${r.payload.ownerName||'a colleague'}.`,
     attachments:[{filename:`${out.key}-${stamp}.csv`,content:csv(out.columns,out.rows)}]});
    ok=true;result=`Sent ${out.rowCount} rows to ${emails(r.payload.recipients).length} recipient(s).`;}
  }catch(e:any){result=String(e?.message||e).slice(0,300);}

@@ -84,8 +84,8 @@ export default function ServiceEditor(){
  const setSp=(i:number,p:Partial<Special>)=>set({specialPrices:f.specialPrices.map((r,j)=>j===i?{...r,...p}:r)});
  const ruleText=(r:Rule)=>{const c=n(r.change);const amt=r.kind==='percent'?`${c>0?'+':''}${c}%`:`${c>0?'+':''}${money(c)}`;const after=r.kind==='percent'?price*(1+c/100):price+c;return `${amt} → ${money(Math.max(0,Math.round(after*100)/100))}`;};
 
- return <div className='-m-4 flex min-h-[calc(100vh-82px)] flex-col bg-[#F4F7FA] md:-m-9'>
-  <div className='sticky top-[82px] z-10 border-b border-slate-200 bg-white'>
+ return <div className='-m-4 flex min-h-[calc(100vh/var(--z)-82px)] flex-col bg-[#F4F7FA] md:-m-9'>
+  <div className='sticky top-[var(--shell-top,64px)] z-10 border-b border-slate-200 bg-white'>
    <div className='flex flex-wrap items-center gap-3 px-5 pt-4 sm:px-8'>
     <button type='button' aria-label='Back to services' onClick={leave} className='grid h-9 w-9 place-items-center rounded-full text-slate-700 hover:bg-slate-100'><ChevronLeft size={20}/></button>
     <h1 className='text-[20px] font-semibold text-slate-900'>{id?`Edit Service${row?` · ${row.payload.name}`:''}`:'Create Service'}</h1>

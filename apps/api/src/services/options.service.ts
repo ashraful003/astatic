@@ -82,8 +82,13 @@ export async function syncBaseOptions(){
    for(const b of mine){const i=f.options.indexOf(String(b.payload.value));if(i>=0&&Number(b.payload.order)!==i){b.payload.order=i;await saveRow(b,SYSTEM);}}}}
  invalidateOptions();return n;
 }
+let uiMemo:{map:Map<string,Entry>;out:any}|null=null;
 export async function resourcesForUi(){
- await loadOptionOverrides();
+ const map=await loadOptionOverrides();
+ if(uiMemo&&uiMemo.map===map)return uiMemo.out; // rebuilt only when the dropdown cache refreshes or is invalidated
+ const out=await buildResourcesForUi();uiMemo={map,out};return out;
+}
+async function buildResourcesForUi(){
  const fix=async(resource:string,f:any)=>f.options?{...f,options:(await effectiveOptions(resource,f.key)).list}:f;
  return Promise.all(RESOURCES.map(async r=>({...r,fields:await Promise.all(r.fields.map(f=>fix(r.key,f))),actions:await Promise.all(r.actions.map(async a=>a.inputs?{...a,inputs:await Promise.all(a.inputs.map(f=>fix(r.key,f)))}:a))})));
 }

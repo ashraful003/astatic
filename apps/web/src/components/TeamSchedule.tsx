@@ -96,7 +96,7 @@ export default function TeamSchedule(){
   </div>
   {err&&<p role='alert' className='mb-4 rounded-xl bg-red-50 px-4 py-3 text-[14px] text-red-700'>{err}</p>}
   {!d?(!err&&<div className='h-96 animate-pulse rounded-2xl bg-white'/>)
-  :<div className='overflow-auto rounded-2xl border border-slate-200 bg-white' style={{maxHeight:'72vh'}}>
+  :<div className='overflow-auto rounded-2xl border border-slate-200 bg-white' style={{maxHeight:'calc(72vh / var(--z))'}}>
    <div className='grid' style={{gridTemplateColumns:`230px repeat(${days.length},${W})`,minWidth:230+days.length*(mode==='week'?150:74)}}>
     <div className='sticky left-0 top-0 z-20 flex items-end border-b border-r border-slate-200 bg-white px-4 py-3 text-[14px] font-semibold text-slate-800'>{mode==='week'?fmtRange(days[0],days[6]):label}</div>
     {days.map(x=>{const k=iso(x);return <div key={k} className={`sticky top-0 z-10 border-b border-l border-slate-100 bg-white px-3 py-2.5 ${k===today?'bg-[#F3F9FD]':''}`}><p className='text-[13px] font-medium text-slate-700'>{x.toLocaleDateString('en-GB',{weekday:'short'})}</p><p className={`${mode==='week'?'text-[17px]':'text-[14px]'} font-semibold ${k===today?'text-[#1976D2]':'text-slate-900'}`}>{mode==='week'?x.toLocaleDateString('en-GB',{day:'numeric',month:'short'}):x.getDate()}</p></div>;})}

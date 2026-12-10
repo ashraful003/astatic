@@ -128,7 +128,7 @@ export function InboxView({res,tick,rowActions,onAction,onReply,onDetail,onCreat
  const Icon=({c}:{c:string})=>{const I=c==='Email'?Mail:c==='SMS'?MessageSquare:c==='WhatsApp'?MessageCircle:c==='Instagram'?Instagram:c==='Facebook'||c==='Messenger'?Facebook:MessagesSquare;return <I size={13}/>;};
  return <div className='overflow-hidden rounded-2xl border border-slate-200 bg-white'>
   <div className='grid min-h-[640px] lg:grid-cols-[230px_320px_1fr]'>
-   <aside className='hidden max-h-[80vh] flex-col overflow-y-auto border-r border-slate-200 bg-slate-50/40 px-2 pb-3 lg:flex' aria-label='Inbox folders'>
+   <aside className='hidden max-h-[calc(80vh/var(--z))] flex-col overflow-y-auto border-r border-slate-200 bg-slate-50/40 px-2 pb-3 lg:flex' aria-label='Inbox folders'>
     <div className='flex items-start justify-between px-3 pb-3 pt-4'><div><h2 className='text-[19px] font-bold text-slate-900'>Inbox</h2><p className='text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-500'>{label||mate||chan||fold[1]}</p></div>
      {onCreate&&<button type='button' aria-label='New conversation' title='New conversation' onClick={onCreate} className='grid h-8 w-8 place-items-center rounded-full bg-[#141B34] text-white hover:bg-[#1F2847]'><Plus size={16}/></button>}</div>
     {FOLD.map(([k,l,I,f])=><button key={k} type='button' onClick={()=>pick(k)} className={side(folder===k&&!label&&!mate&&!chan)}><I size={15} className='text-slate-500'/><span className='flex-1 text-left'>{l}</span><span className='text-[13px] text-slate-500'>{rows.filter(f).length}</span></button>)}
@@ -140,7 +140,7 @@ export function InboxView({res,tick,rowActions,onAction,onReply,onDetail,onCreat
     {chans.map(c=><button key={c} type='button' onClick={()=>pick('all','','',c)} className={side(chan===c)}><span className='text-slate-500'><Icon c={c}/></span><span className='flex-1 text-left'>{c}</span><span className='text-[13px] text-slate-500'>{rows.filter(r=>r.payload.channel===c).length}</span></button>)}
     {meta.can('calllogs','view')&&<button type='button' onClick={()=>setKind('calls')} className={side(kind==='calls')}><Phone size={14} className='text-slate-500'/><span className='flex-1 text-left'>Calls</span><span className='text-[13px] text-slate-500'>{calls.length}</span></button>}
    </aside>
-   <section className='flex max-h-[80vh] min-w-0 flex-col border-r border-slate-200' aria-label='Conversations'>
+   <section className='flex max-h-[calc(80vh/var(--z))] min-w-0 flex-col border-r border-slate-200' aria-label='Conversations'>
     <div className='flex items-center gap-3 px-4 pb-2 pt-4'><button type='button' onClick={()=>setKind('chats')} className={`text-[19px] font-bold ${kind==='chats'?'text-slate-900':'text-slate-400'}`}>Chats</button><span className='rounded-md bg-slate-100 px-1.5 text-[12px] font-semibold text-slate-600'>{base.length}</span>
      {meta.can('calllogs','view')&&<><button type='button' onClick={()=>setKind('calls')} className={`text-[19px] font-bold ${kind==='calls'?'text-slate-900':'text-slate-400'}`}>Calls</button><span className='rounded-md bg-slate-100 px-1.5 text-[12px] font-semibold text-slate-600'>{calls.length}</span></>}
      <span className='ml-auto flex items-center gap-1 text-slate-500'><button type='button' aria-label='Search' onClick={()=>setShowQ(s=>!s)} className='rounded-md p-1.5 hover:bg-slate-100'><Search size={16}/></button><button type='button' aria-label='Reverse order' onClick={()=>setNewest(n=>!n)} className='rounded-md p-1.5 hover:bg-slate-100'><ArrowUpDown size={16}/></button><button type='button' aria-label='Refresh' onClick={()=>{setLoading(true);load();}} className='rounded-md p-1.5 hover:bg-slate-100'><RefreshCw size={16}/></button></span></div>
@@ -156,7 +156,7 @@ export function InboxView({res,tick,rowActions,onAction,onReply,onDetail,onCreat
        <span className='mt-0.5 flex gap-1.5 text-[13px] text-slate-600'><span className='mt-0.5 shrink-0 text-slate-400'><Icon c={r.payload.channel}/></span><span className='line-clamp-2'>{r.payload.lastMessage||r.payload.subject||'—'}</span></span></span>
       {unread(r)&&<span className='mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-[#1976D2]' aria-label='Unread'/>}</button>)}</div>
    </section>
-   <section className='flex max-h-[80vh] min-w-0 flex-col' aria-label='Conversation'>
+   <section className='flex max-h-[calc(80vh/var(--z))] min-w-0 flex-col' aria-label='Conversation'>
     {!cur||kind==='calls'?<div className='m-auto p-10 text-sm text-slate-500'>{kind==='calls'?'Calls are logged from the Leads screen.':'Select a conversation'}</div>:<>
      <header className='border-b border-slate-200 px-5 py-3'>
       <div className='flex flex-wrap items-start gap-3'><span className='grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#EEF2D9] text-[13px] font-semibold text-slate-700'>{ini(cur.payload.customer)}</span>

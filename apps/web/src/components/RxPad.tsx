@@ -193,13 +193,13 @@ export default function RxPad({title,help}:{title?:string;help?:string}){
   {open&&open in SEC&&<Picker k={open as SecKey} terms={terms} who={who} sel={pad[open as SecKey]} onSel={v=>setPad(p=>({...p,[open as SecKey]:v}))} onTerms={loadTerms} onClose={()=>setOpen(null)}
    moveToHistory={open==='investigation'?()=>{if(!pad.investigation.length){toast.push('err','Select the investigations to move first.');return;}
     setPad(p=>({...p,history:[...p.history,...p.investigation.filter(i=>!p.history.some(h=>lc(h.name)===lc(i.name))).map(i=>({...i,tab:'Investigation'}))],investigation:[]}));toast.push('ok','Moved to History → Investigation');}:undefined}/>}
-  {editMed!==null&&pad.meds[editMed]&&<div className='fixed inset-0 z-50 flex items-start justify-center bg-slate-900/10 px-3 pt-[14vh]' onMouseDown={e=>{if(e.target===e.currentTarget)setEditMed(null);}}>
-   <div role='dialog' aria-modal='true' aria-label='Edit medicine' className='max-h-[80vh] w-full max-w-[960px] overflow-y-auto border border-slate-200 bg-white p-2 shadow-[0_10px_40px_rgba(0,0,0,.25)]'>
+  {editMed!==null&&pad.meds[editMed]&&<div className='fixed inset-0 z-50 flex items-start justify-center bg-slate-900/10 px-3 pt-[calc(14vh/var(--z))]' onMouseDown={e=>{if(e.target===e.currentTarget)setEditMed(null);}}>
+   <div role='dialog' aria-modal='true' aria-label='Edit medicine' className='max-h-[calc(80vh/var(--z))] w-full max-w-[960px] overflow-y-auto border border-slate-200 bg-white p-2 shadow-[0_10px_40px_rgba(0,0,0,.25)]'>
     <ul><MedCard m={pad.meds[editMed]} i={editMed} n={pad.meds.length} o={opt} freqs={(lists as any).rxFrequency||[]} set={p=>setMed(editMed,p)} onDup={()=>dupMed(editMed)} onDel={()=>delMed(editMed)} onMove={d=>moveMed(editMed,d)}/></ul>
    </div></div>}
   {editLine&&pad[editLine.k][editLine.i]&&(()=>{const {k,i}=editLine;const it=pad[k][i];const upd=(v:Partial<Item>)=>setPad(x=>({...x,[k]:x[k].map((y,j)=>j===i?{...y,...v}:y)}));
    const done=()=>{if(!it.name.trim())setPad(x=>({...x,[k]:x[k].filter((_,j)=>j!==i)}));setEditLine(null);};
-   return <div className='fixed inset-0 z-50 flex items-start justify-center bg-slate-900/10 px-3 pt-[14vh]' onMouseDown={e=>{if(e.target===e.currentTarget)done();}}>
+   return <div className='fixed inset-0 z-50 flex items-start justify-center bg-slate-900/10 px-3 pt-[calc(14vh/var(--z))]' onMouseDown={e=>{if(e.target===e.currentTarget)done();}}>
     <div role='dialog' aria-modal='true' aria-label={`Edit ${SEC[k].title}`} className='w-full max-w-[560px] border border-slate-200 bg-white p-5 shadow-[0_10px_40px_rgba(0,0,0,.25)]'>
      <h3 className='mb-3 text-[18px] font-semibold text-slate-900'>{SEC[k].title}</h3>
      <label className='label' htmlFor='rx-line-name'>Text</label>
@@ -351,8 +351,8 @@ function FollowSheet({fu,onChange,terms,who,onTerms,opt,onClose}:{fu:{date:strin
 // floating card used by every picker
 function Sheet({title,onClose,children,right}:{title:string;onClose:()=>void;children:React.ReactNode;right?:React.ReactNode}){
  useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k);},[onClose]);
- return <div className='fixed inset-0 z-50 bg-slate-900/10 flex items-start justify-center pt-[12vh] px-3' onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
-  <div role='dialog' aria-modal='true' aria-label={title} className='w-full max-w-[1120px] bg-white shadow-[0_10px_40px_rgba(0,0,0,.25)] border border-slate-200 max-h-[80vh] overflow-y-auto'>
+ return <div className='fixed inset-0 z-50 bg-slate-900/10 flex items-start justify-center pt-[calc(12vh/var(--z))] px-3' onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
+  <div role='dialog' aria-modal='true' aria-label={title} className='w-full max-w-[1120px] bg-white shadow-[0_10px_40px_rgba(0,0,0,.25)] border border-slate-200 max-h-[calc(80vh/var(--z))] overflow-y-auto'>
    <div className='flex flex-wrap items-center gap-4 px-4 pt-4 pb-3 border-b border-slate-200'><h3 className='text-[28px] font-medium text-slate-900 min-w-[200px]'>{title}</h3><div className='flex-1 flex items-center gap-4'>{right}</div><button className='icon-btn' aria-label='Close' onClick={onClose}><X size={20}/></button></div>
    {children}
   </div></div>;
@@ -535,7 +535,7 @@ function PatientSearch({isDoc,who,onClose,onPick,onAdd}:{isDoc:boolean;who:strin
   <div className='relative'><Search size={16} className='absolute left-3 top-3 text-slate-400'/><input autoFocus className='field !pl-9' placeholder='Name, Patient ID or phone' value={q} onChange={e=>setQ(e.target.value)} aria-label='Search patient'/></div>
   {err&&<p role='alert' className='text-sm text-red-600'>{err}</p>}
   {list===null&&!err?<p className='text-sm text-muted'>Loading patients…</p>:!shown.length?<p className='text-sm text-muted'>No patient found.{isDoc?' Only your patients are listed.':''}</p>
-  :<ul className='max-h-[55vh] overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-100'>{shown.map(p=><li key={p.id}><button className='w-full text-left flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50' onClick={()=>onPick(p)}>
+  :<ul className='max-h-[calc(55vh/var(--z))] overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-100'>{shown.map(p=><li key={p.id}><button className='w-full text-left flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50' onClick={()=>onPick(p)}>
    <span className='w-9 h-9 rounded-full bg-[#1976D2] text-white grid place-items-center font-semibold shrink-0'>{p.name[0]}</span><span className='min-w-0 flex-1'><b className='text-sm block truncate'>{p.name}</b><span className='text-[12px] text-muted'>{[p.code,p.phone,p.age!=null?`${p.age}Y`:''].filter(Boolean).join(' · ')}</span></span></button></li>)}</ul>}
   <div className='flex justify-between pt-1'><button className='btn-outline' onClick={onClose}>Cancel</button><button className='btn-primary' onClick={onAdd}><PlusCircle size={15}/> Add Patient</button></div>
  </div></Modal>;

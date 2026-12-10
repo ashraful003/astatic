@@ -7,6 +7,10 @@ export const SYSTEM:Actor={id:'system',role:'super_admin',branchId:null,email:'s
 const lc=(v:any)=>String(v??'').trim().toLowerCase();
 const same=(a:any,b:any)=>lc(a)!==''&&lc(a)===lc(b);
 export const ACTIVE_APPT=['pending','confirmed','checked_in','in_progress','rescheduled'];
+// clinical notes and prescriptions carry the writing doctor's name: a doctor writes them under their own name and
+// changes or signs only their own. A colleague's note on a shared patient stays readable and printable.
+export const DOCTOR_OWN=['encounters','prescriptions'];
+export const notDoctorsOwn=(key:string,row:{payload:Record<string,any>}|null,actor:Actor)=>actor.role==='doctor'&&DOCTOR_OWN.includes(key)&&!!row&&lc(row.payload.doctor)!==''&&!same(row.payload.doctor,actor.name);
 import {sendSmsNow} from './sms';
 export const PROVIDER_NOTE='Provider not configured — message logged and queued, nothing left the system.';
 export const sys=(key:string,payload:Record<string,any>,status?:string,actor:Actor=SYSTEM)=>createRecord(key,payload,actor,{system:true,status});
@@ -148,7 +152,9 @@ async function nextNumber(def:ResourceDef){
  const max=rows.reduce((m,r)=>Math.max(m,Number(String(r.payload[field]||'').split('-').pop())||0),0);
  return `${prefix}-${String(max+1).padStart(5,'0')}`;
 }
-const deskSource=(dt:string)=>Date.parse(dt)<=Date.now()+60*6e4?'Walk-in':'CRM';
+// a walk-in is someone booked for right now (the last 30 minutes up to the next hour); an older time is not a walk-in,
+// so it still meets the "already passed" check instead of slipping through as one
+const deskSource=(dt:string)=>{const t=Date.parse(dt);return t>=Date.now()-30*6e4&&t<=Date.now()+60*6e4?'Walk-in':'CRM';};
 /** whole years since a birth date, or '' when unknown */
 export const ageOf=(dob:any)=>{const d=new Date(String(dob||''));if(!dob||isNaN(+d))return '';const n=new Date();const a=n.getFullYear()-d.getFullYear()-(n<new Date(n.getFullYear(),d.getMonth(),d.getDate())?1:0);return a>=0?a:'';};
 async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ctx:{warnings:string[]}){
@@ -244,6 +250,9 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  const k=def.key;
  // only a doctor writes a prescription: nobody else, whatever their role or permissions (the system itself is exempt for imports)
  if(k==='prescriptions'&&!old&&actor.role!=='doctor'&&actor.id!=='system')throw new HttpError(403,'Only doctors can write prescriptions.');
+ if(actor.role==='doctor'&&DOCTOR_OWN.includes(k)){
+  if(notDoctorsOwn(k,old,actor))throw new HttpError(403,`This ${def.singular.toLowerCase()} was written by ${old!.payload.doctor}. Only they can change it.`);
+  if(actor.name)p.doctor=actor.name;}
  if(!old&&def.autoNumber&&!p[def.autoNumber.field])p[def.autoNumber.field]=await nextNumber(def);
  if(['leads','customers','patients','staff','suppliers','branches'].includes(k)&&p.phone)p.phone=normalizePhone(p.phone);
  if(p.email)p.email=normalizeEmail(p.email);
@@ -418,6 +427,11 @@ export async function afterSave(def:ResourceDef,row:Row,old:Row|null,actor:Actor
  if(k==='leads'&&!old){await emit('lead_created',row,actor);if(row.payload.owner)await notify(actor,row.payload.owner,'New lead assigned',`${row.payload.leadCode?row.payload.leadCode+' · ':''}${row.payload.name} (${row.payload.source||'manual'})`,'lead');
   else{const cfg=await leadDistSettings();await notify(actor,'admin','Unassigned lead waiting',`${row.payload.leadCode||''} ${row.payload.name} (${row.payload.source||'manual'}) — ${cfg.auto?'no call-center agent is available (all paused, full or inactive)':'automatic distribution is off'}. Assign it from Leads → Distribute.`,'assignment','high');
    ctx.warnings.push(cfg.auto?'No call-center agent is available, so this lead is Unassigned. Admins have been notified.':'Automatic distribution is off, so this lead is Unassigned until an admin distributes it.');}}
+ // a patient's name, phone or email was corrected: keep the linked CRM customer in step. Only fields that still
+ // held the old value change, so a customer detail someone set on purpose is never overwritten.
+ if(k==='patients'&&old&&row.payload.customerId){const c=await find('customers',r=>r.id===row.payload.customerId&&r.status!=='merged');
+  if(c){const patch:Record<string,any>={};for(const f of ['name','phone','email']){const was=String(old.payload[f]??''),now=String(row.payload[f]??'');if(now!==was&&String(c.payload[f]??'')===was)patch[f]=now;}
+   if(Object.keys(patch).length)await patchRow(c,patch,actor,['Updated from patient',`${row.payload.patientCode||''} ${Object.keys(patch).join(', ')} changed`.trim()]);}}
  if(k==='leads'&&old&&row.payload.owner&&!same(old.payload.owner,row.payload.owner))await notify(actor,row.payload.owner,'New lead assigned',`${row.payload.leadCode?row.payload.leadCode+' · ':''}${row.payload.name} (${row.payload.source||'manual'})`,'lead');
  if(k==='patients'&&!old){const p=row.payload;
   if(p.leadId){const l=await find('leads',r=>r.id===p.leadId);

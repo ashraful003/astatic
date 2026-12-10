@@ -3,6 +3,10 @@ export async function ensureIndexes(){
  const [r]:any=await pool.query("SELECT COUNT(*) n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='resource_records' AND INDEX_NAME='idx_module_branch_created'");
  if(!r[0].n)await pool.query('CREATE INDEX idx_module_branch_created ON resource_records(module_key,branch_id,created_at)');
 }
+// sessions that were signed out before they expired (see middleware/auth.ts). Kept in MySQL so a sign-out still
+// holds after the API restarts, and on every API process.
+export const REVOKED_TOKENS_SQL='CREATE TABLE IF NOT EXISTS revoked_tokens (jti VARCHAR(64) PRIMARY KEY, user_id CHAR(36) NULL, expires_at DATETIME NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_revoked_expires(expires_at)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+export async function ensureRevokedTokens(){await pool.query(REVOKED_TOKENS_SQL);}
 export async function ensureAuthColumns(){
  const want:[string,string][]=[['token_epoch','INT NOT NULL DEFAULT 0'],['mfa_secret','VARCHAR(80) NULL'],['mfa_enabled','TINYINT(1) NOT NULL DEFAULT 0'],['must_change_password','TINYINT(1) NOT NULL DEFAULT 0'],['preferences','JSON NULL']];
  const [cols]:any=await pool.query("SELECT COLUMN_NAME c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users'");
