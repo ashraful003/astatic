@@ -3,6 +3,7 @@
 // products by supplier and places one purchase order per supplier.
 import React,{useEffect,useMemo,useState} from 'react';
 import {ArrowLeft,ArrowRight,Filter,LayoutGrid,List,Mail,Printer,Minus,MoreVertical,Package,PencilLine,Plus,Search,Send,Sparkles,Trash2,X,XCircle} from 'lucide-react';
+import {useSearchParams} from 'next/navigation';
 import {api} from '@/lib/api';
 import {money,fmtDate} from '@/lib/format';
 import {useMeta,Row} from '@/lib/meta';
@@ -11,8 +12,8 @@ import {useRows,Badge,Btn,Loading,Empty,ConfirmModal,initials} from '../kit';
 import ReceiveDelivery from '../../resource/ReceiveDelivery';
 import {printPurchaseOrder} from '@/lib/printDoc';
 
-const CHIPS=[{key:'all',label:'All'},{key:'open',label:'Open'},{key:'processing',label:'Processing'},{key:'sent',label:'Sent'},{key:'paused',label:'Paused'},{key:'received',label:'Received'},{key:'completed',label:'Completed'}];
-const GROUP:Record<string,string>={draft:'open',submitted:'processing',approved:'processing',ordered:'sent',partially_received:'received',received:'completed'};
+const CHIPS=[{key:'all',label:'All'},{key:'open',label:'Open'},{key:'processing',label:'Processing'},{key:'sent',label:'Sent'},{key:'received',label:'Received'},{key:'completed',label:'Completed'},{key:'cancelled',label:'Cancelled'}];
+const GROUP:Record<string,string>={draft:'open',submitted:'processing',approved:'processing',ordered:'sent',partially_received:'received',received:'completed',cancelled:'cancelled'};
 const BADGE:Record<string,[string,'good'|'warn'|'info'|'neutral'|'bad']>={draft:['Open','neutral'],submitted:['Processing','warn'],approved:['Processing','warn'],ordered:['Sent','info'],partially_received:['Part Received','info'],received:['Completed','good'],cancelled:['Cancelled','bad']};
 const HUE=['bg-amber-400','bg-sky-600','bg-emerald-600','bg-violet-600','bg-rose-500','bg-slate-700'];
 const hue=(s:string)=>HUE[[...String(s||'?')].reduce((a,c)=>a+c.charCodeAt(0),0)%HUE.length];
@@ -23,12 +24,21 @@ const Logo=({name,size=28}:{name:string;size?:number})=><span className={`grid s
 export default function OrdersPage(){
  const meta=useMeta();const toast=useToast();
  const {rows,loading,err,reload}=useRows('purchaseorders',{sort:'created_at',dir:'DESC',limit:1000});
- const [chip,setChip]=useState('all');const [q,setQ]=useState('');const [sort,setSort]=useState<'new'|'old'>('new');const [grid,setGrid]=useState(false);const [filterOpen,setFilterOpen]=useState(false);const [supplier,setSupplier]=useState('');
+ const sp=useSearchParams();
+ // a link can open the list on one supplier (?supplier=, from the supplier card's Orders button) or on a search (?q=)
+ const [chip,setChip]=useState('all');const [q,setQ]=useState(()=>sp.get('q')||'');const [sort,setSort]=useState<'new'|'old'>('new');const [grid,setGrid]=useState(false);const [filterOpen,setFilterOpen]=useState(false);const [supplier,setSupplier]=useState(()=>sp.get('supplier')||'');
+ useEffect(()=>{setQ(sp.get('q')||'');setSupplier(sp.get('supplier')||'');},[sp]);
  const [ask,setAsk]=useState(false);const [cart,setCart]=useState<null|'blank'|'suggest'>(null);const [open,setOpen]=useState<Row|null>(null);
- const live=rows.filter(r=>r.status!=='cancelled'&&r.status!=='archived');
- const count=(k:string)=>k==='all'?live.length:live.filter(r=>GROUP[r.status]===k).length;
- const suppliers=[...new Set(live.map(r=>String(r.payload.supplier||'')))].filter(Boolean).sort();
- let shown=live.filter(r=>(chip==='all'||GROUP[r.status]===chip)&&(!supplier||r.payload.supplier===supplier)&&(!q||`${r.payload.poNumber} ${r.payload.supplier} ${linesOf(r).map((l:any)=>l.product).join(' ')}`.toLowerCase().includes(q.toLowerCase())));
+ const same=(a:any,b:any)=>String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase();
+ const kept=rows.filter(r=>r.status!=='archived');
+ // the supplier and the search narrow the list and its chip counts alike; All and the working chips leave cancelled orders out,
+ // the Cancelled chip lists them
+ const base=kept.filter(r=>(!supplier||same(r.payload.supplier,supplier))&&(!q||`${r.payload.poNumber} ${r.payload.supplier} ${linesOf(r).map((l:any)=>l.product).join(' ')}`.toLowerCase().includes(q.toLowerCase())));
+ const live=base.filter(r=>r.status!=='cancelled');
+ const count=(k:string)=>k==='all'?live.length:base.filter(r=>GROUP[r.status]===k).length;
+ // the supplier picked from a link stays in the list even when they have no orders yet
+ const suppliers=[...new Set([...kept.map(r=>String(r.payload.supplier||'')),supplier])].filter(Boolean).sort();
+ let shown=(chip==='cancelled'?base:live).filter(r=>chip==='all'||GROUP[r.status]===chip);
  if(sort==='old')shown=[...shown].reverse();
  if(cart)return <NewOrder mode={cart} onClose={()=>setCart(null)} onDone={()=>{setCart(null);reload();}}/>;
  return <div>
@@ -36,6 +46,7 @@ export default function OrdersPage(){
    <div className='relative'><button onClick={()=>setFilterOpen(o=>!o)} className='inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-[14px] text-slate-700 hover:bg-slate-50'><Filter size={15}/>Filter{supplier&&<span className='rounded-full bg-[#E8F1FC] px-2 text-[12px] text-[#1565C0]'>1</span>}</button>
     {filterOpen&&<div className='absolute left-0 z-30 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-3 shadow-xl'><label className='text-[12px] text-slate-500'>Supplier<select data-native value={supplier} onChange={e=>{setSupplier(e.target.value);setFilterOpen(false);}} className='mt-1 w-full rounded-lg border border-slate-200 px-2 py-2 text-[13.5px] text-slate-800'><option value=''>Any supplier</option>{suppliers.map(s=><option key={s}>{s}</option>)}</select></label></div>}</div>
    <div className='relative min-w-[200px] flex-1 max-w-sm'><Search size={15} className='absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400'/><input aria-label='Search orders' value={q} onChange={e=>setQ(e.target.value)} placeholder='Search orders' className='w-full rounded-full border border-slate-200 bg-white py-2 pl-10 pr-4 text-[13.5px] outline-none focus:border-[#1976D2]'/></div>
+   {supplier&&<span className='inline-flex items-center gap-1.5 rounded-full bg-[#E8F1FC] py-1.5 pl-3 pr-2 text-[13px] text-[#1565C0]'>Supplier: <b className='font-semibold'>{supplier}</b><button type='button' aria-label='Show every supplier' onClick={()=>setSupplier('')} className='grid h-5 w-5 place-items-center rounded-full hover:bg-white/70'><X size={13}/></button></span>}
    <div className='flex-1'/>
    {meta.can('purchaseorders','create')&&<button onClick={()=>setAsk(true)} className='rounded-full bg-[#1976D2] px-5 py-2.5 text-[14px] font-semibold text-white shadow-sm hover:bg-[#1565C0]'>+ Create a new order</button>}
   </div>
@@ -45,7 +56,7 @@ export default function OrdersPage(){
    <div className='inline-flex rounded-lg border border-slate-200 p-0.5'><button aria-label='List view' aria-pressed={!grid} onClick={()=>setGrid(false)} className={`rounded-md p-1.5 ${!grid?'bg-slate-100':''}`}><List size={15}/></button><button aria-label='Card view' aria-pressed={grid} onClick={()=>setGrid(true)} className={`rounded-md p-1.5 ${grid?'bg-slate-100':''}`}><LayoutGrid size={15}/></button></div>
    <select data-native aria-label='Sort orders' value={sort} onChange={e=>setSort(e.target.value as any)} className='rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[13px]'><option value='new'>Sort: Newest first</option><option value='old'>Sort: Oldest first</option></select>
   </div>
-  {loading?<Loading/>:err?<p className='text-red-600'>{err}</p>:!shown.length?<div className='rounded-2xl border border-slate-200 bg-white'><Empty title='No orders here' sub='Create a new order to restock from your suppliers.'/></div>:
+  {loading?<Loading/>:err?<p className='text-red-600'>{err}</p>:!shown.length?<div className='rounded-2xl border border-slate-200 bg-white'><Empty title={supplier?`No orders from ${supplier} yet`:'No orders here'} sub={supplier?'Create a new order to restock from this supplier.':'Create a new order to restock from your suppliers.'}/></div>:
   grid?<div className='grid gap-3 sm:grid-cols-2 xl:grid-cols-3'>{shown.map(r=>{const b=BADGE[r.status]||['—','neutral'];return <button key={r.id} onClick={()=>setOpen(r)} className='rounded-2xl border border-slate-200 bg-white p-4 text-left hover:border-slate-300'>
     <div className='flex items-center justify-between'><p className='font-semibold text-slate-900'>Order Ref# {r.payload.poNumber}</p><Badge tone={b[1]}>{b[0]}</Badge></div>
     <p className='mt-1 text-[12.5px] text-slate-500'>{fmtDate(r.payload.orderDate)} · {linesOf(r).reduce((s:number,l:any)=>s+Number(l.quantity||0),0)} items ordered</p>
@@ -111,30 +122,31 @@ function OrderDetail({row,onClose,onChanged}:{row:Row;onClose:()=>void;onChanged
  </div>;
 }
 
-// Purchase order → Send: the order as it goes to the supplier (No., item, quantity). Items can be added (+ Add item,
-// then choose a product), taken off, and their quantities changed. Email supplier saves the items and emails the order
-// to the supplier the same way an invoice goes to a client (api posend.service): from the clinic's email with the PDF
-// attached when that is connected, else in a new Gmail email with the link to its PDF, where staff press Send.
+// Purchase order → Send: the order as it goes to the supplier, with No., item and quantity only: no prices, here or in
+// the PDF it sends. Items can be added (+ Add item, then choose a product), taken off, and their quantities changed.
+// Email supplier saves the items and emails the order to the supplier the same way an invoice goes to a client (api
+// posend.service): from the clinic's email with the PDF attached when that is connected, else in a new Gmail email with
+// the link to its PDF, where staff press Send.
 type SendPlan={to:string;contact:string;auto:boolean;via:string;file:string;local:boolean};
 // from: the line of the order it was (null for an item added here); received: already delivered, so it stays
-type SendLine={key:string;from:number|null;product:string;quantity:number;unitCost:number;received:number};
+type SendLine={key:string;from:number|null;product:string;quantity:number;received:number};
 function SendOrder({row,supplier,onClose,onSent}:{row:Row;supplier:Record<string,any>;onClose:()=>void;onSent:()=>void}){
  const toast=useToast();const p=row.payload;
- const [lines,setLines]=useState<SendLine[]>(()=>linesOf(row).map((l:any,i:number)=>({key:`o${i}`,from:i,product:String(l.product||''),quantity:Number(l.quantity)||0,unitCost:Number(l.unitCost)||0,received:Number(l.received)||0})));
+ const [lines,setLines]=useState<SendLine[]>(()=>linesOf(row).map((l:any,i:number)=>({key:`o${i}`,from:i,product:String(l.product||''),quantity:Number(l.quantity)||0,received:Number(l.received)||0})));
  const [busy,setBusy]=useState(false);const [err,setErr]=useState('');const [plan,setPlan]=useState<SendPlan|null>(null);
  const {rows:prods}=useRows('products',{limit:2000});
  useEffect(()=>{api<SendPlan>(`/modules/purchaseorders/${row.id}/send-plan`).then(setPlan).catch((x:any)=>setErr(x.message));},[row.id]);
  // Escape closes the popup, but not while a product list is open (that list takes the Escape)
  useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!e.defaultPrevented)onClose();};window.addEventListener('keydown',k);return ()=>window.removeEventListener('keydown',k);},[onClose]);
- const products=useMemo(()=>prods.filter(r=>r.status==='active').map(r=>({name:String(r.payload.name||''),cost:Number(r.payload.unitCost)||0,supplier:String(r.payload.supplier||''),stock:Number(r.payload.quantity)||0})).filter(x=>x.name).sort((a,b)=>a.name.localeCompare(b.name)),[prods]);
+ const products=useMemo(()=>prods.filter(r=>r.status==='active').map(r=>({name:String(r.payload.name||''),supplier:String(r.payload.supplier||''),stock:Number(r.payload.quantity)||0})).filter(x=>x.name).sort((a,b)=>a.name.localeCompare(b.name)),[prods]);
  const lc=(s:string)=>s.trim().toLowerCase();
  const edit=(key:string,ch:Partial<SendLine>)=>setLines(ls=>ls.map(l=>l.key===key?{...l,...ch}:l));
  const setQty=(l:SendLine,n:number)=>edit(l.key,{quantity:Math.max(Math.max(1,l.received),Math.min(100000,Math.floor(n)||0))});
- const choose=(l:SendLine,name:string)=>{const x=products.find(y=>y.name===name);edit(l.key,{product:name,unitCost:x?x.cost:0});};
- const add=()=>setLines(ls=>[...ls,{key:`n${Date.now()}`,from:null,product:'',quantity:1,unitCost:0,received:0}]);
+ const choose=(l:SendLine,name:string)=>edit(l.key,{product:name});
+ const add=()=>setLines(ls=>[...ls,{key:`n${Date.now()}`,from:null,product:'',quantity:1,received:0}]);
  const remove=(key:string)=>setLines(ls=>ls.filter(l=>l.key!==key));
  const blank=lines.some(l=>!l.product);
- const total=lines.reduce((s,l)=>s+l.quantity*l.unitCost,0);const units=lines.reduce((s,l)=>s+l.quantity,0);
+ const units=lines.reduce((s,l)=>s+l.quantity,0);
  const to=plan?plan.to:String(supplier.email||'');
  const go=async()=>{if(!plan)return;setErr('');setBusy(true);
   // without the clinic's email, Gmail opens in a tab that opens during the click (so the browser lets it through)
@@ -173,18 +185,16 @@ function SendOrder({row,supplier,onClose,onSent}:{row:Row;supplier:Record<string
      <dl className='space-y-1 text-right'><div><dt className='inline text-slate-500'>Ordered </dt><dd className='inline font-medium text-slate-800'>{fmtDate(p.orderDate||row.created_at)}</dd></div>
       {p.expectedDate&&<div><dt className='inline text-slate-500'>Needed by </dt><dd className='inline font-medium text-slate-800'>{fmtDate(p.expectedDate)}</dd></div>}</dl></div>
     <table className='mt-5 w-full text-[13.5px]'>
-     <thead><tr className='border-b border-slate-200 text-left text-[11px] uppercase tracking-[0.1em] text-slate-500'><th className='w-10 pb-2 font-semibold'>No.</th><th className='pb-2 font-semibold'>Item</th><th className='pb-2 text-center font-semibold'>Quantity</th><th className='pb-2 text-right font-semibold'>Unit cost</th><th className='pb-2 text-right font-semibold'>Amount</th><th className='w-10 pb-2'><span className='sr-only'>Remove</span></th></tr></thead>
+     <thead><tr className='border-b border-slate-200 text-left text-[11px] uppercase tracking-[0.1em] text-slate-500'><th className='w-10 pb-2 font-semibold'>No.</th><th className='pb-2 font-semibold'>Item</th><th className='pb-2 text-center font-semibold'>Quantity</th><th className='w-10 pb-2'><span className='sr-only'>Remove</span></th></tr></thead>
      <tbody className='divide-y divide-slate-100'>{lines.map((l,i)=><tr key={l.key} className={l.from===null?'bg-[#F5F9FE]':''}>
       <td className='py-2.5 pl-1 tabular-nums text-slate-500'>{i+1}</td>
       <td className='py-2.5 pr-3'>{l.from===null?picker(l):<span className='font-medium text-slate-900'>{l.product}</span>}
        {l.received>0&&<span className='block text-[11.5px] text-slate-500'>{l.received} already received</span>}</td>
       <td className='py-2.5 text-center'>{step(l)}</td>
-      <td className='py-2.5 text-right tabular-nums text-slate-600'>{l.product?money(l.unitCost):'—'}</td>
-      <td className='py-2.5 text-right tabular-nums font-medium text-slate-900'>{l.product?money(l.quantity*l.unitCost):'—'}</td>
       <td className='py-2.5 text-right'><button type='button' aria-label={`Remove ${nameOf(l)}`} title={l.received>0?'Already received, so it stays on the order':'Remove from the order'} disabled={l.received>0} onClick={()=>remove(l.key)} className='rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400'><Trash2 size={16}/></button></td></tr>)}
-      {!lines.length&&<tr><td colSpan={6} className='py-6 text-center text-slate-500'>No items on the order. Add one below.</td></tr>}</tbody></table>
+      {!lines.length&&<tr><td colSpan={4} className='py-6 text-center text-slate-500'>No items on the order. Add one below.</td></tr>}</tbody></table>
     <button type='button' onClick={add} disabled={!products.length} className='mt-2 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[13.5px] font-semibold text-[#1976D2] hover:bg-[#F5F9FE] disabled:opacity-50'><Plus size={16}/>Add item</button>
-    <div className='mt-2 flex items-center justify-between border-t border-slate-200 pt-3'><span className='text-[13px] text-slate-500'>{lines.length} item{lines.length===1?'':'s'} · {units} units</span><span className='text-[16px] font-semibold text-slate-900'>Total <span className='ml-3 tabular-nums'>{money(total)}</span></span></div>
+    <p className='mt-2 border-t border-slate-200 pt-3 text-[13px] text-slate-500'>{lines.length} item{lines.length===1?'':'s'} · {units} units</p>
     {blank&&<p className='mt-3 rounded-lg bg-[#F5F9FE] px-3 py-2 text-[12.5px] text-[#1565C0]'>Choose a product for the new item, or remove it.</p>}
     {plan&&to&&<div className='mt-4 flex items-start gap-2.5 rounded-xl bg-slate-50 p-3 text-[13px] leading-relaxed text-slate-600'><Mail size={15} className='mt-0.5 shrink-0 text-[#1976D2]'/>
      <div>{plan.auto?<span>Email supplier saves these items and sends the order to <b className='text-slate-800'>{to}</b> from <b className='text-slate-800'>{plan.via}</b>, with <b className='text-slate-800'>{plan.file}</b> attached.</span>

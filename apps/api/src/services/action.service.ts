@@ -11,7 +11,7 @@ import {pool} from '../db/pool';
 import {audit} from './audit.service';
 import {Actor,Row,loadAll,loadOne,saveRow} from './store';
 import {HttpError,res,validate,normalizePhone,normalizeEmail,today,nowIso,money,maskRow} from './record.service';
-import {ACTIVE_APPT,SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,followTask,personOf,pickAgent,agentLoads,assignPatch,cashExpected,PROVIDER_NOTE,ageOf,notDoctorsOwn} from './hooks.service';
+import {ACTIVE_APPT,SYSTEM,sys,find,findAll,patchRow,notify,logDelivery,isSuppressed,sendMessage,recalcInvoice,applyPayment,refundedSoFar,emit,syncJourney,followTask,personOf,pickAgent,agentLoads,leadOwner,assignPatch,cashExpected,PROVIDER_NOTE,ageOf,notDoctorsOwn,ensurePatient} from './hooks.service';
 import {createRecord} from './record.service';
 import {canDeliver,deliverInvoice} from './invoicesend.service';
 import {sendSocial,SOCIAL_CHANNELS,captureLead,platformOfLabel,handleWebhook,buildTestPayload,graph,subscribeAccount,checkPermissions,newVerifyToken,socialLog} from './social.service';
@@ -251,18 +251,17 @@ H['channels.sync']=async()=>({message:'Sync adapter is not configured, so no rem
 H['channels.connect']=async({input})=>({patch:{accountId:input.accountId,lastSync:undefined},message:'Connection details saved. Live API verification needs Revere-owned provider credentials.'});
 H['leads.change_stage']=async({rec,input,actor})=>{await emit('lead_stage_changed',{...rec,status:input.stage},actor);return {status:input.stage,activity:['Stage changed',`${rec.status.replace(/_/g,' ')} → ${String(input.stage).replace(/_/g,' ')}${input.note?' — '+input.note:''}`]};};
 H['leads.assign']=async({rec,input,actor})=>{
- const to=String(input.owner||'').trim();if(!to)throw new HttpError(400,'Choose the call-center agent');
- const staff=await find('staff',r=>r.status==='active'&&r.payload.role==='call_center_agent'&&same(r.payload.name,to));
- if(!staff)throw new HttpError(400,`Leads can only be given to an active call-center agent. "${to}" is not one.`);
- if(same(rec.payload.owner,staff.payload.name))throw new HttpError(409,`This lead already belongs to ${staff.payload.name}.`);
- const handover=actor.role==='call_center_agent';
- if(handover){const load=(await agentLoads()).find(a=>same(a.name,staff.payload.name));if(load?.paused)throw new HttpError(409,`${staff.payload.name} is not taking new leads right now.`);if(load?.full)throw new HttpError(409,`${staff.payload.name} already has the maximum number of open leads (${load.limit}).`);}
+ const typed=String(input.owner||'').trim();if(!typed)throw new HttpError(400,'Choose who takes this lead');
+ const name=await leadOwner(typed,actor);const self=same(name,actor.name);
+ if(same(rec.payload.owner,name))throw new HttpError(409,`This lead already belongs to ${name}.`);
+ const handover=actor.role==='call_center_agent'&&!self;
+ if(handover){const load=(await agentLoads()).find(a=>same(a.name,name));if(load?.paused)throw new HttpError(409,`${name} is not taking new leads right now.`);if(load?.full)throw new HttpError(409,`${name} already has the maximum number of open leads (${load.limit}).`);}
  const created:any[]=[];
- if(input.nextFollowUp){const t=await followTask(`Call ${rec.payload.name}`,rec.payload.name,staff.payload.name,input.nextFollowUp,actor,{relatedType:'Lead',priority:input.priority||rec.payload.priority||'medium'});if(t)created.push(link(t));}
- await notify(actor,staff.payload.name,'New lead assigned',`${rec.payload.leadCode?rec.payload.leadCode+' · ':''}${rec.payload.name} — ${(Array.isArray(rec.payload.interestedService)?rec.payload.interestedService.join(', '):rec.payload.interestedService)||'service not set'}${input.priority==='high'?' · HIGH priority':''}`,'lead',input.priority==='high'?'high':'normal');
+ if(input.nextFollowUp){const t=await followTask(`Call ${rec.payload.name}`,rec.payload.name,name,input.nextFollowUp,actor,{relatedType:'Lead',priority:input.priority||rec.payload.priority||'medium'});if(t)created.push(link(t));}
+ if(!self)await notify(actor,name,'New lead assigned',`${rec.payload.leadCode?rec.payload.leadCode+' · ':''}${rec.payload.name} — ${(Array.isArray(rec.payload.interestedService)?rec.payload.interestedService.join(', '):rec.payload.interestedService)||'service not set'}${input.priority==='high'?' · HIGH priority':''}`,'lead',input.priority==='high'?'high':'normal');
  const from=String(rec.payload.owner||'');
- return {patch:{...assignPatch(rec,String(staff.payload.name),actor,handover?'handover':from?'reassign':'manual'),...(input.priority?{priority:input.priority}:{}),...(input.nextFollowUp?{nextFollowUp:input.nextFollowUp}:{})},status:rec.status==='new'?'assigned':undefined,created,
-  activity:[handover?'Handed over':from?'Reassigned':'Assigned',`${from?`${from} → `:''}${staff.payload.name}${input.priority?` · priority ${input.priority}`:''}${input.nextFollowUp?` · follow-up ${String(input.nextFollowUp).replace('T',' ')}`:''}`],message:`${handover?'Handed over to':'Assigned to'} ${staff.payload.name}. They have been notified.`};
+ return {patch:{...assignPatch(rec,name,actor,self?'self':handover?'handover':from?'reassign':'manual'),...(input.priority?{priority:input.priority}:{}),...(input.nextFollowUp?{nextFollowUp:input.nextFollowUp}:{})},status:rec.status==='new'?'assigned':undefined,created,
+  activity:[self?'Taken':handover?'Handed over':from?'Reassigned':'Assigned',`${from?`${from} → `:''}${name}${input.priority?` · priority ${input.priority}`:''}${input.nextFollowUp?` · follow-up ${String(input.nextFollowUp).replace('T',' ')}`:''}`],message:self?'This lead is yours now.':`${handover?'Handed over to':'Assigned to'} ${name}. They have been notified.`};
 };
 H['leads.offer']=async({input})=>({patch:{offeredPackage:`${input.package}${input.price?` @ ৳${input.price}`:''}`},status:'offered',activity:['Treatment / package offered',`${input.package}${input.price?` — ৳${input.price}`:''}${input.note?' · '+input.note:''}`],message:'Offer recorded. The sale completes when the customer pays the invoice.'});
 const ORDER=['new','assigned','contacted','interested','follow_up','appointment_booked','visited','consultation_completed','offered'];
@@ -308,6 +307,13 @@ H['leads.convert']=async({rec,actor})=>{
  if(!cust){cust=await sys('customers',{name:p.name,phone:p.phone,email:p.email||'',source:p.source||'Lead conversion',tags:[],vip:false,lifetimeValue:0,marketingConsent:!!p.consent,branchVisits:0,notes:`Converted from lead ${rec.id}`},'active',actor);created=[link(cust)];}
  await emit('lead_stage_changed',{...rec,status:'converted'},actor);
  return {patch:{customerId:cust.id},status:'converted',created,activity:['Converted',`Linked to customer ${cust.payload.name}`],message:`Converted. Customer "${cust.payload.name}" ${created.length?'created':'linked'}; lead history and source preserved.`};
+};
+// a confirmed online booking is a booked client, so they are on the Clients list: linked to the client with the same name and phone, or
+// registered from the booking. A booking that cannot register a client (no phone) is still confirmed, and says so.
+H['onlinebookings.confirm']=async({rec,actor})=>{
+ const b=rec.payload;const p:Record<string,any>={customer:b.name,phone:b.phone,email:b.email||'',doctor:b.doctor||'',service:b.service||''};const ctx={warnings:[] as string[]};
+ try{await ensurePatient(p,actor,ctx);}catch(e:any){ctx.warnings.push(`Not added to the client list: ${e.message||e}`);}
+ return {patch:p.patientId?{patientId:p.patientId}:{},message:['Confirmed.',...ctx.warnings].join(' ')};
 };
 H['leads.mark_lost']=async({input})=>({patch:{lostReason:input.lostReason},status:'lost',activity:['Marked lost',`${input.lostReason}${input.note?': '+input.note:''}`]});
 H['tasks.reschedule']=async({rec,input})=>({patch:{dueDate:input.dueDate},status:'pending',activity:['Rescheduled',`${String(rec.payload.dueDate).replace('T',' ')} → ${String(input.dueDate).replace('T',' ')} (${input.reason})`]});

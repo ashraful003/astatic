@@ -1,6 +1,6 @@
 'use client';
 // Patient card (Pabau "client card"): profile on the left (Personal / Relationships / Medical),
-// sections across the top (Summary, Appointments, EMR, Financials, Communications, Memberships, Packages, More) and a
+// sections across the top (Summary, Appointments, EMR, Images, Financials, Communications, Memberships, Packages, More) and a
 // Summary of widgets the user can arrange and switch on or off (kept in their preferences).
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {useRouter} from 'next/navigation';
@@ -10,7 +10,7 @@ import VipBadge from '../VipBadge';
 import {useMeta} from '@/lib/meta';
 import {api} from '@/lib/api';
 import {money,fmtDate,pretty,tone} from '@/lib/format';
-import {Check,Syringe} from 'lucide-react';
+import {Check,Images,Syringe} from 'lucide-react';
 import RxModal from '../RxModal';
 import AppointmentTimeline from './AppointmentTimeline';
 import CommsPanel from './CommsPanel';
@@ -20,13 +20,14 @@ import {AddAllergyDialog,ClientAlertsDialog,PaymentCardDialog,NewMailDialog,Merg
 import {EditClient,CustomFieldsEditor,useCustomFields} from './ClientEdit';
 import {LeadsButton,VisibilityDialog} from './ClientAccess';
 import ConsentFormsPanel from './ConsentFormsPanel';
+import ClientImages,{useClientImages} from './ClientImages';
 import {Hero,MembershipsPanel,GiftCardsPanel,ActivitiesPanel,InsurancePanel} from './ClientExtras';
 import {useOrg} from '@/lib/org';
 import {useToast} from '../ui';
 
 type Any=Record<string,any>;
 type Card={patient:Any;appointments:Any[]|null;invoices:Any[]|null;encounters:Any[]|null;prescriptions:Any[]|null;treatmentplans:Any[]|null;customerpackages:Any[]|null;payments:Any[]|null;packageledger?:Any[]|null;notes?:{at:string;by:string;text:string}[];communications?:Any[]};
-type Tab='summary'|'appointments'|'emr'|'prescriptions'|'services'|'packages'|'memberships'|'financials'|'communications'|'giftcards'|'activities'|'consentforms';
+type Tab='summary'|'appointments'|'emr'|'images'|'prescriptions'|'services'|'packages'|'memberships'|'financials'|'communications'|'giftcards'|'activities'|'consentforms';
 type Widget='aan'|'stats'|'upcoming'|'rx'|'services'|'invoices';
 const WIDGETS:[Widget,string][]=[['upcoming','Appointments'],['aan','Alerts, Allergies & Notes'],['stats','Appointments & Financials bar'],['rx','Last prescription'],['services','Services'],['invoices','Recent invoices']];
 const NOTE_ROLES=['doctor','clinic_admin','nurse','therapist','branch_manager','super_admin'];
@@ -106,11 +107,18 @@ export default function PatientCard({name,id,formId,initialTab='summary',onClose
  const chartCount=(d?.prescriptions===null?0:rxVisits.length)+(d?.treatmentplans||[]).length;
  const [cdlg,setCdlg]=useState<''|'allergy'|'alerts'|'card'|'mail'|'edit'|'fields'|'access'>('');const [cfd]=useCustomFields();
  const [mem,setMem]=useState<Any[]|null>(null);const [memTick,setMemTick]=useState(0);const [sumTick,setSumTick]=useState(0);const [sumTab,setSumTab]=useState<'fact'|'timeline'|'snapshots'>('fact');const [snaps,setSnaps]=useState<Record<string,boolean>>({});const [cancelAp,setCancelAp]=useState<{id:string;reason:string}|null>(null);
- const [files,setFiles]=useState<Any[]|null>(null);const [cons,setCons]=useState<Any[]|null>(null);const [emrOpen,setEmrOpen]=useState('');
+ const [files,setFiles]=useState<Any[]|null>(null);const [cons,setCons]=useState<Any[]|null>(null);const [emrOpen,setEmrOpen]=useState('');const [filesTick,setFilesTick]=useState(0);
+ // Images: the client's photos (kept on the server), for whoever may see Patient Files; a photo taken today is filed
+ // under today's treatment unless someone changes it
+ const canImages=!!p.id&&meta.can('patientfiles','view');const imgs=useClientImages(canImages?String(p.id):'');
+ const onImagesChanged=useCallback(()=>setFilesTick(t=>t+1),[]);
+ const todayService=useMemo(()=>{const t=new Date();const day=`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
+  const list=ap.filter(a=>String(a.dateTime||'').slice(0,10)===day&&!['cancelled','no_show'].includes(a.status));
+  return String((list.find(a=>['in_progress','checked_in'].includes(a.status))||list[0]||{}).service||'');},[ap]);
  useEffect(()=>{if(!p.name)return;let live=true;const mine=(x:Any)=>String(x.payload.patient||'').toLowerCase()===String(p.name).toLowerCase();
   api<any>(`/modules/patientfiles?q=${encodeURIComponent(String(p.name))}&limit=200`).then(r=>{if(live)setFiles((r.data||[]).filter(mine).filter((x:Any)=>x.status!=='archived').map((x:Any)=>({id:x.id,created_at:x.created_at,...x.payload})));}).catch(()=>{if(live)setFiles([]);});
   api<any>(`/modules/consents?q=${encodeURIComponent(String(p.name))}&limit=100`).then(r=>{if(live)setCons((r.data||[]).filter(mine).map((x:Any)=>({id:x.id,status:x.status,created_at:x.created_at,...x.payload})));}).catch(()=>{if(live)setCons([]);});
-  return()=>{live=false;};},[p.name]);
+  return()=>{live=false;};},[p.name,filesTick]);
  useEffect(()=>{if(!p.name)return;let live=true;api<any>(`/modules/memberships?q=${encodeURIComponent(String(p.name))}&limit=50`).then(r=>{if(live)setMem((r.data||[]).filter((x:Any)=>String(x.payload.customer||'').toLowerCase()===String(p.name).toLowerCase()).map((x:Any)=>({id:x.id,status:x.status,...x.payload})));}).catch(()=>{if(live)setMem([]);});return()=>{live=false;};},[p.name,memTick]);
  const nextA=upcoming[0];const lastA=past.find(a=>a.status!=='cancelled');const real=(x:string)=>!/^(none|no|nil|n\/a|nka|-)(?![a-z])/i.test(x.trim());const allergyL=lines(p.allergies).filter(real);const alertL=lines(p.alerts).filter(real);const condL=lines(p.medicalHistory).slice(0,4);
  const lastRx=rxVisits[0];const medL:string[]=lastRx?lastRx.meds.map((m:Any)=>m.medicine).filter(Boolean):[];const livePlans=(d?.treatmentplans||[]).filter((t:Any)=>['planned','in_progress'].includes(t.status));
@@ -211,6 +219,7 @@ export default function PatientCard({name,id,formId,initialTab='summary',onClose
       {tabBtn('summary','Summary',LayoutGrid,null,tab==='summary',()=>setTab('summary'))}
       {tabBtn('appointments','Appointments',CalendarDays,ap.length,tab==='appointments',()=>setTab('appointments'))}
       <div className='relative'>{tabBtn('emr','EMR',Stethoscope,chartCount,tab==='emr',()=>setTab('emr'))}</div>
+      {canImages&&tabBtn('images','Images',Images,imgs.data?imgs.data.photos.length:null,tab==='images',()=>setTab('images'))}
       {tabBtn('financials','Financials',Receipt,d?.invoices===null?null:<>{money(outstanding)}<span className='ml-1 opacity-70'>· {inv.length}</span></>,tab==='financials',()=>setTab('financials'))}
       {tabBtn('communications','Communications',MessageSquare,comms.length,tab==='communications',()=>setTab('communications'))}
       {tabBtn('memberships','Memberships',BadgeCheck,mem===null?null:mem.length,tab==='memberships',()=>setTab('memberships'))}
@@ -286,6 +295,7 @@ export default function PatientCard({name,id,formId,initialTab='summary',onClose
        </div>}
       </div>
      :tab==='memberships'?(mem===null?<div className='h-24 animate-pulse rounded-2xl bg-white'/>:<MembershipsPanel mem={mem} name={nm} invoices={d.invoices} onChanged={()=>{load();setMemTick(t=>t+1);}}/>)
+     :tab==='images'?(canImages?<ClientImages patientId={String(p.id)} name={nm} data={imgs.data} error={imgs.error} reload={imgs.reload} todayService={todayService} onChanged={onImagesChanged}/>:<Empty text='Your role cannot see client images.'/>)
      :tab==='consentforms'&&p.id?<ConsentFormsPanel patientId={p.id} openId={formId}/>
      :tab==='giftcards'?<GiftCardsPanel name={nm} invoices={d.invoices}/>
      :tab==='activities'?<ActivitiesPanel name={nm} phone={p.phone} patient={p}/>

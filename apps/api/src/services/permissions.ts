@@ -68,7 +68,9 @@ export async function can(role:string,resource:string,action:string){
  if(uid){const o=(await userOverrides())[uid];if(o&&Array.isArray(o[area]))return o[area].includes(action);}
  const m=(await matrices())[role];return !!m?.[area]?.includes(action);
 }
-const RESOURCE_GRANTS:Record<string,Record<string,string[]>>={call_center_agent:{treatmentplans:['view']}};
+// doctors, nurses and therapists take photos of the client they treat (client card → Images), which are Patient Files
+const RESOURCE_GRANTS:Record<string,Record<string,string[]>>={call_center_agent:{treatmentplans:['view']},
+ doctor:{patientfiles:['view','create']},nurse:{patientfiles:['view','create']},therapist:{patientfiles:['view','create']}};
 export async function permissionsFor(role:string,userId?:string){
  const m={...((await matrices())[role]||{})};const out:Record<string,string[]>={};
  const o=userId?(await userOverrides())[userId]:undefined;if(o)for(const a of AREAS)if(Array.isArray(o[a.key]))m[a.key]=o[a.key];
