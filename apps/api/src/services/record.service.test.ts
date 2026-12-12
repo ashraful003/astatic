@@ -41,6 +41,37 @@ test('appointment conflicts are blocked and status workflow is enforced',async()
  await runAction('appointments',a.id,'confirm',{},actor);await runAction('appointments',a.id,'check_in',{},actor);
  const s=await runAction('appointments',a.id,'start_consultation',{},actor);assert.equal(s.created.length,1);
 });
+test('everyone who books an appointment is on the client list, once',async()=>{
+ await createRecord('services',{name:'Facial',price:3000,duration:60},actor);await createRecord('staff',{name:'Dr X',role:'doctor'},actor);
+ const book=(customer:string,dateTime:string,extra:Record<string,any>={})=>createRecord('appointments',{customer,age:30,service:'Facial',doctor:'Dr X',dateTime,duration:30,...extra},actor);
+ const clients=async(name:string)=>(await listRecords('patients',actor,name,'',1,50)).data.filter(r=>r.payload.name===name);
+ // a new person is registered as a client
+ const a=await book('Nila Roy','2030-12-02T10:00',{phone:'01711000101'});
+ assert.equal((await clients('Nila Roy')).length,1);assert.equal(a.payload.patientId,(await clients('Nila Roy'))[0].payload.patientCode);
+ // the same name and phone is the same client, not a second one
+ const b=await book('Nila Roy','2030-12-03T10:00',{phone:'01711000101'});
+ assert.equal((await clients('Nila Roy')).length,1);assert.equal(b.payload.patientId,a.payload.patientId);
+ // a client set inactive is active again after a new booking
+ const nila=(await clients('Nila Roy'))[0];await updateRecord('patients',nila.id,{status:'inactive'},actor);
+ await book('Nila Roy','2030-12-04T10:00',{phone:'01711000101'});
+ assert.equal((await getRecord('patients',nila.id,actor))?.status,'active');
+ // a booking whose Patient ID names nobody is linked to its client when it is next saved
+ const c=await book('Omar Faruk','2030-12-05T10:00',{phone:'01711000102'});
+ const omar=(await clients('Omar Faruk'))[0];await deleteRecord('patients',omar.id,actor);
+ const c2=await updateRecord('appointments',c.id,{notes:'Bring the old report'},actor);
+ const now=await clients('Omar Faruk');assert.equal(now.filter(r=>r.status!=='archived').length,1);assert.equal(c2?.payload.patientId,now.find(r=>r.status!=='archived')!.payload.patientCode);
+ // an older booking with an out-of-date phone is linked to the one client with its name, not registered twice
+ const old=await book('Nila Roy','2030-12-06T10:00',{phone:'01711000101'});
+ const {insertRow}=await import('./store');
+ const stale=await insertRow('appointments',{...old.payload,patientId:'Patient ID 99',phone:'01711000999',dateTime:'2030-12-07T10:00'},'scheduled',actor);
+ const s2=await updateRecord('appointments',stale.id,{notes:'Moved from the old diary'},actor);
+ assert.equal((await clients('Nila Roy')).length,1);assert.equal(s2?.payload.patientId,a.payload.patientId);
+ // a confirmed online booking puts its client on the list too
+ const ob=await createRecord('onlinebookings',{name:'Rima Sen',phone:'01711000103',email:'rima@example.com',service:'Facial',doctor:'Dr X',preferredDate:'2030-12-08',preferredTime:'10:00'},actor);
+ assert.equal((await clients('Rima Sen')).length,0);
+ const conf=await runAction('onlinebookings',ob.id,'confirm',{},actor);
+ assert.equal(conf.record?.status,'confirmed');assert.equal((await clients('Rima Sen')).length,1);
+});
 test('invoice lifecycle: finalize locks, overpayment blocked, partial then full payment',async()=>{
  const inv=await createRecord('invoices',{customer:'Pay Customer'},actor);assert.equal(inv.status,'draft');
  await runAction('invoices',inv.id,'add_item',{description:'Facial',itemType:'service',quantity:2,unitPrice:5000},actor);
@@ -100,4 +131,34 @@ test('a doctor writes, changes and signs only their own notes; a colleague on th
  await assert.rejects(()=>runAction('encounters',enc.id,'add_prescription',{medicine:'Cetirizine'},drB),/written by Dr\. A/);
  await updateRecord('encounters',enc.id,{notes:'checked'},drA);
  assert.equal((await runAction('encounters',enc.id,'finalize',{},drA)).record?.status,'finalized');
+});
+test('records saved in the same second list the last numbered first',async()=>{
+ const {insertRow}=await import('./store');
+ // created_at keeps whole seconds: three orders saved in one second, stored out of number order
+ const made=[];for(const n of ['PO-00003','PO-00001','PO-00002'])made.push(await insertRow('purchaseorders',{poNumber:n,supplier:'Aesthetic Supplies Ltd'},'draft',actor));
+ for(const r of made)r.created_at='2026-12-12T10:45:24.000Z';
+ const order=async(dir:string)=>(await listRecords('purchaseorders',actor,'','',1,10,'created_at',dir)).data.map(r=>r.payload.poNumber);
+ assert.deepEqual(await order('DESC'),['PO-00003','PO-00002','PO-00001']);
+ assert.deepEqual(await order('ASC'),['PO-00001','PO-00002','PO-00003']);
+});
+test('the signed-in user can own a lead, so it shows in their My leads',async()=>{
+ const {leadsMeta}=await import('./analytics.service');
+ const me={...actor,name:'Revere System Admin'};
+ // the owner list offers the signed-in user
+ assert.ok((await leadsMeta(me)).owners.includes('Revere System Admin'));
+ // added with themself as owner: theirs, assigned, and no "new lead" notice to themself
+ const a=await createRecord('leads',{name:'Mine From Form',phone:'01711000001',owner:'revere system admin'},me);
+ assert.equal(a.payload.owner,'Revere System Admin');assert.equal(a.status,'assigned');
+ assert.equal(a.payload.assignmentHistory.at(-1).how,'self');
+ const notes=(await listRecords('notifications',me)).data;
+ assert.equal(notes.filter(n=>n.payload.recipient==='Revere System Admin').length,0);
+ // and it is not reported as an unassigned lead
+ assert.equal(notes.filter(n=>/Unassigned lead/.test(n.payload.title)).length,0);
+ // taken with Assign
+ const b=await createRecord('leads',{name:'Taken Later',phone:'01711000002'},me);
+ const r=await runAction('leads',b.id,'assign',{owner:'Revere System Admin'},me);
+ assert.equal(r.record?.payload.owner,'Revere System Admin');assert.match(String(r.message),/yours now/);
+ // anyone else still has to be an active call-center agent
+ await assert.rejects(()=>createRecord('leads',{name:'Someone Else',phone:'01711000003',owner:'Dr. Tareq Hasan'},me),/call-center agent or to yourself/);
+ await assert.rejects(()=>runAction('leads',b.id,'assign',{owner:'Dr. Tareq Hasan'},me),/call-center agent or to yourself/);
 });

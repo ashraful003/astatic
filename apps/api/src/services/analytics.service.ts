@@ -180,7 +180,9 @@ import {agentLoads} from './hooks.service';
 export async function leadsMeta(actor:Actor){
  if(!(await can(actor.role,'leads','view')))throw new HttpError(403,'Your role cannot see leads.');
  const leads=(await loadAll('leads',actor)).filter(r=>r.status!=='archived');
- const owners=[...new Set([...(await agentLoads()).map(a=>a.name),...leads.map(l=>String(l.payload.owner||''))].filter(Boolean))].sort();
+ // the signed-in user can take leads themself when they may add or assign them, so they are in the list too
+ const self=actor.name&&((await can(actor.role,'leads','create'))||(await can(actor.role,'leads','edit')))?[String(actor.name)]:[];
+ const owners=[...new Set([...(await agentLoads()).map(a=>a.name),...leads.map(l=>String(l.payload.owner||'')),...self].filter(Boolean))].sort();
  const services=(await loadAll('services',actor)).filter(s=>s.status==='active').map(s=>String(s.payload.name||'')).filter(Boolean).sort();
  const campaigns=[...new Set(leads.map(l=>String(l.payload.campaign||'')).filter(Boolean))].sort();
  return {owners,services,campaigns,canAssign:await can(actor.role,'leads','edit'),canCreate:await can(actor.role,'leads','create'),canExport:await can(actor.role,'leads','export')};

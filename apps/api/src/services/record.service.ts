@@ -79,7 +79,11 @@ export async function listRecords(key:string,actor:Actor,q='',status='',page=1,l
  let rows=(await loadAll(key,actor)).filter(r=>matches(r,def,q,status,o));
  const field=def.fields.find(f=>f.key===sort);const asc=String(dir).toUpperCase()==='ASC';
  const val=(r:Row)=>sort==='status'?r.status:sort==='created_at'||sort==='updated_at'?(r as any)[sort]:r.payload[sort];
- rows.sort((x,y)=>{const a=val(x),b=val(y);let c:number;if(field&&(field.type==='number'||field.type==='currency'))c=(Number(a)||0)-(Number(b)||0);else c=String(a??'').localeCompare(String(b??''),undefined,{numeric:true});return asc?c:-c;});
+ // created_at keeps whole seconds, so records saved in the same second tie; a tie keeps the order they were numbered in (PO-00043 is newer
+ // than PO-00042), so the record added last is first when the list runs newest first
+ const seq=def.autoNumber?.field;
+ rows.sort((x,y)=>{const a=val(x),b=val(y);let c:number;if(field&&(field.type==='number'||field.type==='currency'))c=(Number(a)||0)-(Number(b)||0);else c=String(a??'').localeCompare(String(b??''),undefined,{numeric:true});
+  if(c===0&&seq&&sort!==seq)c=String(x.payload[seq]??'').localeCompare(String(y.payload[seq]??''),undefined,{numeric:true});return asc?c:-c;});
  const total=rows.length;
  return {data:await withHints(key,def,rows.slice((page-1)*limit,page*limit)),pagination:{page,limit,total,totalPages:Math.ceil(total/limit)}};
 }

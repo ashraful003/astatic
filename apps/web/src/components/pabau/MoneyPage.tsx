@@ -141,7 +141,8 @@ function PaymentsPanel({rows,invoices,canExport}:{rows:Row[];invoices:Row[];canE
  const [client,setClient]=useState('');const [team,setTeam]=useState('');const [type,setType]=useState('');const [prov,setProv]=useState('');
  const [sk,setSk]=useState('paidAt');const [dir,setDir]=useState<1|-1>(-1);const [cols,setCols]=useState(false);const [hide,setHide]=useState<string[]>(['provider']);
  const [per,setPer]=useState(50);const [page,setPage]=useState(1);const [sel,setSel]=useState<Record<string,boolean>>({});
- const uniq=(f:(r:Row)=>string)=>[...new Set(rows.map(f).filter(Boolean))].sort();
+ // the filter lists offer only what was paid in the chosen period, so every choice shows payments (the one already picked stays listed)
+ const uniq=(f:(r:Row)=>string,cur='')=>[...new Set([...rows.filter(r=>inPeriod(r.payload.paidAt,period)).map(f),cur].filter(Boolean))].sort();
  const list=useMemo(()=>{const w=q.trim().toLowerCase();
   const l=rows.filter(r=>{const p=r.payload;return inPeriod(p.paidAt,period)&&(status==='all'||r.status===status)&&(!client||p.customer===client)&&(!team||p.takenBy===team)&&(!type||METHOD(p.method)===type)&&(!prov||provider(p.method)===prov)&&(!w||`${p.receiptNo} ${p.invoiceNo} ${p.customer} ${p.reference}`.toLowerCase().includes(w));});
   const v=(r:Row)=>sk==='amount'?num(r.payload.amount):sk==='status'?r.status:String(r.payload[sk]||'');
@@ -170,10 +171,10 @@ function PaymentsPanel({rows,invoices,canExport}:{rows:Row[];invoices:Row[];canE
     <label className='relative inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 px-4 text-[14px] text-slate-800'>{status==='all'?'All payments':pretty(status)}<ChevronDown size={15}/><select aria-label='Status' value={status} onChange={e=>setStatus(e.target.value)} className='absolute inset-0 cursor-pointer opacity-0'><option value='all'>All payments</option>{['pending','verified','failed','refunded','voided'].map(s=><option key={s} value={s}>{pretty(s)}</option>)}</select></label>
     <label className='relative'><Search size={15} className='pointer-events-none absolute left-4 top-3.5 text-slate-400'/><input aria-label='Search by payment name' placeholder='Search by payment name' value={q} onChange={e=>setQ(e.target.value)} className='h-11 w-[220px] rounded-full border border-slate-200 bg-slate-50/60 pl-10 pr-3 text-[14px] outline-none focus:border-[#1976D2] focus:bg-white'/></label></div></div>
   <div className='mt-4 flex flex-wrap items-center gap-2.5'>
-   <ChipSel icon={<UsersIcon size={14}/>} label='Clients' value={client} onChange={setClient} options={uniq(r=>String(r.payload.customer||''))}/>
-   <ChipSel icon={<UsersIcon size={14}/>} label='Team' value={team} onChange={setTeam} options={uniq(r=>String(r.payload.takenBy||''))}/>
-   <ChipSel label='Type' value={type} onChange={setType} options={uniq(r=>METHOD(r.payload.method))}/>
-   <ChipSel label='Provider' value={prov} onChange={setProv} options={uniq(r=>provider(r.payload.method))}/>
+   <ChipSel icon={<UsersIcon size={14}/>} label='Clients' value={client} onChange={setClient} options={uniq(r=>String(r.payload.customer||''),client)}/>
+   <ChipSel icon={<UsersIcon size={14}/>} label='Team' value={team} onChange={setTeam} options={uniq(r=>String(r.payload.takenBy||''),team)}/>
+   <ChipSel label='Type' value={type} onChange={setType} options={uniq(r=>METHOD(r.payload.method),type)}/>
+   <ChipSel label='Provider' value={prov} onChange={setProv} options={uniq(r=>provider(r.payload.method),prov)}/>
    <span className='flex-1'/>
    {picked.length>0&&canExport&&<button type='button' onClick={()=>exportRows(picked)} className='inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-4 text-[14px] font-semibold text-slate-800 hover:bg-slate-50'><Download size={15}/>Export {picked.length}</button>}
    <label className='relative inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 px-4 text-[14px] font-semibold text-slate-800'><ArrowDownUp size={15}/>Sort: {PCOLS.find(c=>c.k===sk)?.l}<select aria-label='Sort by' value={sk} onChange={e=>{setSk(e.target.value);setDir(-1);}} className='absolute inset-0 cursor-pointer opacity-0'>{PCOLS.map(c=><option key={c.k} value={c.k}>{c.l}</option>)}</select></label>

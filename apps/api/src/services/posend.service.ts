@@ -11,7 +11,7 @@ import {HttpError,money,nowIso} from './record.service';
 import {find,patchRow,logDelivery} from './hooks.service';
 import {getOrg} from './orgsettings';
 import {mailConfig,mailError,mailFrom,mailTransport,plainAddress} from './mail.service';
-import {CSS,dmy,dmyT,esc,logoSrc,taka} from './invoicedoc.service';
+import {CSS,dmy,dmyT,esc,logoSrc} from './invoicedoc.service';
 import {localOnly} from './invoicesend.service';
 import {htmlToPdf} from './pdf.service';
 
@@ -26,8 +26,9 @@ const totalOf=(lines:any[])=>money(lines.reduce((s,l)=>s+Number(l.quantity)*Numb
 async function supplierOf(name:any){const r=await find('suppliers',x=>same(x.payload.name,name));return (r?.payload||{}) as Record<string,any>;}
 async function loadPo(actor:Actor,id:string){const row=await loadOne('purchaseorders',id,actor);if(!row)throw new HttpError(404,'Order not found');return row;}
 
-// the purchase order as a document (the same as Print in the web app: apps/web/src/lib/printDoc.ts → printPurchaseOrder),
-// signed by the staff member who sends it
+// the purchase order as the supplier gets it (attached, or behind the link): No., item and quantity only, no prices.
+// Laid out like Print in the web app (apps/web/src/lib/printDoc.ts → printPurchaseOrder, which keeps the prices for the
+// clinic) and signed by the staff member who sends it
 export async function purchaseOrderHtml(po:Row,sup:Record<string,any>,by:string):Promise<string>{
  const p=po.payload;const org=await getOrg();const logo=await logoSrc(String(org.org_logo||''));const name=String(org.org_name||'');
  const lines=linesOf(p);const at=dmyT(new Date().toISOString());
@@ -37,16 +38,15 @@ export async function purchaseOrderHtml(po:Row,sup:Record<string,any>,by:string)
  const body=`${header}
  <div class="meta"><div><div class="lbl">Supplier</div><p><b style="font-size:15px">${esc(p.supplier)}</b></p>${[sup.contactPerson,sup.phone,sup.email,sup.address].filter(Boolean).map(v=>`<p>${esc(v)}</p>`).join('')}${sup.paymentTerms?`<p>Payment terms: <b>${esc(sup.paymentTerms)}</b></p>`:''}</div>
  <div><div class="lbl">Deliver to</div><p><b style="font-size:15px">${esc(name)}</b></p>${[org.org_address,org.org_phone,org.org_email].filter(Boolean).map(v=>`<p>${esc(v)}</p>`).join('')}</div></div>
- <table class="items"><thead><tr><th style="width:34px">#</th><th>Product</th><th class="r">Qty</th><th class="r">Unit cost</th><th class="r">Amount</th></tr></thead><tbody>
- ${lines.length?lines.map((l:any,i:number)=>`<tr><td>${i+1}</td><td><b>${esc(l.product)}</b></td><td class="r">${esc(l.quantity)}</td><td class="r">${taka(l.unitCost)}</td><td class="r">${taka(Number(l.quantity)*Number(l.unitCost||0))}</td></tr>`).join(''):'<tr><td colspan="5" style="text-align:center;color:#66757a;padding:22px">No products on this order.</td></tr>'}</tbody></table>
- <div class="tot"><div></div><table><tr class="grand"><td>Total</td><td>${taka(totalOf(lines))}</td></tr></table></div>
+ <table class="items"><thead><tr><th style="width:44px">No.</th><th>Item</th><th class="r" style="width:110px">Quantity</th></tr></thead><tbody>
+ ${lines.length?lines.map((l:any,i:number)=>`<tr><td>${i+1}</td><td><b>${esc(l.product)}</b></td><td class="r">${esc(l.quantity)}</td></tr>`).join(''):'<tr><td colspan="3" style="text-align:center;color:#66757a;padding:22px">No items on this order.</td></tr>'}</tbody></table>
  ${p.notes?`<div class="note"><b>Notes:</b> ${esc(p.notes)}</div>`:''}
  <div class="sign"><div>Supplier signature</div><div class="auth">${by?`<span class="who"><b>${esc(by)}</b><br/>${esc(at)}</span>`:''}Authorised signature</div></div>
  <div class="foot"><b>Please confirm this order and the delivery date.</b><br/>This is a computer-generated document from ${esc(name||'the clinic')}.</div>`;
  return `<!doctype html><html><head><meta charset="utf-8"><title>Purchase order ${esc(p.poNumber)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
 }
 
-// the message, short like an invoice's (invoicesend.service → textOf): the PDF carries the items and amounts
+// the message, short like an invoice's (invoicesend.service → textOf): the PDF carries the items and quantities
 function textOf(p:Record<string,any>,sup:Record<string,any>,org:Record<string,string>,link=''){
  const clinic=org.org_name||'our clinic';
  const intro=link?`Purchase order ${p.poNumber} from ${clinic} is ready. You can open the PDF here:\n${link}`:`Please find attached purchase order ${p.poNumber} from ${clinic}.`;

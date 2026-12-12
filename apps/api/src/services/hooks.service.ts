@@ -208,17 +208,26 @@ async function checkAppointment(p:Record<string,any>,old:Row|null,actor:Actor,ct
  }
  if(old&&String(old.payload.dateTime)!==String(p.dateTime)&&old.status!=='pending')ctx.warnings.push('Date/time changed — use Reschedule to keep history.');
 }
-// New appointment without a Patient ID: use the patient with the same phone, otherwise register a new patient
-// (they then show in the patient list) and book with that patient's ID. Runs after all booking checks passed.
-async function ensurePatient(p:Record<string,any>,actor:Actor,ctx:{warnings:string[]}){
- if(p.patientId||!String(p.customer||'').trim())return;
- const phone=p.phone?normalizePhone(p.phone):'';
- const same$=phone?await find('patients',r=>r.status!=='archived'&&normalizePhone(r.payload.phone)===phone):null;
- if(same$&&same(same$.payload.name,p.customer)){p.patientId=same$.payload.patientCode;ctx.warnings.push(`Booked for existing patient ${same$.payload.patientCode} (same phone).`);return;}
- const pt=await sys('patients',{name:String(p.customer).trim(),phone:p.phone,email:p.email||'',address:p.area||'',age:p.age===''||p.age===undefined?'':Number(p.age),
+// Everyone who books is on the Clients (patient) list. The booking keeps the client its Patient ID names; without one it takes the client
+// with the same name and phone, or the same name when there is no phone to tell two people apart; anyone else is registered as a new
+// client and booked with that ID. A new booking also makes an inactive client active again. Runs after all booking checks passed.
+export async function ensurePatient(p:Record<string,any>,actor:Actor,ctx:{warnings:string[]},isNew=true){
+ const name=String(p.customer||'').trim();if(!name)return;
+ const live=(r:Row)=>r.status!=='archived';const phone=p.phone?normalizePhone(p.phone):'';
+ let pt=p.patientId?await find('patients',r=>live(r)&&r.payload.patientCode===p.patientId):null;
+ if(!pt&&phone)pt=await find('patients',r=>live(r)&&normalizePhone(r.payload.phone)===phone&&same(r.payload.name,name));
+ if(!pt)pt=await find('patients',r=>live(r)&&same(r.payload.name,name)&&(!phone||!normalizePhone(r.payload.phone)));
+ // an older booking saved again may carry an out-of-date phone: it is the one client with its name, when there is only one
+ if(!pt&&!isNew){const named=await findAll('patients',r=>live(r)&&same(r.payload.name,name));if(named.length===1)pt=named[0];}
+ if(pt){
+  if(p.patientId!==pt.payload.patientCode){p.patientId=pt.payload.patientCode;ctx.warnings.push(`Booked for existing patient ${pt.payload.patientCode}.`);}
+  if(isNew&&pt.status==='inactive'){await patchRow(pt,{},actor,['Active again','Booked an appointment'],'active');ctx.warnings.push(`${pt.payload.name} was inactive and is active again.`);}
+  return;
+ }
+ const made=await sys('patients',{name,phone:p.phone,email:p.email||'',address:p.area||'',age:p.age===''||p.age===undefined?'':Number(p.age),
   assignedDoctor:p.doctor||'',interestedService:p.service?[p.service]:[],...(p.source==='Walk-in'?{leadSource:'Walk-in'}:{})},'active',actor);
- p.patientId=pt.payload.patientCode;p.patient=pt.payload.name;
- ctx.warnings.push(`New patient registered: ${pt.payload.patientCode} — ${pt.payload.name}. They now show in the patient list.`);
+ p.patientId=made.payload.patientCode;p.patient=made.payload.name;
+ ctx.warnings.push(`New patient registered: ${made.payload.patientCode} — ${made.payload.name}. They now show in the patient list.`);
 }
 
 const LEAD_DONE=['archived','lost','converted','not_interested','no_response','cancelled'];
@@ -242,6 +251,12 @@ export async function pickAgent(force=false):Promise<string>{
  const k:'open'|'total'=cfg.mode==='equal'?'total':'open';
  return ok.sort((a,b)=>a[k]-b[k]||a.open-b.open||a.name.localeCompare(b.name))[0].name;
 }
+// a lead belongs to an active call-center agent, or to the signed-in user who takes it themself (so an admin's own leads land in My leads)
+export async function leadOwner(name:string,actor:Actor):Promise<string>{
+ const ag=await find('staff',r=>r.status==='active'&&r.payload.role==='call_center_agent'&&same(r.payload.name,name));if(ag)return String(ag.payload.name);
+ if(actor.name&&same(actor.name,name))return String(actor.name);
+ throw new HttpError(400,`Leads can only be given to an active call-center agent or to yourself. "${name}" is neither.`);
+}
 export function assignPatch(lead:{payload:Record<string,any>}|null,to:string,actor:Actor,how:'auto'|'manual'|'handover'|'distribution'|'reassign'|'self'){
  const prev=String(lead?.payload.owner||'');const hist=Array.isArray(lead?.payload.assignmentHistory)?lead!.payload.assignmentHistory:[];
  return {owner:to,assignedAt:nowIso(),originalOwner:lead?.payload.originalOwner||prev||to,assignmentHistory:[...hist,{at:nowIso(),from:prev,to,by:actor.email||actor.name||'system',how}].slice(-50)};
@@ -258,7 +273,7 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  if(p.email)p.email=normalizeEmail(p.email);
  if(k==='staff'&&!old){if(!String(p.role||'').trim())p.role='doctor';if(!String(p.accessRole||'').trim())p.accessRole=String(p.role);}
  if(k==='leads'&&!old){const typed=String(p.owner||'').trim();
-  if(typed){const ag=await find('staff',r=>r.status==='active'&&r.payload.role==='call_center_agent'&&same(r.payload.name,typed));if(!ag)throw new HttpError(400,`Leads can only be given to an active call-center agent. "${typed}" is not one.`);Object.assign(p,assignPatch(null,String(ag.payload.name),actor,'manual'));}
+  if(typed){const to=await leadOwner(typed,actor);Object.assign(p,assignPatch(null,to,actor,same(to,actor.name)?'self':'manual'));}
   else{const self=actor.role==='call_center_agent'&&actor.name;const o=self?String(actor.name):await pickAgent();if(o)Object.assign(p,assignPatch(null,o,actor,self?'self':'auto'));}}
  if(k==='leads'||k==='customers'||k==='patients'){
   const others=await findAll(k,r=>r.id!==old?.id&&r.status!=='archived'&&r.status!=='merged'&&((p.phone&&normalizePhone(r.payload.phone)===p.phone)||(p.email&&normalizeEmail(r.payload.email)===p.email)));
@@ -285,8 +300,8 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  }
  if(k==='leads'&&!old&&!p.phone&&!p.email&&!p.platformUserId)throw new HttpError(400,'Phone or email is required (social leads may carry a platform user id instead)');
  if(k==='leads'&&old&&String(p.owner||'').trim()&&!same(old.payload.owner,p.owner)){
-  const ag=await find('staff',r=>r.status==='active'&&r.payload.role==='call_center_agent'&&same(r.payload.name,p.owner));if(!ag)throw new HttpError(400,`Leads can only be given to an active call-center agent. "${p.owner}" is not one.`);
-  Object.assign(p,assignPatch(old,String(ag.payload.name),actor,actor.role==='call_center_agent'?'handover':'reassign'));}
+  const to=await leadOwner(String(p.owner),actor);
+  Object.assign(p,assignPatch(old,to,actor,same(to,actor.name)?'self':actor.role==='call_center_agent'?'handover':'reassign'));}
  if(k==='leads'&&!old&&String(p.owner||'').trim()&&status==='new')return 'assigned';
  if(k==='campaigns'&&p.startDate&&p.endDate&&p.endDate<p.startDate)throw new HttpError(400,'End date cannot be before start date');
 if(k==='reportvisits'&&!old){
@@ -295,7 +310,11 @@ if(k==='reportvisits'&&!old){
   const dup=await find('reportvisits',x=>x.status==='waiting'&&same(x.payload.patient,pt.payload.name)&&same(x.payload.doctor,dr.payload.name));if(dup)throw new HttpError(409,`${pt.payload.name} is already waiting for ${dr.payload.name}.`);
   p.patient=pt.payload.name;p.patientCode=pt.payload.patientCode||'';p.doctor=dr.payload.name;p.arrivedAt=nowIso();}
  if(k==='appointments'&&!old&&actor.role==='doctor'&&actor.name)p.doctor=actor.name; // a doctor books into their own diary
- if(k==='appointments'){await checkAppointment(p,old,actor,ctx);if(!old)await ensurePatient(p,actor,ctx);
+ if(k==='appointments'){await checkAppointment(p,old,actor,ctx);
+  // a new booking is linked to its client (registered when new); an older one whose Patient ID names no client is linked when it is
+  // next saved, as far as its details allow (an old booking with no phone cannot register a client), and that never stops the edit
+  if(!old)await ensurePatient(p,actor,ctx);
+  else if(!(p.patientId&&await find('patients',r=>r.status!=='archived'&&r.payload.patientCode===p.patientId)))await ensurePatient(p,actor,ctx,false).catch(()=>{});
   // the booking carries the patient's contact details, so the calendar card can show them
   if(!p.email||!p.phone){const nm=p.customer||p.patient;const pt=await find('patients',r=>r.status!=='archived'&&((!!p.patientId&&r.payload.patientCode===p.patientId)||(!!nm&&same(r.payload.name,nm))));
    if(pt){if(!p.email&&pt.payload.email)p.email=pt.payload.email;if(!p.phone&&pt.payload.phone)p.phone=pt.payload.phone;if(!p.patientId&&pt.payload.patientCode)p.patientId=pt.payload.patientCode;}}}
@@ -424,7 +443,7 @@ export async function syncJourney(key:string,row:Row,before:string|null,actor:Ac
 }
 export async function afterSave(def:ResourceDef,row:Row,old:Row|null,actor:Actor,ctx:{warnings:string[]}){
  const k=def.key;
- if(k==='leads'&&!old){await emit('lead_created',row,actor);if(row.payload.owner)await notify(actor,row.payload.owner,'New lead assigned',`${row.payload.leadCode?row.payload.leadCode+' · ':''}${row.payload.name} (${row.payload.source||'manual'})`,'lead');
+ if(k==='leads'&&!old){await emit('lead_created',row,actor);if(row.payload.owner){if(!same(row.payload.owner,actor.name))await notify(actor,row.payload.owner,'New lead assigned',`${row.payload.leadCode?row.payload.leadCode+' · ':''}${row.payload.name} (${row.payload.source||'manual'})`,'lead');}
   else{const cfg=await leadDistSettings();await notify(actor,'admin','Unassigned lead waiting',`${row.payload.leadCode||''} ${row.payload.name} (${row.payload.source||'manual'}) — ${cfg.auto?'no call-center agent is available (all paused, full or inactive)':'automatic distribution is off'}. Assign it from Leads → Distribute.`,'assignment','high');
    ctx.warnings.push(cfg.auto?'No call-center agent is available, so this lead is Unassigned. Admins have been notified.':'Automatic distribution is off, so this lead is Unassigned until an admin distributes it.');}}
  // a patient's name, phone or email was corrected: keep the linked CRM customer in step. Only fields that still

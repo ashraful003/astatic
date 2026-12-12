@@ -50,7 +50,8 @@ export default function ReportCenter({category}:{category?:string}){
  const org=useOrg();const orgWords=String(org.org_name||'').trim().split(/\s+/);
  const [allCats,setCats]=useState<Cat[]|null>(catalogCache);
  // a module's own Report tab (slug "<category>-report", e.g. appointments-report) shows only that category
- const cats=useMemo(()=>{if(!allCats)return allCats;const only=String(category||'').replace(/-report$/,'');const s=allCats.filter(c=>c.key===only);return s.length?s:allCats;},[allCats,category]);const [opts,setOpts]=useState<any>(optionsCache);const [sel,setSel]=useState('');const [catKey,setCatKey]=useState('');const [find,setFind]=useState('');
+ // a topic with no report this user may open is left out, so no tab opens onto an empty list
+ const cats=useMemo(()=>{if(!allCats)return allCats;const open=allCats.some(c=>c.reports.length)?allCats.filter(c=>c.reports.length):allCats;const only=String(category||'').replace(/-report$/,'');const s=open.filter(c=>c.key===only);return s.length?s:open;},[allCats,category]);const [opts,setOpts]=useState<any>(optionsCache);const [sel,setSel]=useState('');const [catKey,setCatKey]=useState('');const [find,setFind]=useState('');
  const [preset,setPreset]=useState('30d');const [from,setFrom]=useState('');const [to,setTo]=useState('');
  const [branch,setBranch]=useState('');const [employee,setEmployee]=useState('');const [doctor,setDoctor]=useState('');const [service,setService]=useState('');const [pkg,setPkg]=useState('');const [q,setQ]=useState('');const [days,setDays]=useState('');
  const [ctype,setCtype]=useState<'bar'|'line'|'pie'|''>('');const [showFilters,setShowFilters]=useState(false);const [menu,setMenu]=useState(false);
