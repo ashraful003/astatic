@@ -18,7 +18,7 @@ import { ensurePatient, findAll, patchRow } from '../services/hooks.service';
 import { createSale, runAction, voidInvoicePayment } from '../services/action.service';
 import { syncVip, vipRule } from '../services/vip.service';
 import { audit } from '../services/audit.service';
-import { clinicToday } from '../services/clock';
+import { clinicNow, clinicToday } from '../services/clock';
 import type { Actor, Row } from '../services/store';
 
 const DRY = process.argv.includes('--dry');
@@ -976,9 +976,77 @@ async function main() {
     }
   }
 
+  // ── Ninth top-up (only with --only=topup9): today's end-of-day report was empty: no visit had been finished, nothing sold or
+  // paid and no register opened. The front desk opens its register; the visits already past are done and paid at the desk (one
+  // only in part) and the last of them, who never came, is a no-show; the client due now is checked in; two clients pay off
+  // older bills; package sessions are used; a package and skin-care products are sold; an online payment waits for the gateway;
+  // a double charge from an earlier day is paid back; petty cash leaves the drawer. All through the app's own actions, at the
+  // time the script runs, so every record is dated today.
+  if (ONLY.includes('topup9')) {
+    const ref = (method: string) => ['bkash', 'nagad', 'card', 'bank_transfer'].includes(method) ? code(method === 'card' ? 'CARD-' : method === 'bank_transfer' ? 'BT-' : 'TX') : '';
+    const pay = (inv: Row | null, amount: number, method: string) => amount > 0 ? act('invoices', inv, 'collect_payment', { amount, method, reference: ref(method) }) : Promise.resolve(null);
+    const totalOf = async (inv: Row | null) => inv ? Number((await fresh('invoices', inv.id))?.payload.total) || 0 : 0;
+    const made1 = async (key: string, r: any) => r?.created?.[0]?.id ? await fresh(key, r.created[0].id) : null;
+    // the register first, so the cash taken below lands in its drawer
+    const drawer = await made1('cashsessions', await pageAct('cashsessions', 'open', { register: 'Front desk 1', openingFloat: 5000 }));
+    if (drawer) count('cash register opened');
+    // today's appointments with a service: past ones are done, the last of them was missed, the one due now is in the clinic
+    const appts = (await findAll('appointments', r => String(r.payload.dateTime || '').slice(0, 10) === TODAY && ['pending', 'confirmed'].includes(r.status) && !!r.payload.service, A))
+      .sort((x, y) => String(x.payload.dateTime).localeCompare(String(y.payload.dateTime)));
+    const doneBy = clinicNow(Date.now() - 45 * 6e4), dueBy = clinicNow(Date.now() + 30 * 6e4);
+    const past = appts.filter(a => String(a.payload.dateTime) <= doneBy);
+    const missed = past.length > 1 ? past[past.length - 1] : null;
+    const visits = past.filter(a => a !== missed);
+    const nowIn = appts.filter(a => String(a.payload.dateTime) > doneBy && String(a.payload.dateTime) <= dueBy).slice(0, 1);
+    const ways: [string, number][] = [['cash', 1], ['card', 1], ['bkash', 0.5], ['nagad', 1]];
+    for (const [i, a] of visits.entries()) {
+      if (!(await act('appointments', a, 'check_in'))) continue;
+      await act('appointments', a, 'start_consultation');
+      await act('appointments', a, 'complete');
+      const inv = await made1('invoices', await act('appointments', a, 'checkout'));
+      if (!inv || !(await act('invoices', inv, 'finalize'))) continue;
+      count('visits done and billed');
+      const [method, share] = pick(ways, i);
+      if (await pay(inv, Math.round((await totalOf(inv)) * share), method)) count(share < 1 ? 'visits paid in part' : 'visits paid');
+    }
+    if (missed && await act('appointments', missed, 'no_show')) count('no-shows');
+    for (const a of nowIn) if (await act('appointments', a, 'check_in')) count('checked in now');
+    // older bills paid at the desk, first by the clients who came in today (Account collections)
+    const came = new Set([...visits, ...nowIn].map(a => String(a.payload.customer).trim().toLowerCase()));
+    const owing = (await findAll('invoices', r => ['finalized', 'partially_paid', 'overdue'].includes(r.status) && Number(r.payload.balance) > 0 && String(r.payload.issueDate || r.created_at).slice(0, 10) < TODAY, A))
+      .sort((x, y) => Number(came.has(String(y.payload.customer).trim().toLowerCase())) - Number(came.has(String(x.payload.customer).trim().toLowerCase())));
+    for (const [i, r] of owing.slice(0, 2).entries()) { const bal = Number(r.payload.balance) || 0; if (await pay(r, i === 0 ? bal : Math.round(bal / 2), i === 0 ? 'cash' : 'card')) count('older bills paid'); }
+    // package sessions used today, one each for three clients (Package redemptions)
+    const left = (p: any) => Number(p.purchased || 0) + Number(p.adjustments || 0) - Number(p.redeemed || 0) - Number(p.expired || 0) - Number(p.refunded || 0);
+    const seen = new Set<string>();
+    const use = (await findAll('customerpackages', r => r.status === 'active' && !r.payload.awaitingPayment && left(r.payload) > 0, A))
+      .filter(r => { const k = String(r.payload.customer).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 3);
+    for (const cp of use) if (await act('customerpackages', cp, 'redeem', { note: `Session used at today's visit (${cp.payload.package})` })) count('package sessions used');
+    // sold at the desk: a package paid by Nagad, and skin-care products paid in cash
+    const pk = packages.find(p => /hydrafacial/i.test(p.name)) || packages[0];
+    if (pk && await pageAct('customerpackages', 'assign', { package: pk.name, customer: P(3).name, paymentMethod: 'nagad' })) count('packages sold');
+    const retail = (await findAll('products', r => r.status === 'active' && Number(r.payload.sellingPrice) > 0 && Number(r.payload.quantity) >= 3, A))
+      .sort((x, y) => Number(/serum|sunscreen|cream|cleanser|moistur|lotion/i.test(y.payload.name)) - Number(/serum|sunscreen|cream|cleanser|moistur|lotion/i.test(x.payload.name))).slice(0, 2);
+    if (!DRY && retail.length) {
+      const sale = await createSale(A, { customer: P(8).name, lines: retail.map((g, i) => ({ kind: 'product', name: g.payload.name, quantity: i === 0 ? 2 : 1 })) }).catch((e: any) => { failed.push(`product sale: ${e.message || e}`); return null; });
+      if (sale && await act('invoices', sale, 'finalize') && await pay(sale, await totalOf(sale), 'cash')) count('product sales paid');
+    }
+    // a consultation paid online that the gateway has not confirmed yet
+    if (!DRY) {
+      const s = await createSale(A, { customer: P(11).name, lines: [{ kind: 'service', name: 'Skin Consultation' }] }).catch((e: any) => { failed.push(`online sale: ${e.message || e}`); return null; });
+      if (s && await act('invoices', s, 'finalize') && await act('invoices', s, 'collect_payment', { amount: await totalOf(s), method: 'online_gateway' })) count('online payments waiting');
+    }
+    // a consultation fee charged twice on an earlier day is paid back (Refunds, Audit corrections)
+    const twice = (await findAll('invoices', r => r.status === 'paid' && Number(r.payload.paid) >= 3000 && String(r.payload.issueDate || r.created_at).slice(0, 10) < TODAY && !(r.payload.creditNotes || []).length, A))[0] || null;
+    const back = await made1('refunds', await act('invoices', twice, 'request_refund', { amount: 1500, reason: 'Consultation fee charged twice by mistake' }));
+    if (back && await act('refunds', back, 'approve') && await act('refunds', back, 'process')) count('refunds paid back');
+    // petty cash out of the drawer
+    if (drawer && await act('cashsessions', drawer, 'cash_out', { amount: 650, reason: 'Tea and snacks for waiting clients' })) count('cash taken out');
+  }
+
   // ── VIP clients follow the clinic's own rule from the payments above; then the summary
   let vipChanged = 0;
-  if (!DRY && (run('money') || run('vip'))) vipChanged = await syncVip();
+  if (!DRY && (run('money') || run('vip') || ONLY.includes('topup9'))) vipChanged = await syncVip();
   console.log('VIP rule:', JSON.stringify(vip), DRY ? '' : `— ${vipChanged} client record(s) updated`);
   console.log('Added:', made);
   if (failed.length) { console.log(`${failed.length} step(s) did not go through:`); for (const f of failed) console.log('  -', f); }
