@@ -9,7 +9,7 @@ import {useToast} from '../ui';
 type Any=Record<string,any>;
 const lines=(v:any)=>String(v||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
 const real=(x:string)=>!/^(none|no|nil|n\/a|-)$/i.test(x.trim());
-const Shell=({label,onClose,children,width=520,head}:{label:string;onClose:()=>void;children:React.ReactNode;width?:number;head?:React.ReactNode})=>
+export const Shell=({label,onClose,children,width=520,head}:{label:string;onClose:()=>void;children:React.ReactNode;width?:number;head?:React.ReactNode})=>
  <div className='fixed inset-0 z-[90] grid place-items-center bg-slate-900/40 p-4' onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
   <div role='dialog' aria-modal='true' aria-label={label} style={{maxWidth:width}} className='max-h-[calc(92vh/var(--z))] w-full overflow-y-auto rounded-2xl bg-white shadow-2xl'>{head}{children}</div></div>;
 

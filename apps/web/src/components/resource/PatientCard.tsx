@@ -10,18 +10,19 @@ import VipBadge from '../VipBadge';
 import {useMeta} from '@/lib/meta';
 import {api} from '@/lib/api';
 import {money,fmtDate,pretty,tone} from '@/lib/format';
-import {Check,Images,Syringe} from 'lucide-react';
+import {Images,Syringe} from 'lucide-react';
 import RxModal from '../RxModal';
 import AppointmentTimeline from './AppointmentTimeline';
 import CommsPanel from './CommsPanel';
 import FinancialsPanel from './FinancialsPanel';
+import PackagesPanel from './PackagesPanel';
 import {MedicalHistoryHero,AllergyList} from './EmrExtras';
 import {AddAllergyDialog,ClientAlertsDialog,PaymentCardDialog,NewMailDialog,MergeClients} from './ClientDialogs';
 import {EditClient,CustomFieldsEditor,useCustomFields} from './ClientEdit';
 import {LeadsButton,VisibilityDialog} from './ClientAccess';
 import ConsentFormsPanel from './ConsentFormsPanel';
 import ClientImages,{useClientImages} from './ClientImages';
-import {Hero,MembershipsPanel,GiftCardsPanel,ActivitiesPanel,InsurancePanel} from './ClientExtras';
+import {MembershipsPanel,GiftCardsPanel,ActivitiesPanel,InsurancePanel} from './ClientExtras';
 import {useOrg} from '@/lib/org';
 import {useToast} from '../ui';
 
@@ -69,8 +70,7 @@ export default function PatientCard({name,id,formId,initialTab='summary',onClose
  const noted=(x:any)=>{const s=String(x??'').trim();return s!==''&&s!=='Not recorded';};
  const rxVisits=visits.filter(v=>v.meds.length||noted(v.diagnosis)||noted(v.symptoms)||noted(v.observations));
  const services=[...(d?.treatmentplans||[]),...(d?.customerpackages||[])];
- const pkgs=(d?.customerpackages||[]);const [pkgF,setPkgF]=useState<'active'|'expired'>('active');const [usage,setUsage]=useState<Any|null>(null);
- const pkgDone=(c:Any)=>['expired','completed','cancelled','refunded'].includes(c.status);
+ const pkgs=(d?.customerpackages||[]);const pkgDone=(c:Any)=>['expired','completed','cancelled','refunded'].includes(c.status);
  const p=d?.patient||{};const age=ageOf(p);const nm=String(p.name||name||'');
  const comms=d?.communications||[];const notes=d?.notes||[];
  const openInv=(i:Any)=>router.push(`/module/invoices/invoice-list?q=${encodeURIComponent(String(i.invoiceNo||''))}`);
@@ -309,16 +309,7 @@ export default function PatientCard({name,id,formId,initialTab='summary',onClose
      :tab==='services'?(!(d.treatmentplans||[]).length?<Empty text='No treatment plan yet.'/>:<div className='space-y-4'>
        {(d.treatmentplans||[]).length>0&&<div className='rounded-2xl border border-slate-100 bg-white'><h3 className='px-4 pt-4 font-semibold'>Treatment plans</h3><ul className='divide-y divide-slate-100'>{(d.treatmentplans||[]).map(t=><li key={t.id} className='flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3'><div className='min-w-[200px] flex-1'><p className='text-[14px] font-medium'>{t.procedure}</p><p className='text-[12.5px] text-muted'>{[t.doctor,t.frequency,t.followUpDate&&`follow-up ${fmtDate(t.followUpDate)}`].filter(Boolean).join(' · ')}</p></div><p className='text-[13px] tabular-nums'>{n(t.completedSessions)}/{n(t.sessions)||1} sessions</p><Chip s={t.status}/></li>)}</ul></div>}
        </div>)
-     :tab==='packages'?(d.customerpackages===null?<Empty text='Your role cannot see packages.'/>:!pkgs.length?<Hero tone='lilac' icon={Package} eyebrow='Packages' title='Bundle treatments, boost retention' sub='Group services into pre-paid courses that lock in revenue and simplify the client journey.' cta={meta.can('customerpackages','create')?'Create package':undefined} onCta={()=>goTo(`/module/packages/package-detail?new=1&prefill=${pre({customer:nm})}`)}/>:<div className='space-y-4'>
-       <div className='flex gap-2'>{(['active','expired'] as const).map(k=>{const c=pkgs.filter(x=>k==='active'?!pkgDone(x):pkgDone(x)).length;return <button key={k} type='button' onClick={()=>setPkgF(k)} className={`rounded-full px-4 py-1.5 text-[14px] font-medium capitalize ${pkgF===k?'bg-[#1976D2] text-white':'bg-white text-slate-700 hover:bg-slate-100'}`}>{k==='active'?'Active':'Finished / expired'} <span className='opacity-70'>({c})</span></button>;})}</div>
-       {(()=>{const list=pkgs.filter(x=>pkgF==='active'?!pkgDone(x):pkgDone(x));if(!list.length)return <Empty text={pkgF==='active'?'No active package.':'No finished or expired package.'}/>;
-        return <div className='grid gap-4 lg:grid-cols-2'>{list.map(c=>{const tot=n(c.purchased)+n(c.adjustments);const used=n(c.redeemed);const left=Math.max(0,tot-used-n(c.expired)-n(c.refunded));const inv=(d.invoices||[]).find(i=>i.invoiceNo===c.invoiceNo);const each=inv&&tot?n((inv.lines||[]).find((l:Any)=>l.itemType==='package'&&String(l.description).startsWith(String(c.package)))?.unitPrice??inv.total)/tot:null;
-         return <button key={c.id} type='button' onClick={()=>setUsage(c)} className='overflow-hidden rounded-2xl border border-slate-100 bg-white text-left shadow-sm transition hover:shadow-md'>
-          <div className='flex items-start justify-between gap-3 bg-[#0F2A44] px-4 py-3 text-white'><div className='flex items-center gap-3'><span className='grid h-10 w-10 place-items-center rounded-full border-2 border-white/30 text-[11px] font-semibold'>{used}/{tot}</span><div><p className='text-[11px] opacity-70'>#{String(c.invoiceNo||'')}</p><p className='text-[15px] font-semibold'>{c.package}</p></div></div><span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${c.status==='active'?'bg-[#2F9E78]':c.awaitingPayment?'bg-amber-500':'bg-slate-500'}`}>{c.awaitingPayment?'Awaiting payment':pretty(c.status)}</span></div>
-          <div className='p-4'><div className='flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-muted'><span>Sessions</span><span className='normal-case tracking-normal'>{left} remaining</span></div>
-           <div className='mt-2 flex flex-wrap gap-1.5'>{Array.from({length:Math.min(tot,12)}).map((_,i)=><span key={i} className={`grid h-6 w-6 place-items-center rounded-full border ${i<used?'border-[#2F9E78] bg-[#2F9E78] text-white':i===used&&left>0?'border-[#1E9BD7] bg-[#1E9BD7] text-white':'border-slate-300'}`}>{i<used?<Check size={12}/>:null}</span>)}{tot>12&&<span className='text-[12px] text-muted'>+{tot-12}</span>}</div>
-           <div className='mt-3 grid grid-cols-3 gap-2 text-[12.5px]'><div><p className='text-muted'>Value each</p><p className='font-medium tabular-nums'>{each!==null?money(each):'—'}</p></div><div><p className='text-muted'>Bought</p><p className='font-medium'>{fmtDate(c.purchaseDate)}</p></div><div><p className='text-muted'>Expires</p><p className='font-medium'>{fmtDate(c.expiryDate)}</p></div></div></div></button>;})}</div>;})()}
-      </div>)
+     :tab==='packages'?<PackagesPanel packages={d.customerpackages} ledger={d.packageledger} invoices={d.invoices} onChanged={load} onCreate={meta.can('customerpackages','create')?()=>goTo(`/module/packages/package-detail?new=1&prefill=${pre({customer:nm})}`):undefined}/>
      :/* financials */(d.invoices===null?<Empty text='Your role cannot see invoices.'/>:<FinancialsPanel invoices={d.invoices} payments={d.payments} patient={p} onChanged={load}/>)}
     </div>
    </section>
@@ -337,12 +328,5 @@ export default function PatientCard({name,id,formId,initialTab='summary',onClose
   {cdlg==='fields'&&p.id&&<CustomFieldsEditor patient={p} onClose={()=>setCdlg('')} onSaved={load}/>}
   {cdlg==='access'&&p.id&&<VisibilityDialog patient={p} onClose={()=>setCdlg('')} onSaved={load}/>}
   {cdlg==='mail'&&p.id&&<NewMailDialog patient={p} onClose={()=>setCdlg('')} onSent={load}/>}
-  {usage&&(()=>{const rows=(d?.packageledger||[]).filter((l:Any)=>l.customerPackage===usage.id).sort((a:Any,b:Any)=>String(a.entryDate||a.created_at).localeCompare(String(b.entryDate||b.created_at)));const tot=n(usage.purchased)+n(usage.adjustments);
-   return <div className='fixed inset-0 z-[75] grid place-items-center bg-slate-900/40 p-4' onMouseDown={e=>{if(e.target===e.currentTarget)setUsage(null);}}><div role='dialog' aria-modal='true' aria-label={`Usage history — ${usage.package}`} className='w-full max-w-[760px] overflow-hidden rounded-3xl bg-white shadow-2xl'>
-    <div className='flex items-start justify-between bg-[#0F2A44] px-5 py-4 text-white'><div><p className='text-[17px] font-semibold'>{usage.package}</p><p className='text-[12.5px] opacity-75'>#{usage.invoiceNo} · bought {fmtDate(usage.purchaseDate)} · expires {fmtDate(usage.expiryDate)}</p></div><button type='button' aria-label='Close' onClick={()=>setUsage(null)} className='grid h-8 w-8 place-items-center rounded-full bg-white/15 hover:bg-white/25'><X size={16}/></button></div>
-    <div className='p-5'><div className='mb-3 flex justify-between'><p className='font-semibold'>Usage history</p><p className='text-[13px] text-muted'>{n(usage.redeemed)} of {tot} sessions used</p></div>
-     {!rows.length?<p className='py-6 text-center text-sm text-muted'>No session movements recorded yet.</p>:<div className='overflow-x-auto'><table className='w-full min-w-[560px] text-left text-[13.5px]'><thead><tr className='text-[11px] uppercase tracking-wider text-muted'><th className='py-2'>#</th><th>Date</th><th>What happened</th><th>Sessions</th><th>Left</th><th>Reference</th><th>By</th></tr></thead>
-      <tbody>{rows.map((l:Any,i:number)=><tr key={l.id} className='border-t border-slate-100'><td className='py-2.5 text-muted'>{i+1}</td><td>{fmtDate(String(l.entryDate||l.created_at).slice(0,10))}</td><td><span className={`rounded-full px-2 py-0.5 text-[11.5px] font-medium capitalize ${l.entryType==='redeem'?'bg-green-50 text-green-700':l.entryType==='purchase'?'bg-blue-50 text-blue-700':'bg-slate-100 text-slate-700'}`}>{l.entryType==='redeem'?'Session used':pretty(String(l.entryType))}</span></td><td className='tabular-nums'>{n(l.sessions)>0?'+':''}{n(l.sessions)}</td><td className='tabular-nums'>{l.balanceAfter}</td><td className='text-[12.5px] text-muted'>{String(l.reference||'').replace(/^APT:.*/,'Appointment')}</td><td className='text-[12.5px] text-muted'>{String(l.actor||'').split('@')[0]}</td></tr>)}</tbody></table></div>}
-    </div></div></div>;})()}
  </div>;
 }
