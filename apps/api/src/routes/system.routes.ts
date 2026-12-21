@@ -9,6 +9,7 @@ import {getWarehouse,saveWarehouse} from '../services/warehouse.service';
 import {endOfDay,cashRegister} from '../services/eod.service';
 import {stockOverview,bigSpenders} from '../services/stock.service';
 import {clinicWeather} from '../services/weather.service';
+import {fromColumn} from '../sync/vault';
 const router=Router();
 router.get('/search',auth,async(req,res)=>{try{
  const q=String(req.query.q||'').trim();if(q.length<2)return res.json({hits:[]});
@@ -31,6 +32,7 @@ router.get('/audit',auth,async(req,res)=>{
  const q=`%${String(req.query.q||'')}%`;const limit=Math.min(200,Number(req.query.limit)||50),offset=((Number(req.query.page)||1)-1)*limit;
  const [c]:any=await pool.query(`SELECT COUNT(*) n FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE (a.action LIKE ? OR a.module_key LIKE ? OR u.email LIKE ?)`,[q,q,q]);
  const [rows]:any=await pool.query(`SELECT a.id,a.action,a.module_key,a.record_id,a.details,a.created_at,u.email user_email FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE (a.action LIKE ? OR a.module_key LIKE ? OR u.email LIKE ?) ORDER BY a.created_at DESC LIMIT ? OFFSET ?`,[q,q,q,limit,offset]);
+ for(const r of rows)r.details=fromColumn(r.details);
  res.json({data:rows,pagination:{total:Number(c[0].n),page:Number(req.query.page)||1,limit}});
 });
 router.get('/integrations/status',auth,async(req,res)=>{
@@ -88,7 +90,7 @@ router.get('/datahub/imports',auth,A(async req=>{
  const [rows]:any=await pool.query(`SELECT a.user_id,a.module_key,a.details,a.created_at,u.name user_name FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE a.action='IMPORT'${all?'':' AND a.user_id=?'} ORDER BY a.created_at DESC LIMIT 1000`,all?[]:[me.id]);
  const ok=new Map<string,boolean>();const out:any[]=[];const by=new Map<string,any>();
  for(const r of rows){const k0=String(r.module_key||'');if(!ok.has(k0))ok.set(k0,await can(me.role,k0,'view'));if(!ok.get(k0))continue;
-  const d=typeof r.details==='string'?JSON.parse(r.details||'{}'):(r.details||{});const k=d.batch?`${k0}:${d.batch}`:`${k0}:${r.user_id}:${new Date(r.created_at).toISOString()}`;
+  const d=fromColumn(r.details);const k=d.batch?`${k0}:${d.batch}`:`${k0}:${r.user_id}:${new Date(r.created_at).toISOString()}`;
   let g=by.get(k);if(!g){g={id:k,object:k0,label:resourceByKey(k0)?.label||k0,file:d.file||'',created:0,skipped:0,failed:0,by:r.user_name||'',at:r.created_at};by.set(k,g);out.push(g);}
   g.created+=Number(d.created)||0;g.skipped+=Number(d.skipped)||0;g.failed+=Number(d.failed)||0;}
  return out.slice(0,Math.min(200,Number(req.query.limit)||50));

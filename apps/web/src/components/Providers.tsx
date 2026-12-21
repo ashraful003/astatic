@@ -1,4 +1,4 @@
-'use client';import {useLayoutEffect} from 'react';import {AuthProvider,useAuth} from './AuthProvider';import {MetaProvider} from '@/lib/meta';import {ToastProvider} from './ui';import {applyZoom,isTouch,zoomFor,type UiScale} from '@/lib/zoom';
+'use client';import {useLayoutEffect} from 'react';import {AuthProvider,useAuth} from './AuthProvider';import {MetaProvider} from '@/lib/meta';import {ToastProvider} from './ui';import {SyncProvider} from './SyncStatus';import {applyZoom,isTouch,zoomFor,type UiScale} from '@/lib/zoom';
 // keeps the display size (lib/zoom.ts) in step with the screen (width, touch or mouse) and the user's choice;
 // turning a phone or tablet fires resize too; a 2-in-1 switching between tablet and laptop mode fires the
 // pointer media query
@@ -11,4 +11,4 @@ function DisplaySize(){
  },[pref]);
  return null;
 }
-export default function Providers({children}:{children:React.ReactNode}){return <AuthProvider><DisplaySize/><MetaProvider><ToastProvider>{children}</ToastProvider></MetaProvider></AuthProvider>}
+export default function Providers({children}:{children:React.ReactNode}){return <AuthProvider><DisplaySize/><MetaProvider><ToastProvider><SyncProvider>{children}</SyncProvider></ToastProvider></MetaProvider></AuthProvider>}

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';import {pool} from '../db/pool';import {REVOKED_TOKENS_SQL} from '../db/migrate';import {permCtx} from '../services/permissions';
+import {txStore} from '../db/tx';import {deviceRefusal,sessionTooOld} from '../sync/policy';import {state as node} from '../sync/state';
 
 export const SECRET=()=>process.env.JWT_SECRET||'dev-only-secret';
 export const COOKIE='revere_session';
@@ -34,6 +35,7 @@ type Seen={at:number;ok:boolean;role:string;epoch:number;must:boolean;mfaNeeded:
 const mfaRoles=()=>String(process.env.REQUIRE_MFA_ROLES||'').split(',').map(x=>x.trim()).filter(Boolean);
 const seen=new Map<string,Seen>();
 export const forgetUser=(id:string)=>seen.delete(id);
+export const forgetAll=()=>seen.clear();
 const MUST_CHANGE_OK=['/auth/me','/auth/change-password','/auth/logout','/auth/mfa'];
 
 export function auth(req:Request,res:Response,next:NextFunction){
@@ -46,13 +48,18 @@ export function auth(req:Request,res:Response,next:NextFunction){
  if(u.jti&&revoked.has(u.jti))return res.status(401).json({message:'You have been signed out. Please sign in again.'});
  if(!bearer&&cookie&&!['GET','HEAD','OPTIONS'].includes(req.method)&&req.get('x-requested-with')!=='revere')return res.status(403).json({message:'Request blocked (missing browser check).'});
  if(process.env.NODE_ENV==='test'){req.user=u;return permCtx.run({userId:String(u.id)},next);}
+ // a clinic computer that syncs: removed by an admin, too long without the host, or the clinic's data still arriving
+ const no=deviceRefusal();if(no)return res.status(401).json({message:no,deviceLocked:true});
+ if(node.phase==='fill')return res.status(401).json({message:'This computer is still receiving the clinic’s data from the host server.',filling:true});
+ if(sessionTooOld(Number(u.iat)||0))return res.status(401).json({message:'Your session has ended because this computer is offline. Please sign in again.'});
  const apply=(s:Seen)=>{
   if(!s.ok)return res.status(401).json({message:'Your access has been switched off. Please contact the clinic admin.'});
   if(Number(u.v||0)!==s.epoch)return res.status(401).json({message:'Your password was changed or you were signed out everywhere. Please sign in again.'});
   const allowed=MUST_CHANGE_OK.some(p=>req.originalUrl.replace('/api','').startsWith(p));
   if(s.must&&!allowed)return res.status(403).json({message:'Please choose a new password before you continue.',mustChangePassword:true});
   if(s.mfaNeeded&&!allowed)return res.status(403).json({message:'Please turn on two-step sign-in before you continue.',mfaSetupRequired:true});
-  req.user={...u,role:s.role,jti:u.jti,exp:u.exp};return permCtx.run({userId:String(u.id)},next);
+  req.user={...u,role:s.role,jti:u.jti,exp:u.exp};
+  const tx=txStore.getStore();if(tx&&!tx.done)tx.actor={id:String(u.id),name:u.name,email:u.email,role:s.role};return permCtx.run({userId:String(u.id)},next);
  };
  const c=seen.get(u.id);
  if(c&&Date.now()-c.at<10000)return apply(c);

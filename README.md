@@ -73,6 +73,11 @@ Frontend: http://localhost:3000
 API: http://localhost:4000/api
 Health: http://localhost:4000/api/system/health
 
+On a clinic computer use **Start REVERE.cmd** (after `npm run build`): it starts MySQL, the API and the web app and keeps them running.
+
+## Working offline and sync
+Every computer has its own copy of the data and goes on without internet; changes are exchanged with a host server in the background. Setup, rules, security, backups and tests: `docs/OFFLINE-SYNC.md`.
+
 ## Social Media Integration (Meta)
 Module **Social Media Integration** + **Communication Center → Unified Inbox** bring Facebook Lead Ads, Messenger, Instagram DM and WhatsApp (Cloud API) into the CRM through one engine.
 - Public webhooks: `GET/POST /api/webhooks/{facebook|messenger|instagram|whatsapp}` (Meta verification via `hub.challenge`; every POST must carry a valid `X-Hub-Signature-256`, so `META_APP_SECRET` is required; events are de-duplicated and logged in *Webhook Events*).

@@ -12,6 +12,9 @@ export async function ensureAuthColumns(){
  const [cols]:any=await pool.query("SELECT COLUMN_NAME c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users'");
  const have=new Set(cols.map((x:any)=>x.c));
  for(const [name,def] of want)if(!have.has(name))await pool.query(`ALTER TABLE users ADD COLUMN ${name} ${def}`);
+ // a locked two-step secret is longer than the plain one
+ const [w]:any=await pool.query("SELECT CHARACTER_MAXIMUM_LENGTH n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='mfa_secret'");
+ if(Number(w[0]?.n)<200)await pool.query('ALTER TABLE users MODIFY mfa_secret VARCHAR(200) NULL');
  if(process.env.NODE_ENV==='production'){
   const bcrypt=(await import('bcryptjs')).default;const [rows]:any=await pool.query("SELECT id,email,password_hash FROM users WHERE email IN ('admin@revere.local','nusrat.jahan@revere.local','dr.tareq.hasan@revere.local')");
   for(const r of rows)if(await bcrypt.compare('Revere@12345',r.password_hash)||await bcrypt.compare('Nusrat@2026',r.password_hash)||await bcrypt.compare('Doctor@2026',r.password_hash)){await pool.query('UPDATE users SET must_change_password=1 WHERE id=?',[r.id]);console.warn(`[security] ${r.email} still has the published demo password — it must be changed at next sign-in.`);}

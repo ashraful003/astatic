@@ -2,6 +2,7 @@
 import {Router,Request} from 'express';import bcrypt from 'bcryptjs';import jwt from 'jsonwebtoken';import {randomUUID} from 'crypto';
 import {pool} from '../db/pool';import {auth,SECRET,sessionCookie,clearCookie,revokeToken,forgetUser,parseCookies,COOKIE} from '../middleware/auth';
 import {newSecret,verifyTotp,otpauthUrl} from '../services/totp';import {audit} from '../services/audit.service';
+import {trackUser} from '../sync/capture';import {fromColumn,lockText,openText} from '../sync/vault';import {deviceRefusal} from '../sync/policy';import {state as node} from '../sync/state';
 const router=Router();
 const DUMMY_HASH=bcrypt.hashSync('not-a-real-password',12);
 const KNOWN_DEMO=['Revere@12345','Nusrat@2026','Doctor@2026'];
@@ -15,6 +16,8 @@ const shape=(u:any)=>({preferences:prefs(u.preferences),id:u.id,name:u.name,emai
 router.post('/login',async(req,res)=>{
  const {email,password,code}=req.body||{};
  if(!email||!password)return res.status(400).json({message:'Email and password are required'});
+ if(node.phase==='fill')return res.status(503).json({message:'This computer is still receiving the clinic’s data from the host server. Please wait a moment.',filling:true});
+ const no=deviceRefusal();if(no)return res.status(403).json({message:no,deviceLocked:true});
  let user:any;
  if(process.env.NODE_ENV==='test'){
   if(email!=='admin@revere.local'||password!=='Revere@12345')return res.status(401).json({message:'Invalid credentials'});
@@ -25,7 +28,7 @@ router.post('/login',async(req,res)=>{
   if(!(await bcrypt.compare(String(password),user.password_hash))){await log(user.id,'LOGIN_FAIL',user.email,req,{why:'wrong password'});return res.status(401).json({message:'Invalid credentials'});}
   if(user.mfa_enabled){
    if(!code)return res.status(401).json({message:'Enter the 6-digit code from your authenticator app.',mfaRequired:true});
-   if(!verifyTotp(user.mfa_secret,String(code))){await log(user.id,'LOGIN_FAIL',user.email,req,{why:'wrong two-step code'});return res.status(401).json({message:'That code is not correct. Wait for the next one and try again.',mfaRequired:true});}
+   if(!verifyTotp(openText(user.mfa_secret),String(code))){await log(user.id,'LOGIN_FAIL',user.email,req,{why:'wrong two-step code'});return res.status(401).json({message:'That code is not correct. Wait for the next one and try again.',mfaRequired:true});}
   }
   await pool.query('UPDATE users SET last_login=NOW() WHERE id=?',[user.id]);
   await log(user.id,'LOGIN_OK',user.email,req);
@@ -40,8 +43,9 @@ router.get('/profile',auth,async(req,res)=>{try{
  if(process.env.NODE_ENV==='test')return res.json({account:req.user,staff:null});
  const [rows]:any=await pool.query('SELECT u.id,u.name,u.email,u.role,u.status,u.last_login,u.created_at,u.mfa_enabled,b.name branch FROM users u LEFT JOIN branches b ON b.id=u.branch_id WHERE u.id=?',[req.user!.id]);
  const u=rows[0];if(!u)return res.status(404).json({message:'Account not found'});
- const [st]:any=await pool.query("SELECT payload,status FROM resource_records WHERE module_key='staff' AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.email')))=? LIMIT 1",[String(u.email).toLowerCase()]);
- let staff:any=null;if(st[0]){const p=typeof st[0].payload==='string'?JSON.parse(st[0].payload):st[0].payload;staff={status:st[0].status,branch:p.branch||null};for(const k of STAFF_FIELDS)if(p[k]!==undefined&&p[k]!=='')staff[k]=p[k];}
+ const [all]:any=await pool.query("SELECT payload,status FROM resource_records WHERE module_key='staff'");
+ const st=all.map((r:any)=>({status:r.status,payload:fromColumn(r.payload)})).filter((r:any)=>String(r.payload.email||'').toLowerCase()===String(u.email).toLowerCase());
+ let staff:any=null;if(st[0]){const p=st[0].payload;staff={status:st[0].status,branch:p.branch||null};for(const k of STAFF_FIELDS)if(p[k]!==undefined&&p[k]!=='')staff[k]=p[k];}
  res.json({account:{id:u.id,name:u.name,email:u.email,role:u.role,status:u.status,branch:u.branch,lastLogin:u.last_login,createdAt:u.created_at,mfaEnabled:!!u.mfa_enabled},staff});
 }catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load your profile'});}});
 
@@ -73,7 +77,7 @@ router.put('/preferences',auth,async(req,res)=>{try{
  for(const [k,v] of Object.entries(body)){if(!PREF_KEYS[k]||!PREF_KEYS[k](v))return res.status(400).json({message:`Invalid preference: ${k}`});patch[k]=v;}
  if(process.env.NODE_ENV==='test')return res.json({preferences:patch});
  const [rows]:any=await pool.query('SELECT preferences FROM users WHERE id=?',[req.user!.id]);if(!rows[0])return res.status(404).json({message:'User not found'});
- const next={...prefs(rows[0].preferences),...patch};await pool.query('UPDATE users SET preferences=? WHERE id=?',[JSON.stringify(next),req.user!.id]);
+ const next={...prefs(rows[0].preferences),...patch};await trackUser({id:req.user!.id});await pool.query('UPDATE users SET preferences=? WHERE id=?',[JSON.stringify(next),req.user!.id]);
  res.json({preferences:next});
 }catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not save your preferences'});}});
 
@@ -100,6 +104,7 @@ router.post('/change-password',auth,async(req,res)=>{
  const [rows]:any=await pool.query('SELECT * FROM users WHERE id=? AND status="active"',[req.user!.id]);const u=rows[0];
  if(!u||!(await bcrypt.compare(current,u.password_hash)))return res.status(403).json({message:'Your current password is not correct'});
  if(next.toLowerCase().includes(String(u.email).split('@')[0].toLowerCase()))return res.status(400).json({message:'Do not use your email name inside the password'});
+ await trackUser({id:u.id});
  await pool.query('UPDATE users SET password_hash=?,token_epoch=token_epoch+1,must_change_password=0 WHERE id=?',[await bcrypt.hash(next,12),u.id]);
  forgetUser(u.id);await log(u.id,'PASSWORD_CHANGE',u.email,req);
  const [fresh]:any=await pool.query('SELECT * FROM users WHERE id=?',[u.id]);res.setHeader('Set-Cookie',sessionCookie(issue(fresh[0])));
@@ -110,14 +115,14 @@ router.post('/mfa/setup',auth,async(req,res)=>{
  if(process.env.NODE_ENV==='test')return res.status(400).json({message:'Not available in demo mode'});
  const [rows]:any=await pool.query('SELECT email,mfa_enabled FROM users WHERE id=?',[req.user!.id]);const u=rows[0];if(!u)return res.status(404).json({message:'Account not found'});
  if(u.mfa_enabled)return res.status(409).json({message:'Two-step sign-in is already on. Turn it off first to set it up again.'});
- const secret=newSecret();await pool.query('UPDATE users SET mfa_secret=?,mfa_enabled=0 WHERE id=?',[secret,req.user!.id]);
+ const secret=newSecret();await trackUser({id:req.user!.id});await pool.query('UPDATE users SET mfa_secret=?,mfa_enabled=0 WHERE id=?',[lockText(secret),req.user!.id]);
  res.json({secret,otpauth:otpauthUrl(secret,u.email)});
 });
 router.post('/mfa/enable',auth,async(req,res)=>{
  const [rows]:any=await pool.query('SELECT email,mfa_secret,mfa_enabled FROM users WHERE id=?',[req.user!.id]);const u=rows[0];
  if(!u?.mfa_secret)return res.status(400).json({message:'Start the setup first.'});
- if(!verifyTotp(u.mfa_secret,String(req.body?.code||'')))return res.status(400).json({message:'That code is not correct. Check the code in your app and try again.'});
- await pool.query('UPDATE users SET mfa_enabled=1,token_epoch=token_epoch+1 WHERE id=?',[req.user!.id]);forgetUser(req.user!.id);
+ if(!verifyTotp(openText(u.mfa_secret),String(req.body?.code||'')))return res.status(400).json({message:'That code is not correct. Check the code in your app and try again.'});
+ await trackUser({id:req.user!.id});await pool.query('UPDATE users SET mfa_enabled=1,token_epoch=token_epoch+1 WHERE id=?',[req.user!.id]);forgetUser(req.user!.id);
  await log(req.user!.id,'MFA_ENABLED',u.email,req);
  const [fresh]:any=await pool.query('SELECT * FROM users WHERE id=?',[req.user!.id]);res.setHeader('Set-Cookie',sessionCookie(issue(fresh[0])));
  res.json({ok:true,message:'Two-step sign-in is on.'});
@@ -126,8 +131,8 @@ router.post('/mfa/disable',auth,async(req,res)=>{
  const [rows]:any=await pool.query('SELECT * FROM users WHERE id=?',[req.user!.id]);const u=rows[0];
  if(!u?.mfa_enabled)return res.status(400).json({message:'Two-step sign-in is not on.'});
  if(String(process.env.REQUIRE_MFA_ROLES||'').split(',').map(x=>x.trim()).includes(u.role))return res.status(403).json({message:'Your role must keep two-step sign-in on.'});
- if(!(await bcrypt.compare(String(req.body?.password||''),u.password_hash))||!verifyTotp(u.mfa_secret,String(req.body?.code||'')))return res.status(403).json({message:'Your password or code is not correct.'});
- await pool.query('UPDATE users SET mfa_enabled=0,mfa_secret=NULL WHERE id=?',[u.id]);forgetUser(u.id);await log(u.id,'MFA_DISABLED',u.email,req);
+ if(!(await bcrypt.compare(String(req.body?.password||''),u.password_hash))||!verifyTotp(openText(u.mfa_secret),String(req.body?.code||'')))return res.status(403).json({message:'Your password or code is not correct.'});
+ await trackUser({id:u.id});await pool.query('UPDATE users SET mfa_enabled=0,mfa_secret=NULL WHERE id=?',[u.id]);forgetUser(u.id);await log(u.id,'MFA_DISABLED',u.email,req);
  res.json({ok:true,message:'Two-step sign-in is off.'});
 });
 export default router;

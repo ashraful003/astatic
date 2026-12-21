@@ -1,4 +1,4 @@
-import {randomBytes} from 'crypto';
+import {randomBytes,randomUUID} from 'crypto';
 import {checkFile,checkUploads} from './uploads';
 import {clinicToday,clinicNow} from './clock';
 import jwt from 'jsonwebtoken';
@@ -8,6 +8,8 @@ import {ActionDef} from '../modules/registry';
 import {getOrg} from './orgsettings';
 import {smsNote} from './hooks.service';
 import {pool} from '../db/pool';
+import {itemTx} from '../db/tx';
+import {trackUser,trackNewUser} from '../sync/capture';
 import {audit} from './audit.service';
 import {Actor,Row,loadAll,loadOne,saveRow} from './store';
 import {HttpError,res,validate,normalizePhone,normalizeEmail,today,nowIso,money,maskRow} from './record.service';
@@ -33,6 +35,7 @@ async function syncUser(email:string,patch:{status?:string;role?:string;branchNa
  if(patch.resetMfa){sets.push('mfa_enabled=0','mfa_secret=NULL','token_epoch=token_epoch+1');}
  if(patch.branchName){const [b]:any=await pool.query('SELECT id FROM branches WHERE name=? OR code=? LIMIT 1',[patch.branchName,patch.branchName]);if(b[0]){sets.push('branch_id=?');vals.push(b[0].id);}}
  if(!sets.length)return false;
+ await trackUser({email});
  const [r]:any=await pool.query(`UPDATE users SET ${sets.join(',')} WHERE email=?`,[...vals,email]);return r.affectedRows>0;
 }
 const contactOf=async(name:string,channel:string)=>{
@@ -928,7 +931,8 @@ H['users.invite']=async({input,actor})=>{
  const given=String(input.password||'').trim();if(given&&given.length<8)throw new HttpError(400,'Password must be at least 8 characters');const pw=given||tempPassword();
  if(!inTest()){const [b]:any=await pool.query('SELECT id FROM branches WHERE name=? OR code=? LIMIT 1',[input.branch||'',input.branch||'']);const [e]:any=await pool.query('SELECT id FROM users WHERE email=?',[email]);
   if(e.length)throw new HttpError(409,'A login account with this email already exists');
-  await pool.query('INSERT INTO users(id,name,email,password_hash,role,branch_id,must_change_password) VALUES(UUID(),?,?,?,?,?,1)',[input.name,email,await bcrypt.hash(pw,12),input.role,b[0]?.id||actor.branchId||null]);}
+  const uid=randomUUID();trackNewUser(uid);
+  await pool.query('INSERT INTO users(id,name,email,password_hash,role,branch_id,must_change_password) VALUES(?,?,?,?,?,?,1)',[uid,input.name,email,await bcrypt.hash(pw,12),input.role,b[0]?.id||actor.branchId||null]);}
  const u=await sys('users',{name:input.name,email,role:input.role,branch:input.branch||'',mfaEnabled:false},'invited',actor);
  const created=[link(u)];
  if(input.role==='call_center_agent'&&!(await find('staff',r=>same(r.payload.name,input.name)))){const st=await sys('staff',{name:input.name,email,designation:'Call Center Agent',role:'call_center_agent',accessRole:'call_center_agent',branch:input.branch||'',consultationMinutes:0,services:[]},'active',actor);created.push(link(st));}
@@ -1047,7 +1051,7 @@ export async function runAction(key:string,id:string|null,actionKey:string,raw:a
 }
 export async function bulkAction(key:string,ids:string[],actionKey:string,raw:any,actor:Actor){
  const results:{id:string;ok:boolean;message:string}[]=[];
- for(const id of ids.slice(0,200)){try{const r=await runAction(key,id,actionKey,raw,actor);results.push({id,ok:true,message:r.message});}catch(e:any){results.push({id,ok:false,message:e.message});}}
+ for(const id of ids.slice(0,200)){try{const r=await itemTx({m:key,id,a:actionKey},()=>runAction(key,id,actionKey,raw,actor));results.push({id,ok:true,message:r.message});}catch(e:any){results.push({id,ok:false,message:e.message});}}
  return {ok:results.filter(r=>r.ok).length,failed:results.filter(r=>!r.ok).length,results};
 }
 

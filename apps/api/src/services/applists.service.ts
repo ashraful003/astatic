@@ -38,6 +38,7 @@ export const DEFAULT_LISTS:Record<string,any>={
 const PUBLIC=['loginModes'];
 const KEY=(n:string)=>`list.${n}`;
 let cache:{at:number;lists:Record<string,any>}|null=null;
+export const forgetLists=()=>{cache=null;};
 
 export async function getLists():Promise<Record<string,any>>{
  if(cache&&Date.now()-cache.at<15000)return cache.lists;

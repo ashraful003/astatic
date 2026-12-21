@@ -13,6 +13,7 @@ import {find,findAll,patchRow,SYSTEM,ACTIVE_APPT} from '../services/hooks.servic
 import {loadOne,saveRow,loadAll,insertRow,removeRow} from '../services/store';
 import {audit} from '../services/audit.service';
 import {pool} from '../db/pool';
+import {itemTx} from '../db/tx';
 import {ensureRxTerms} from '../services/rxterms';
 import {getOrg} from '../services/orgsettings';
 import {sendMessage,smsNote} from '../services/hooks.service';
@@ -390,7 +391,7 @@ router.post('/:key/import',wrap(async(req,res)=>{
  const known=(key==='customers'||key==='patients')?(await allRecords(key,req.user!)).filter(x=>x.status!=='merged'&&x.status!=='archived'):[];
  const seen=new Set<string>();for(const x of known){const ph=normalizePhone(x.payload.phone),em=normalizeEmail(x.payload.email);if(ph)seen.add('p:'+ph);if(em)seen.add('e:'+em);}
  for(const r of valid){try{if(known.length||key==='customers'||key==='patients'){const ph=normalizePhone(r.phone),em=normalizeEmail(r.email);if((ph&&seen.has('p:'+ph))||(em&&seen.has('e:'+em)))throw new HttpError(409,`${r.name||'This person'} is already on file (same ${ph&&seen.has('p:'+ph)?'phone':'email'}), so the row was skipped.`);if(ph)seen.add('p:'+ph);if(em)seen.add('e:'+em);}
-  const c=await createRecord(key,{...r,status:r.status},req.user!);created++;if(c.warnings?.length&&warnings.length<20)warnings.push(`${r[def.titleField]||''}: ${c.warnings[0]}`);}catch(e:any){if(e.status===409)skipped++;errors.push({row:valid.indexOf(r)+2,message:e.message});}}
+  const c=await itemTx(null,()=>createRecord(key,{...r,status:r.status},req.user!));created++;if(c.warnings?.length&&warnings.length<20)warnings.push(`${r[def.titleField]||''}: ${c.warnings[0]}`);}catch(e:any){if(e.status===409)skipped++;errors.push({row:valid.indexOf(r)+2,message:e.message});}}
  await audit(req.user!.id,req.user!.branchId,'IMPORT',key,null,{created,failed:errors.length-skipped,skipped,file:String(req.body?.file||'').slice(0,160),batch:String(req.body?.batch||'').slice(0,40)});
  res.json({created,failed:errors.length,skipped,errors:errors.slice(0,50),warnings});
 }));

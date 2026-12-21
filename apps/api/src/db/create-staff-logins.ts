@@ -5,6 +5,8 @@ import bcrypt from 'bcryptjs';
 import {randomUUID,randomInt} from 'crypto';
 import {pool} from './pool';
 import {ROLES} from '../modules/registry';
+import {ensureSyncTables,loadState,state} from '../sync/state';
+import {fromColumn} from '../sync/vault';
 
 const DEMO:Record<string,string>={'nusrat.jahan@revere.local':'Nusrat@2026','dr.tareq.hasan@revere.local':'Doctor@2026'};
 const WORDS=['Amber','Cedar','Coral','Delta','Ember','Falcon','Harbor','Indigo','Jasmine','Lotus','Maple','Orchid','Pearl','River','Saffron','Tiger'];
@@ -15,13 +17,16 @@ const newPassword=()=>`${WORDS[randomInt(WORDS.length)]}-${WORDS[randomInt(WORDS
 const onlyArg=(()=>{const i=process.argv.indexOf('--only');const v=i>=0?process.argv[i+1]:process.argv.find(a=>a.startsWith('--only='))?.slice(7);return new Set(String(v||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean));})();
 
 async function main(){
+ await ensureSyncTables();await loadState();
+ // with a host server, sign-ins go to every computer: that only happens for the ones made in the app
+ if(state.role!=='off')throw new Error('This computer syncs. Please add sign-ins in the app, on Users, while the host server is reachable.');
  const [staff]:any=await pool.query("SELECT payload FROM resource_records WHERE module_key='staff' AND status='active'");
  const [branches]:any=await pool.query('SELECT id,name FROM branches');
  const [users]:any=await pool.query('SELECT LOWER(email) email FROM users');
  const have=new Set(users.map((u:any)=>u.email));
  const created:{name:string;email:string;role:string;password:string}[]=[];const skipped:string[]=[];
  for(const r of staff){
-  const p=typeof r.payload==='string'?JSON.parse(r.payload):r.payload;
+  const p=fromColumn(r.payload);
   const email=String(p.email||'').trim().toLowerCase();const role=String(p.role||'');const name=String(p.name||'').trim();
   if(onlyArg.size&&!onlyArg.has(email)&&!onlyArg.has(role.toLowerCase()))continue;
   if(!email||!name){skipped.push(`${name||'(no name)'}: no email`);continue;}

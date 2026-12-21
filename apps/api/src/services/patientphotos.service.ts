@@ -12,6 +12,8 @@ import {Actor,Row,loadOne,insertRow} from './store';
 import {HttpError,nowIso} from './record.service';
 import {findAll,patchRow,sys} from './hooks.service';
 import {can} from './permissions';
+import {locking,sealBytes,unsealBytes} from '../sync/vault';
+import {trackFile} from '../sync/capture';
 
 export const MAX_PHOTO_BYTES=15*1024*1024;
 const EXT={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'} as const;
@@ -99,12 +101,12 @@ export async function savePatientPhoto(actor:Actor,patientId:string,buf:unknown,
  const said=lc(declared.split(';')[0]);if(said&&said!=='application/octet-stream'&&said!==type)throw new HttpError(400,'The picture does not match its file type.');
  const ext=EXT[type];const stored=`${/^[A-Za-z0-9-]{1,64}$/.test(pt.id)?pt.id:'other'}/${randomUUID()}.${ext}`;
  const full=storedPath(stored);if(!full)throw new HttpError(500,'The picture could not be stored.');
- await fs.mkdir(path.dirname(full),{recursive:true});await fs.writeFile(full,buf,{flag:'wx'});
+ await fs.mkdir(path.dirname(full),{recursive:true});await fs.writeFile(full,locking()?sealBytes(buf):buf,{flag:'wx'});
  const payload={patient:String(pt.payload.name||''),patientId:pt.id,fileName:fileNameOf(meta.fileName,ext),kind:'photo',
   category:PHOTO_CATEGORIES.find(c=>lc(c)===lc(meta.category))||'',treatment:clean(meta.treatment,120),note:clean(meta.note,500),
   sizeKb:Math.max(1,Math.round(buf.length/1024)),mimeType:type,uploadedBy:who(actor),uploadedById:actor.id,source:meta.source==='camera'?'camera':'upload',stored};
  let row:Row;
- try{row=await insertRow('patientfiles',payload,'active',{...actor,branchId:pt.branch_id});}
+ try{row=await insertRow('patientfiles',payload,'active',{...actor,branchId:pt.branch_id});trackFile(stored,row.id);}
  catch(e){await fs.unlink(full).catch(()=>{});throw e;}
  await patchRow(pt,{},actor,['Photo added',[payload.category,payload.treatment,payload.fileName].filter(Boolean).join(' · ')]).catch(()=>{});
  return shape(row);
@@ -117,7 +119,10 @@ export async function readPatientPhoto(actor:Actor,id:string){
  if(!row||row.payload.kind!=='photo'||row.status==='archived')throw new HttpError(404,'Image not found');
  const p=row.payload;const full=storedPath(p.stored);
  if(full){
-  const data=await fs.readFile(full).catch(()=>null);if(!data)throw new HttpError(404,'The picture is missing on the server.');
+  let data=await fs.readFile(full).then(b=>unsealBytes(b),()=>null);
+  // added on another computer and not copied here yet: ask the host for it now
+  if(!data)data=await (await import('../sync/device')).fetchFile(String(p.stored));
+  if(!data)throw new HttpError(404,'This picture has not reached this computer yet. It comes when the computer is online.');
   const type=imageTypeOf(data);if(!type)throw new HttpError(404,'Image not found');
   return {data,type:type as string,fileName:String(p.fileName||'photo')};
  }

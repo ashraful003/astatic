@@ -15,7 +15,12 @@
     "db:staff-logins": "tsx src/db/create-staff-logins.ts",
     "db:seed:100": "tsx src/db/seed-100.ts",
     "db:seed:marketing": "tsx src/db/seed-marketing.ts",
-    "db:seed:min10": "tsx src/db/seed-min10.ts"
+    "db:seed:min10": "tsx src/db/seed-min10.ts",
+    "test:sync": "node test/sync-all.mjs",
+    "host:init": "tsx src/db/host-init.ts",
+    "db:backup": "tsx src/db/backup.ts",
+    "db:restore": "tsx src/db/restore.ts",
+    "db:key": "tsx src/db/data-key.ts"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';import {usePathname,useRouter,useSearchParams} from 'next/navigation';import React,{Suspense,useEffect,useMemo,useState} from 'react';import {useAuth} from './AuthProvider';import {apiBase} from '@/lib/api';import {useOrg} from '@/lib/org';import {useMeta} from '@/lib/meta';import {api} from '@/lib/api';import {useToast,Modal} from './ui';import {DEVICE_NAME,deviceOf,isTouch,rectOf,viewport,zoomFor,type UiScale} from '@/lib/zoom';
+import Link from 'next/link';import {usePathname,useRouter,useSearchParams} from 'next/navigation';import React,{Suspense,useEffect,useMemo,useState} from 'react';import {useAuth} from './AuthProvider';import {apiBase} from '@/lib/api';import {useOrg} from '@/lib/org';import {useMeta} from '@/lib/meta';import {api} from '@/lib/api';import {useToast,Modal} from './ui';import {SyncBadge} from './SyncStatus';import {DEVICE_NAME,deviceOf,isTouch,rectOf,viewport,zoomFor,type UiScale} from '@/lib/zoom';
 import {Monitor,Contact,Target,ChartColumnBig,UsersRound,ShoppingCart,Search,Bell,Menu,X,ChevronDown,ChevronLeft,Circle,LogOut,UserRound,LayoutDashboard,ListChecks,Stethoscope,BarChart3,Boxes,BriefcaseMedical,Building2,CalendarCheck,CalendarDays,ClipboardList,HeartPulse,Package,Receipt,Settings,ShieldCheck,Sparkles,Users,ClipboardPen,PanelLeftClose,Megaphone,Wallet,House,Inbox,ChevronRight,CircleHelp,CalendarPlus,UserPlus,Plus,BriefcaseBusiness,FlaskConical,Mail,Pill,CreditCard,Syringe,Share2,Video,PenLine,Globe,FileText,Pencil,Pin,PinOff,Check,LayoutGrid,ReceiptText} from 'lucide-react';
 // the prescription symbol: a bold "Rx"
 const RxIcon=({size=17}:{size?:number})=><svg width={size} height={size} viewBox='0 0 24 24' fill='none' aria-hidden='true'><text x='12' y='17' textAnchor='middle' fontSize='15' fontWeight='700' fill='currentColor' fontFamily='ui-serif, Georgia, serif' fontStyle='italic'>Rx</text></svg>;
@@ -154,7 +154,7 @@ function CreateMenu(){
   ['Activity','/activities?create=1',ListChecks,meta.can('tasks','create')]];
  const shown=rows.filter(r=>r[3]);if(!shown.length)return null;
  return <div ref={ref} className='relative'>
-  <button type='button' aria-haspopup='menu' aria-expanded={open} onClick={()=>setOpen(o=>!o)} className={`inline-flex h-11 items-center gap-2 rounded-xl border px-4 text-[15px] font-semibold text-[#1976D2] transition ${open?'border-[#1976D2]/40 bg-[#F3F8FE]':'border-slate-200 bg-white hover:border-[#1976D2]/40 hover:bg-[#F3F8FE]'}`}><span className='grid h-[22px] w-[22px] place-items-center rounded-full bg-[#1976D2] text-white'><Plus size={14} strokeWidth={3}/></span>Create</button>
+  <button type='button' aria-haspopup='menu' aria-expanded={open} onClick={()=>setOpen(o=>!o)} className={`inline-flex h-11 items-center gap-2 rounded-xl border px-3 text-[15px] sm:px-4 font-semibold text-[#1976D2] transition ${open?'border-[#1976D2]/40 bg-[#F3F8FE]':'border-slate-200 bg-white hover:border-[#1976D2]/40 hover:bg-[#F3F8FE]'}`}><span className='grid h-[22px] w-[22px] place-items-center rounded-full bg-[#1976D2] text-white'><Plus size={14} strokeWidth={3}/></span>Create</button>
   {open&&<div role='menu' className='absolute right-0 z-50 mt-2 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl'>{shown.map(([label,href,I])=><Link key={label} role='menuitem' href={href} onClick={()=>setOpen(false)} className='flex items-center gap-2.5 px-4 py-2 text-[14px] text-slate-700 hover:bg-slate-50'><span className='text-slate-500'><I size={16}/></span>{label}</Link>)}</div>}
  </div>;
 }
@@ -313,7 +313,7 @@ export default function Shell({children,title}:{children:React.ReactNode;title:s
     <button className='rounded-lg p-2 text-slate-600 hover:bg-slate-100 xl:hidden' aria-label='Open menu' onClick={()=>setDrawer(true)}><Menu size={20}/></button>
     <Link href='/dashboard' className='flex shrink-0 items-center gap-2.5' aria-label={`${orgName} home`}>{logo}<span className='hidden text-[22px] font-semibold tracking-tight text-slate-900 sm:block'>{words[0]}</span></Link>
     <div className='mx-auto flex min-w-0 flex-1 justify-center'><GlobalSearch/></div>
-    <div className='flex shrink-0 items-center gap-1'><ConnectionBanner/><CreateMenu/>
+    <div className='flex shrink-0 items-center gap-1'><ConnectionBanner/><SyncBadge/><CreateMenu/>
      <span className='ml-2 hidden items-center gap-1 sm:flex'>{can('appointments','view')&&<Link href={CAL} aria-label='Calendar' title='Calendar' className={quick}><CalendarDays size={21} strokeWidth={1.7}/></Link>}
       {can('invoices','view')&&<Link href='/money' aria-label='Money' title='Money' className={quick}><ReceiptText size={21} strokeWidth={1.7}/></Link>}</span>
      <Bell2/><span className='ml-1.5'><UserMenu/></span></div></header>

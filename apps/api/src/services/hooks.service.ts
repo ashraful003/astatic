@@ -2,6 +2,9 @@ import {ResourceDef} from '../modules/registry';
 import {clinicNow} from './clock';
 import {Actor,Row,loadAll,saveRow} from './store';
 import {createRecord,HttpError,normalizePhone,normalizeEmail,today,nowIso,money,addActivity} from './record.service';
+import {exclusive,seeded,txStore} from '../db/tx';
+import {state as node,link} from '../sync/state';
+import {deviceNumber} from '../sync/numbers';
 
 export const SYSTEM:Actor={id:'system',role:'super_admin',branchId:null,email:'system'};
 const lc=(v:any)=>String(v??'').trim().toLowerCase();
@@ -70,7 +73,12 @@ export async function applyPayment(inv:Row,amount:number,actor:Actor,ref=''){
  await patchRow(inv,{},actor,['Payment applied',`৳${amount} ${ref}`.trim()],status);
  const cust=await find('customers',r=>same(r.payload.name,p.customer));
  if(cust)await patchRow(cust,{lifetimeValue:money(Number(cust.payload.lifetimeValue||0)+amount)},actor);
- if(status==='paid'){
+ if(status==='paid')await onInvoicePaid(inv,actor);
+ await emit('payment_received',inv,actor);
+}
+/** what an invoice gives once it is fully paid: its packages, memberships, gift cards and points */
+export async function onInvoicePaid(inv:Row,actor:Actor){
+  const p=inv.payload;
   const waiting=await findAll('customerpackages',r=>r.payload.awaitingPayment===true&&same(r.payload.invoiceNo,p.invoiceNo));
   for(const w of waiting)await patchRow(w,{awaitingPayment:false},actor,['Activated','Invoice paid'],'active');
   // memberships and gift cards bought on this invoice take effect once it is paid
@@ -82,16 +90,14 @@ export async function applyPayment(inv:Row,amount:number,actor:Actor,ref=''){
     if(g)await patchRow(g,{sold:(Number(g.payload.sold)||0)+(Number(l.quantity)||1)},actor);l.fulfilled=true;fulfilled=true;}}
   if(fulfilled)await patchRow(inv,{lines:p.lines},actor,['Fulfilled','Memberships and gift cards on this invoice are now active']);
   try{await (await import('./loyalty.service')).earnForInvoice(p,actor);}catch(e:any){console.error('[loyalty] could not post points',e?.message||e);}
- }
- await emit('payment_received',inv,actor);
 }
 export async function syncOverdue(actor:Actor){
  const rows=await findAll('invoices',r=>['finalized','partially_paid'].includes(r.status)&&!!r.payload.dueDate&&String(r.payload.dueDate)<today()&&Number(r.payload.balance)>0,actor);
- for(const r of rows){await patchRow(r,{},SYSTEM,['Marked overdue','Due date passed'],'overdue');await emit('invoice_overdue',r,SYSTEM);}
+ for(const r of rows)await seeded(`overdue|${r.id}|${r.payload.dueDate}|${Number(r.payload.paid||0)}`,async()=>{await patchRow(r,{},SYSTEM,['Marked overdue','Due date passed'],'overdue');await emit('invoice_overdue',r,SYSTEM);});
 }
 export async function syncExpiry(actor:Actor){
  const rows=await findAll('customerpackages',r=>r.status==='active'&&!!r.payload.expiryDate,actor);
- for(const r of rows){const exp=String(r.payload.expiryDate);
+ for(const r of rows)await seeded(`expiry|${r.id}|${r.payload.expiryDate}|${String(r.payload.expiryDate)<today()}`,async()=>{const exp=String(r.payload.expiryDate);
   if(exp<today()){
    await patchRow(r,{},SYSTEM,['Expired','Validity ended — unused sessions locked until an admin extends validity'],'expired');}
   else if(Date.parse(exp)-Date.now()<7*864e5&&Number(r.payload.available)>0){
@@ -99,18 +105,25 @@ export async function syncExpiry(actor:Actor){
     const who=await personOf(r.payload.customer);if(who.owner)await followTask(`Package expiring ${exp}: book remaining ${r.payload.available} session(s) of ${r.payload.package}`,r.payload.customer,who.owner,clinicNow(),SYSTEM,{priority:'high'});
     await patchRow(r,{expiryNotified:true},SYSTEM);
     // fire automations once, when the package is first flagged — not on every list view
-    await emit('package_expiring',r,SYSTEM);}}}
+    await emit('package_expiring',r,SYSTEM);}}});
 }
 export async function applyDuePrices(actor:Actor){
  const due=await findAll('pricehistory',r=>r.status==='scheduled'&&String(r.payload.effectiveFrom)<=today(),actor);
- for(const h of due){const s=await find('services',r=>same(r.payload.name,h.payload.service));if(s)await patchRow(s,{price:h.payload.newPrice},SYSTEM,['Price changed',`${h.payload.oldPrice} → ${h.payload.newPrice}`]);await patchRow(h,{},SYSTEM,undefined,'applied');}
+ for(const h of due)await seeded(`price|${h.id}`,async()=>{const s=await find('services',r=>same(r.payload.name,h.payload.service));if(s)await patchRow(s,{price:h.payload.newPrice},SYSTEM,['Price changed',`${h.payload.oldPrice} → ${h.payload.newPrice}`]);await patchRow(h,{},SYSTEM,undefined,'applied');});
 }
 const lastList=new Map<string,number>();
+/** the host does these checks for every device; a device does them itself only while it cannot reach the host */
+export async function dailyChecks(actor:Actor=SYSTEM){
+ for(const f of [syncOverdue,syncExpiry,applyDuePrices])await exclusive(()=>f(actor)).catch(e=>console.error('[daily check]',e?.message||e));
+}
 export async function beforeList(key:string,actor:Actor){
- if(process.env.NODE_ENV==='test')return;
+ if(process.env.NODE_ENV==='test'||(node.role==='device'&&link.online))return;
  // these checks are about whole days, so once every 30 seconds is plenty (they used to run on every single list request)
  if(Date.now()-(lastList.get(key)||0)<30000)return;lastList.set(key,Date.now());
- if(key==='invoices')await syncOverdue(actor);else if(key==='customerpackages'||key==='notifications')await syncExpiry(actor);else if(key==='services')await applyDuePrices(actor);
+ // through the write gate, so a sale being saved at the same moment and this check never work from each other's old numbers
+ if(key==='invoices'||key==='customerpackages'||key==='notifications'||key==='services')
+  await (txStore.getStore()?(x:Promise<any>[])=>x[0]:(x:Promise<any>[])=>Promise.race(x))([exclusive(async()=>{if(key==='invoices')await syncOverdue(actor);else if(key==='services')await applyDuePrices(actor);else await syncExpiry(actor);})
+    .catch(e=>console.error('[daily check]',key,e?.message||e)),new Promise(r=>setTimeout(r,1500))]); // a list never waits long for it
 }
 
 const TRIGGER_FIELDS=(r:Row):Record<string,any>=>({...r.payload,status:r.status});
@@ -145,11 +158,14 @@ export async function emit(event:string,row:Row,actor:Actor){
 
 async function nextNumber(def:ResourceDef){
  const {field,prefix}=def.autoNumber!;const rows=await loadAll(def.key,SYSTEM);
+ // a clinic computer that syncs with a host numbers with its own letter (INV-B-00012), so two computers that are both
+ // offline can never give out the same number
+ if(node.role==='device')return deviceNumber(def.key,prefix,rows.map(r=>String(r.payload[field]||'')),today());
  // Patient ID = clinic date as DDMMYY + a 3-digit number for that day, e.g. 231126001 (older PT-xxxxx codes are kept)
  if(def.key==='patients'){const [y,m,d]=today().split('-');const day=`${d}${m}${y.slice(2)}`;
   const max=rows.reduce((n,r)=>{const c=String(r.payload[field]||'');return c.length>=9&&c.startsWith(day)&&/^\d+$/.test(c)?Math.max(n,Number(c.slice(6))):n;},0);
   return `${day}${String(max+1).padStart(3,'0')}`;}
- const max=rows.reduce((m,r)=>Math.max(m,Number(String(r.payload[field]||'').split('-').pop())||0),0);
+ const max=rows.reduce((m,r)=>Math.max(m,/^[A-Za-z]+-\d+$/.test(String(r.payload[field]||''))?Number(String(r.payload[field]).split('-').pop())||0:0),0);
  return `${prefix}-${String(max+1).padStart(5,'0')}`;
 }
 // a walk-in is someone booked for right now (the last 30 minutes up to the next hour); an older time is not a walk-in,
@@ -387,7 +403,9 @@ if(k==='reportvisits'&&!old){
   if(Array.isArray(p.lines)&&p.lines.length){if(same(p.fromBranch,p.toBranch))throw new HttpError(400,'Choose a different location to send the stock to.');p.createdBy=p.createdBy||actor.email||actor.id;return 'draft';}
   if(same(p.fromBranch,p.toBranch))throw new HttpError(400,'Source and destination branch must be different');
   if(Number(p.quantity)<=0)throw new HttpError(400,'Quantity must be greater than zero');
-  const prod=await find('products',r=>(same(r.payload.name,p.product)||same(r.payload.sku,p.product))&&(!r.payload.location||same(r.payload.location,p.fromBranch)||true));
+  // the product at the sending branch, the same one dispatch takes it from
+  const named=(r:Row)=>same(r.payload.name,p.product)||same(r.payload.sku,p.product);
+  const prod=await find('products',r=>named(r)&&(!r.payload.location||same(r.payload.location,p.fromBranch)))||await find('products',named);
   if(!prod)throw new HttpError(404,`Product "${p.product}" not found`);
   if(Number(prod.payload.quantity)<Number(p.quantity))throw new HttpError(409,`Insufficient stock (${prod.payload.quantity} available)`);
   p.requestedBy=actor.email||actor.id;p.received=0;return 'requested';
