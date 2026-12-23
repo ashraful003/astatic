@@ -8,7 +8,7 @@ import {runAction,bulkAction,permissionFor,createSale,replaceInvoiceLines,saveIn
 import {invoicePdf,invoicePreview} from '../services/invoicedoc.service';
 import {poSendPlan,sendPurchaseOrder} from '../services/posend.service';
 import {invoiceSendPlan,invoiceSendPdf,invoiceShared} from '../services/invoicesend.service';
-import {can,permissionsFor,AREAS,ACTIONS,areaOf,clearPermissionCache,effectiveMatrices,userOverrides,clearOverrideCache} from '../services/permissions';
+import {can,folderOnly,permissionsFor,AREAS,ACTIONS,areaOf,clearPermissionCache,effectiveMatrices,userOverrides,clearOverrideCache,hospitalLocked,HOSPITAL_ONLY} from '../services/permissions';
 import {find,findAll,patchRow,SYSTEM,ACTIVE_APPT} from '../services/hooks.service';
 import {loadOne,saveRow,loadAll,insertRow,removeRow} from '../services/store';
 import {audit} from '../services/audit.service';
@@ -30,7 +30,7 @@ const wrap=(fn:(req:Request,res:Response)=>Promise<any>)=>(req:Request,res:Respo
 const need=()=>wrap(async(req,_res)=>{void req;});void need;
 async function guard(req:Request,key:string,action:string){
  if(!resourceByKey(key))throw new HttpError(404,'Module not found');
- if(!(await can(req.user!.role,key,action)))throw new HttpError(403,`Your role (${req.user!.role}) does not have "${action}" permission on ${key}`);
+ if(!(await can(req.user!.role,key,action)))throw new HttpError(403,hospitalLocked(req.user!.role,key,action)?HOSPITAL_ONLY:`Your role (${req.user!.role}) does not have "${action}" permission on ${key}`);
 }
 const parseJson=(v:any)=>{try{return v?JSON.parse(String(v)):undefined}catch{return undefined}};
 
@@ -146,12 +146,15 @@ router.post('/invoices/:id/payments',wrap(async(req,res)=>{await guard(req,'invo
 router.put('/invoices/:id/payments/:pid',wrap(async(req,res)=>{await guard(req,'invoices','edit');const p=await editInvoicePayment(req.user as any,String(req.params.id),String(req.params.pid),req.body||{});res.json({id:p.id});}));
 router.delete('/invoices/:id/payments/:pid',wrap(async(req,res)=>{await guard(req,'invoices','edit');res.json(await voidInvoicePayment(req.user as any,String(req.params.id),String(req.params.pid),String(req.query.reason||req.body?.reason||'')));}));
 router.get('/patients/card',wrap(async(req,res)=>{
- await guard(req,'patients','view');const u=req.user as any;
+ const u=req.user as any;const folder=await folderOnly(u.role);if(!folder)await guard(req,'patients','view');
  const id=String(req.query.id||''),name=lcs(req.query.name);
  const pts=await allRecords('patients',u);const p=pts.find(x=>x.id===id)||pts.find(x=>lcs(x.payload.name)===name||lcs(x.payload.patientCode)===name);
  const who=p?lcs(p.payload.name):name;if(!who)throw new HttpError(404,'Patient not found');
  const mine=(r:any)=>[r.payload.patient,r.payload.customer].some((v:any)=>lcs(v)===who);
  const part=async(key:string)=>(await can(u.role,key,'view'))?(await allRecords(key,u)).filter(mine).map(r=>({id:r.id,status:r.status,created_at:r.created_at,...r.payload,activity:undefined})):null;
+ // a nurse: the client's name and ID, and their packages; consent forms and images come from their own routes
+ if(folder){if(!p)throw new HttpError(404,'Patient not found');const [customerpackages,packageledger]=await Promise.all([part('customerpackages'),part('packageledger')]);
+  return res.json({limited:true,patient:{id:p.id,status:p.status,name:p.payload.name,patientCode:p.payload.patientCode||''},appointments:null,invoices:null,encounters:null,prescriptions:null,treatmentplans:null,customerpackages,payments:null,packageledger,notes:[],communications:[]});}
  const [appointments,invoices,encounters,prescriptions,treatmentplans,customerpackages,payments,packageledger]=await Promise.all(['appointments','invoices','encounters','prescriptions','treatmentplans','customerpackages','payments','packageledger'].map(part));
  // notes written on the patient (activity entries called "Note") and everything said to or about them
  const notes=p?(Array.isArray(p.payload.activity)?p.payload.activity:[]).filter((a:any)=>a.action==='Note').map((a:any)=>({at:a.at,by:a.by,text:a.note||''})):[];
@@ -329,7 +332,7 @@ router.post('/:key/not-duplicate',wrap(async(req,res)=>{
 // Appointment → Consent form page: meta (client, doctors), submit, and the client's saved forms.
 router.get('/consent-forms/meta',wrap(async(req,res)=>{await guard(req,'consents','view');res.json(await consentMeta(String(req.query.appointment||''),req.user!));}));
 router.post('/consent-forms',wrap(async(req,res)=>{await guard(req,'consents','create');res.json(await submitConsent(req.body||{},req.user!));}));
-router.get('/patients/:id/consent-forms',wrap(async(req,res)=>{await guard(req,'patients','view');res.json(await patientConsentForms(String(req.params.id),req.user!));}));
+router.get('/patients/:id/consent-forms',wrap(async(req,res)=>{if(!(await can(req.user!.role,'consents','view')))await guard(req,'patients','view');res.json(await patientConsentForms(String(req.params.id),req.user!));}));
 // Lead detail → Add services to lead: the treatments a lead is interested in, with price, quantity and discount.
 router.put('/leads/:id/services',wrap(async(req,res)=>{
  await guard(req,'leads','edit');const r=await loadOne('leads',String(req.params.id),req.user!);if(!r)throw new HttpError(404,'Lead not found');

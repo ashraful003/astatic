@@ -1,9 +1,10 @@
 'use client';
 // Leads (Pabau-style): List or Board of every lead, with tabs, quick filters, saved views, chosen
 // columns, bulk edit, export and a New lead form. Data comes from the clinic database.
-import React,{useCallback,useEffect,useMemo,useState} from 'react';
+import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
 import Link from 'next/link';
-import {ArrowDownUp,CalendarDays,ChevronDown,ChevronLeft,ChevronRight,ChevronUp,Filter,Info,Mail,MoreHorizontal,Pencil,Phone,Plus,Search,Share2,Trash2,User,X} from 'lucide-react';
+import {ArrowDownUp,ArrowRightLeft,CalendarDays,Check,ChevronDown,ChevronLeft,ChevronRight,ChevronUp,Filter,Info,Mail,MoreHorizontal,Pencil,Phone,Plus,Search,Share2,Trash2,User,X} from 'lucide-react';
 import {api} from '@/lib/api';
 import {downloadCsv,pretty} from '@/lib/format';
 import {useMeta,Row} from '@/lib/meta';
@@ -37,6 +38,45 @@ const ymd=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')
 const dt=(s?:string)=>{if(!s)return '';const d=new Date(s);return isNaN(+d)?String(s):d.toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});};
 const STAGE_TONE=(s:string)=>s==='converted'?'bg-green-50 text-green-700':LOST.includes(s)?'bg-slate-100 text-slate-600':s==='new'?'bg-[#EEF5FD] text-[#1E6FB8]':'bg-amber-50 text-amber-800';
 
+// Phones and tablets cannot drag a board card, so each card has a Move button that lists the stages. On a phone the list
+// comes up from the bottom of the screen; on a tablet it opens by the button. A lead never goes back to New, and Converted
+// needs a paid invoice, so that line opens the lead's own page.
+function StageMenu({lead,btn,onPick,onClose}:{lead:Row;btn:HTMLElement;onPick:(stage:string)=>void;onClose:()=>void}){
+ const ref=useRef<HTMLDivElement>(null);const [phone]=useState(()=>window.innerWidth<640);
+ const cur=LOST.includes(lead.status)?'lost':lead.status;
+ const items=[...(cur==='new'?['new']:[]),...OPEN.filter(s=>s!=='new'),'converted','lost'];
+ const shut=()=>{onClose();btn.focus();};
+ // tablet: under the button, its right edge on the button's, kept 8px inside the screen; above it when only that side has
+ // room; when neither side has room for the whole list, on the side with more room, and the list scrolls
+ useLayoutEffect(()=>{const el=ref.current;if(!el||phone)return;const z=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--z'))||1;
+  const b=btn.getBoundingClientRect(),W=window.innerWidth,H=window.innerHeight,w=el.offsetWidth*z,h=el.offsetHeight*z;
+  const below=H-8-(b.bottom+4),above=b.top-4-8;let top=b.bottom+4,most=0;
+  if(h>below){if(h<=above)top=b.top-4-h;else if(above>below){most=above;top=8;}else most=below;}
+  const left=Math.min(Math.max(8,b.right-w),W-w-8);if(most)el.style.maxHeight=`${most/z}px`;
+  el.style.left=`${left/z}px`;el.style.top=`${top/z}px`;el.style.visibility='visible';},[btn,phone]);
+ useEffect(()=>{const el=ref.current;(el?.querySelector('[aria-current=true]') as HTMLElement|null||el?.querySelector('[role=menuitem]') as HTMLElement|null)?.focus();
+  const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();shut();return;}
+   if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const all=[...(el?.querySelectorAll('[role=menuitem]')||[])] as HTMLElement[];const i=all.indexOf(document.activeElement as HTMLElement);all[(i+(e.key==='ArrowDown'?1:all.length-1))%all.length]?.focus();}};
+  // a tablet's menu stays by its button, so it closes when the board scrolls under it
+  const scroll=(e:Event)=>{if(!phone&&!el?.contains(e.target as Node))onClose();};
+  window.addEventListener('keydown',key);window.addEventListener('scroll',scroll,true);window.addEventListener('resize',onClose);
+  return()=>{window.removeEventListener('keydown',key);window.removeEventListener('scroll',scroll,true);window.removeEventListener('resize',onClose);};},[]);
+ const line='flex w-full items-center gap-2.5 px-4 text-left text-[14.5px] outline-none focus-visible:bg-slate-100';
+ return createPortal(<>
+  <div className={`fixed inset-0 z-[60] ${phone?'bg-slate-900/40':''}`} onClick={shut}/>
+  <div ref={ref} role='menu' aria-label={`Move ${lead.payload.name} to`} style={phone?undefined:{visibility:'hidden'}}
+   className={phone?'fixed inset-x-0 bottom-0 z-[61] max-h-[calc(80dvh/var(--z))] overflow-y-auto rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl':'fixed z-[61] max-h-[calc(70vh/var(--z))] w-64 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl'}>
+   {phone&&<><span aria-hidden className='mx-auto mt-2 block h-1 w-9 rounded-full bg-slate-300'/>
+    <div className='flex items-center px-4 pb-2 pt-2.5'><div className='min-w-0'><p className='truncate text-[12.5px] text-slate-500'>Move {lead.payload.name} to</p><p className='text-[16px] font-semibold text-slate-900'>Choose a stage</p></div>
+     <button type='button' aria-label='Close' onClick={shut} className='ml-auto grid h-10 w-10 place-items-center rounded-lg text-slate-500 hover:bg-slate-100'><X size={18}/></button></div></>}
+   {items.map(s=>{const here=s===cur;const h=phone?'h-12 border-t border-slate-100':'h-10';
+    if(s==='converted'&&!here)return <Link key={s} role='menuitem' href={`/leads/view?id=${lead.id}`} className={`${line} ${h} text-slate-500 hover:bg-slate-50`}>Converted<span className='ml-auto text-[12px]'>Open the lead to convert</span></Link>;
+    return <button key={s} type='button' role='menuitem' aria-current={here?true:undefined} onClick={()=>{if(here)shut();else{onClose();onPick(s);}}}
+     className={`${line} ${h} ${here?'bg-[#EEF5FD] font-semibold text-[#1976D2]':s==='lost'?'text-red-600 hover:bg-red-50':'text-slate-800 hover:bg-slate-50'}`}>
+     <span className='capitalize'>{pretty(s)}</span>{here&&<><span className='ml-auto text-[12px] font-medium'>Now here</span><Check size={16}/></>}</button>;})}
+  </div></>,document.body);
+}
+
 export default function LeadsPage(){
  const meta=useMeta();const {user,savePrefs}=useAuth();const toast=useToast();
  const [rows,setRows]=useState<Row[]|null>(null);const [err,setErr]=useState('');const [lm,setLm]=useState<{owners:string[];services:string[];campaigns:string[];canAssign:boolean;canCreate:boolean;canExport:boolean}|null>(null);
@@ -44,7 +84,7 @@ export default function LeadsPage(){
  const [view,setView]=useState<'list'|'board'>('list');const [page,setPage]=useState(1);const [per,setPer]=useState(50);const [sel,setSel]=useState<Set<string>>(new Set());
  const [drop,setDrop]=useState('');const [modal,setModal]=useState<''|'new'|'cols'|'bulk'|'filters'|'save'|'quick'>('');const [qf,setQf]=useState<string[]>([]);
  useEffect(()=>{if(new URLSearchParams(window.location.search).get('new')==='1'){setForm({source:'Manual',priority:'medium',owner:''});setModal('new');window.history.replaceState(null,'','/leads');}},[]);
-const [busy,setBusy]=useState(false);const [form,setForm]=useState<Record<string,string>>({});const [dragId,setDragId]=useState('');
+const [busy,setBusy]=useState(false);const [form,setForm]=useState<Record<string,string>>({});const [dragId,setDragId]=useState('');const [mv,setMv]=useState<{id:string;btn:HTMLElement}|null>(null);
  const load=useCallback(async()=>{try{const r=await api<any>('/modules/leads?limit=1000');setRows((r.data||[]).filter((x:Row)=>x.status!=='archived'));setErr('');}catch(e:any){setErr(e.message);}},[]);
  useEffect(()=>{load();api<any>('/system/leads/meta').then(setLm).catch(()=>{});},[load]);
  useEffect(()=>{if(!drop)return;const c=()=>setDrop('');window.addEventListener('click',c);return()=>window.removeEventListener('click',c);},[drop]);
@@ -156,7 +196,7 @@ const [busy,setBusy]=useState(false);const [form,setForm]=useState<Record<string
     <div className='overflow-x-auto'><table className='plain w-full min-w-[980px] text-left'>
      {/* header padding matches the cells below (the global table.plain th rule would zero it), so each title sits exactly over its values */}
      <thead><tr className='border-b border-slate-200'><th className='w-12 py-4 !pl-5 !pr-2.5'><input type='checkbox' aria-label='Select all leads on this page' checked={allOnPage} onChange={()=>setSel(s=>{const n=new Set(s);if(allOnPage)shown.forEach(r=>n.delete(r.id));else shown.forEach(r=>n.add(r.id));return n;})} className='h-5 w-5 accent-[#1976D2]'/></th>
-      {cols.map(k=>{const c=COLS.find(x=>x.key===k)!;const on=st.sort===c.sort;return <th key={k} className='py-4 !pl-2.5 !pr-4'><div className='flex items-center gap-2 text-[14.5px] font-medium text-slate-800'><c.icon size={17} className='text-slate-500'/>{c.label}<span title={c.hint} className='text-slate-400'><Info size={14}/></span>{c.sort&&<button type='button' aria-label={`Sort by ${c.label}`} onClick={()=>toggleSort(c.sort!)} className={`ml-auto grid h-7 w-5 place-items-center ${on?'text-[#1976D2]':'text-slate-400'}`}><span className='flex flex-col leading-none'><ChevronUp size={13} className={on&&st.dir==='asc'?'':'opacity-50'}/><ChevronDown size={13} className={`-mt-1 ${on&&st.dir==='desc'?'':'opacity-50'}`}/></span></button>}</div></th>;})}</tr></thead>
+      {cols.map(k=>{const c=COLS.find(x=>x.key===k)!;const on=st.sort===c.sort;return <th key={k} className='py-4 !pl-2.5 !pr-4'><div className='flex items-center gap-2 text-[14.5px] font-medium text-slate-800'><c.icon size={17} className='text-slate-500'/>{c.label}<span title={c.hint} className='text-slate-400'><Info size={14}/></span>{c.sort&&<button type='button' aria-label={`Sort by ${c.label}`} onClick={()=>toggleSort(c.sort!)} className={`ml-auto grid h-7 w-5 touch:w-8 place-items-center ${on?'text-[#1976D2]':'text-slate-400'}`}><span className='flex flex-col leading-none'><ChevronUp size={13} className={on&&st.dir==='asc'?'':'opacity-50'}/><ChevronDown size={13} className={`-mt-1 ${on&&st.dir==='desc'?'':'opacity-50'}`}/></span></button>}</div></th>;})}</tr></thead>
      <tbody>{shown.map(r=><tr key={r.id} className={`border-t border-slate-100 ${sel.has(r.id)?'bg-[#F3F9FD]':'hover:bg-slate-50/70'}`}><td className='py-3.5 pl-5 pr-2.5'><input type='checkbox' aria-label={`Select ${r.payload.name}`} checked={sel.has(r.id)} onChange={()=>pick(r.id)} className='h-5 w-5 accent-[#1976D2]'/></td>{cols.map(k=><td key={k} className='max-w-[260px] py-3.5 pl-2.5 pr-4'>{cell(r,k)}</td>)}</tr>)}
       {!shown.length&&<tr><td colSpan={cols.length+1} className='py-14 text-center text-[14.5px] text-slate-500'>{counts.all?'No leads match these filters.':'No leads yet. Use New lead to add one.'}</td></tr>}</tbody></table></div>
     <div className='flex flex-wrap items-center gap-3 border-t border-slate-100 px-5 py-3 text-[14px]'>
@@ -167,10 +207,13 @@ const [busy,setBusy]=useState(false);const [form,setForm]=useState<Record<string
   :<div className='flex gap-3 overflow-x-auto pb-3'>{[...OPEN,'converted','lost'].map(s=>{const list=filtered.filter(r=>s==='lost'?LOST.includes(r.status):r.status===s);return <section key={s} aria-label={pretty(s)} onDragOver={e=>{if(dragId)e.preventDefault();}} onDrop={e=>{e.preventDefault();const id=dragId;setDragId('');if(id)moveTo(id,s);}} className='flex w-[270px] shrink-0 flex-col rounded-2xl bg-[#EEF3F8] p-2.5'>
      <p className='mb-2 flex items-center justify-between px-1.5 text-[13.5px] font-semibold capitalize text-slate-800'>{pretty(s)}<span className='rounded-full bg-white px-2 text-[12px] text-slate-500'>{list.length}</span></p>
      <ul className='max-h-[calc(62vh/var(--z))] space-y-2 overflow-y-auto'>{list.map(r=><li key={r.id} draggable={!!lm?.canAssign&&OPEN.concat(LOST).includes(r.status)} onDragStart={()=>setDragId(r.id)} onDragEnd={()=>setDragId('')} className='cursor-grab rounded-xl border border-slate-200 bg-white p-3 shadow-sm active:cursor-grabbing'>
-      <div className='flex items-center gap-2.5'><span className='grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#EEF3F8] text-[11.5px] font-semibold text-slate-600'>{ini(r.payload.name)}</span><Link href={`/leads/view?id=${r.id}`} className='truncate text-[14.5px] font-medium text-slate-900 hover:text-[#1976D2]'>{r.payload.name}</Link></div>
+      <div className='flex items-center gap-2.5'><span className='grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#EEF3F8] text-[11.5px] font-semibold text-slate-600'>{ini(r.payload.name)}</span><Link href={`/leads/view?id=${r.id}`} className='truncate text-[14.5px] font-medium text-slate-900 hover:text-[#1976D2]'>{r.payload.name}</Link>
+       {/* touch screens: Move lists the stages (a card cannot be dragged with a finger); a mouse drags it, as before */}
+       {!!lm?.canAssign&&OPEN.concat(LOST).includes(r.status)&&<button type='button' aria-haspopup='menu' aria-expanded={mv?.id===r.id} aria-label={`Move ${r.payload.name} to another stage`} disabled={busy} onClick={e=>setMv({id:r.id,btn:e.currentTarget})} className='ml-auto hidden h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 touch:inline-flex'><ArrowRightLeft size={14}/>Move</button>}</div>
       <p className='mt-1.5 truncate text-[13px] text-slate-600'>{r.payload.phone||r.payload.email||'No contact'} · {r.payload.source||'None'}</p>
       <p className='mt-1 flex items-center justify-between text-[12.5px] text-slate-500'><span>{r.payload.owner||'Unassigned'}</span>{attention(r)&&<span className='rounded-full bg-amber-50 px-2 text-amber-700'>Needs attention</span>}</p></li>)}
       {!list.length&&<li className='rounded-xl border border-dashed border-slate-300 py-6 text-center text-[13px] text-slate-500'>No leads</li>}</ul></section>;})}</div>}
+  {mv&&(()=>{const lead=rows?.find(x=>x.id===mv.id);const id=mv.id;return lead?<StageMenu lead={lead} btn={mv.btn} onClose={()=>setMv(null)} onPick={s=>moveTo(id,s)}/>:null;})()}
 
   {modal==='quick'&&<div className='fixed inset-0 z-[61] grid place-items-center bg-slate-900/40 p-4' onMouseDown={e=>{if(e.target===e.currentTarget)setModal('');}}><div role='dialog' aria-modal='true' aria-label='Edit quick filters' className='w-full max-w-[370px] rounded-2xl bg-white p-5 shadow-2xl'>
    <div className='flex items-start justify-between'><h3 className='text-[19px] font-semibold text-slate-900'>Edit quick filters</h3><button type='button' aria-label='Close' onClick={()=>setModal('')} className='rounded-lg p-1 text-slate-500 hover:bg-slate-100'><X size={18}/></button></div>

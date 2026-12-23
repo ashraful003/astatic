@@ -1,5 +1,5 @@
 'use client';
-// Home: greeting card, recent activity cards, draft notes, helpful resources, courses that need renewing,
+// Home: greeting card, the week / month / year report, recent activity cards, draft notes, helpful resources, courses that need renewing,
 // the quarterly review banner and this quarter's numbers. Every figure is read from the clinic database.
 // Customize hides or shows sections; the choice is saved on the user's account.
 import React from 'react';
@@ -12,6 +12,7 @@ import {useOrg} from '@/lib/org';
 import {Badge,Empty,Loading,dateOnly,todayStr,initials,useRows} from './kit';
 import {api} from '@/lib/api';
 import {WeatherArt,wxName,type Wx} from './weather';
+import HomeReport from './HomeReport';
 
 // the clinic's weather, kept between visits to Home for ten minutes (the server keeps its own copy for fifteen)
 const WX_TTL=10*60e3;let wxCache:{at:number;w:Wx|null}|null=null;
@@ -25,7 +26,7 @@ const ord=(n:number)=>n+(n%100>=11&&n%100<=13?'th':['th','st','nd','rd'][n%10]||
 const longDate=(d:Date)=>`${d.toLocaleDateString('en-GB',{weekday:'long'})} • ${ord(d.getDate())} ${d.toLocaleDateString('en-GB',{month:'long'})} ${d.getFullYear()}`;
 const qOf=(d:Date)=>Math.floor(d.getMonth()/3);
 const qStart=(y:number,q:number)=>`${y}-${String(q*3+1).padStart(2,'0')}-01`;
-const SECTIONS=[{key:'greeting',label:'Greeting'},{key:'activity',label:'Recent activity'},{key:'drafts',label:'Draft notes'},{key:'resources',label:'Helpful resources'},{key:'renew',label:'Courses that need renewing'},{key:'review',label:'Quarterly review'},{key:'quarter',label:'This quarter'},{key:'today',label:'Today’s appointments'},{key:'tasks',label:'Your activities'}];
+const SECTIONS=[{key:'greeting',label:'Greeting'},{key:'report',label:'Report (week, month, year)'},{key:'activity',label:'Recent activity'},{key:'drafts',label:'Draft notes'},{key:'resources',label:'Helpful resources'},{key:'renew',label:'Courses that need renewing'},{key:'review',label:'Quarterly review'},{key:'quarter',label:'This quarter'},{key:'today',label:'Today’s appointments'},{key:'tasks',label:'Your activities'}];
 const DEFAULT_OFF=['today','tasks'];
 const MOD:Record<string,{label:string;color:string}>={leads:{label:'Leads',color:'#E8590C'},patients:{label:'Clients',color:'#1976D2'},invoices:{label:'Money',color:'#2E7D32'},appointments:{label:'Calendar',color:'#7B4BD6'}};
 
@@ -96,6 +97,8 @@ export default function HomePage(){
      <p className='text-[27px] font-semibold leading-tight tabular-nums text-slate-900'>{wx?`${Math.round(wx.temperature)}°C`:now?now.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):''}</p></div>
     {wx?<WeatherArt code={wx.code} isDay={wx.isDay} size={58}/>:<Clock3 size={46} strokeWidth={1.5} className='text-sky-300'/>}</div>
   </section>}
+
+  {on('report')&&<HomeReport/>}
 
   {(on('activity')||showRight)&&<div className={`mb-5 grid gap-5 ${on('activity')&&showRight?'lg:grid-cols-[1fr_320px]':''}`}>
    {on('activity')&&<section className={`${card} p-5`}><h3 className='mb-4 text-[16px] font-semibold text-slate-900'>Recent activity</h3>

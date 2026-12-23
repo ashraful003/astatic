@@ -1,12 +1,13 @@
 ﻿import {errorStatus} from '../db/errors';
 import {Router} from 'express';import {auth} from '../middleware/auth';import {pool} from '../db/pool';
-import {getOrg,saveOrg} from '../services/orgsettings';import {getSmsPublic,saveSms,sendSmsNow} from '../services/sms';import {getMailPublic,saveMail,sendTestMail} from '../services/mail.service';import {logDelivery} from '../services/hooks.service';import * as reorder from '../services/reorder.service';import {overview,distribute,setAutoAssign,agentReport,saveSettings,reassign} from '../services/distribution';import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can} from '../services/permissions';import {allRecords} from '../services/record.service';
+import {getOrg,saveOrg} from '../services/orgsettings';import {getSmsPublic,saveSms,sendSmsNow} from '../services/sms';import {getMailPublic,saveMail,sendTestMail} from '../services/mail.service';import {logDelivery} from '../services/hooks.service';import * as reorder from '../services/reorder.service';import {overview,distribute,setAutoAssign,agentReport,saveSettings,reassign} from '../services/distribution';import {dashboard,myWork} from '../services/report.service';import {catalog as reportCatalog,reportOptions,runReport} from '../services/reports';import {can,hospitalAdmin,HOSPITAL_ONLY} from '../services/permissions';import {allRecords} from '../services/record.service';
 import {MODULES,resourceByKey} from '../modules/registry';import {listRecords} from '../services/record.service';
 import * as an from '../services/analytics.service';
 import * as sched from '../services/scheduled.service';
 import {getProgramme,saveProgramme} from '../services/loyalty.service';
 import {getWarehouse,saveWarehouse} from '../services/warehouse.service';
 import {endOfDay,cashRegister} from '../services/eod.service';
+import {homeReport} from '../services/homereport.service';
 import {stockOverview,bigSpenders} from '../services/stock.service';
 import {clinicWeather} from '../services/weather.service';
 import {fromColumn} from '../sync/vault';
@@ -44,7 +45,7 @@ router.get('/lists',auth,async(_req,res)=>{try{const {getLists}=await import('..
 // Home greeting: the weather where the clinic is ({weather:null} when it is off or cannot be had)
 router.get('/weather',auth,async(_req,res)=>{try{res.json({weather:await clinicWeather()});}catch(e:any){console.error(e);res.json({weather:null});}});
 router.get('/org',auth,async(_req,res)=>{try{res.json(await getOrg());}catch(e:any){console.error(e);res.status(errorStatus(e)).json({message:'Could not load organization settings'});}});
-router.put('/org',auth,async(req,res)=>{try{if(!['super_admin','clinic_admin'].includes(req.user!.role)){res.status(403).json({message:'Only admins can change the organization setup'});return;}res.json(await saveOrg(req.body||{},req.user!));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not save'});}});
+router.put('/org',auth,async(req,res)=>{try{if(!hospitalAdmin(req.user!.role)){res.status(403).json({message:HOSPITAL_ONLY});return;}res.json(await saveOrg(req.body||{},req.user!));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not save'});}});
 const isAdmin=(req:any,res:any)=>{if(!['super_admin','clinic_admin'].includes(req.user.role)){res.status(403).json({message:'Only admins can change SMS settings'});return false;}return true;};
 router.get('/sms-config',auth,async(req,res)=>{try{if(!isAdmin(req,res))return;res.json(await getSmsPublic(req.user!));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not load SMS settings'});}});
 router.put('/sms-config',auth,async(req,res)=>{try{if(!isAdmin(req,res))return;res.json(await saveSms(req.body||{},req.user!));}catch(e:any){if(e.status)return res.status(e.status).json({message:e.message});console.error(e);res.status(errorStatus(e)).json({message:'Could not save the SMS settings'});}});
@@ -79,6 +80,8 @@ router.get('/reports/big-spenders',auth,A(req=>bigSpenders(req.user,{from:String
 router.get('/stock/overview',auth,A(req=>stockOverview(req.user,Number(req.query.days)||30)));
 router.get('/cash-register',auth,A(req=>cashRegister(req.user,String(req.query.date||''))));
 router.get('/eod',auth,A(req=>endOfDay(req.user,String(req.query.date||''),String(req.query.branch||''))));
+// Home → Report: a week, month or year at a glance
+router.get('/home-report',auth,A(req=>homeReport(req.user,String(req.query.period||''),String(req.query.date||''))));
 // Data Hub: imports people ran (from the audit log), grouped per upload. Admins see everyone's, others their own.
 router.get('/loyalty',auth,A(async req=>{if(!(await can(req.user!.role,'loyaltyevents','view')))throw Object.assign(new Error('Not allowed'),{status:403});return {...(await getProgramme()),canEdit:await can(req.user!.role,'settings','edit')};}));
 router.put('/loyalty',auth,A(req=>saveProgramme(req.body||{},req.user!)));

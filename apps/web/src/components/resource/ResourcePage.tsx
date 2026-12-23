@@ -125,7 +125,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  // a role that cannot see clients (a call centre agent, say) gets the membership records only
  const canMbVip=meta.can('patients','view');
  useEffect(()=>{if(isMB&&canMbVip)api<any>('/modules/patients?limit=1000').then(r=>setMbVips((r.data as Row[]).filter(x=>x.payload.vip&&x.status!=='archived'))).catch(()=>{});},[isMB,canMbVip,tick]);
- const [apPop,setApPop]=useState<Row|null>(null);const [ptCard,setPtCard]=useState<{name:string;id?:string;form?:string;tab?:'summary'|'financials'|'appointments'|'consentforms'}|null>(null);
+ const [apPop,setApPop]=useState<Row|null>(null);const [ptCard,setPtCard]=useState<{name:string;id?:string;form?:string;tab?:'summary'|'financials'|'appointments'|'consentforms'|'images'|'packages'}|null>(null);
  // ?client=<id>&card=consentforms&form=<id>: opens that client's card on the saved consent form (after submitting one)
  useEffect(()=>{const c=sp.get('client');if(c&&sp.get('card')==='consentforms')setPtCard({name:'',id:c,tab:'consentforms',form:sp.get('form')||undefined});},[sp]);const [apBusy,setApBusy]=useState(false);const [checkout,setCheckout]=useState<{id:string;row?:Row;patient:string}|null>(null);
  const [sale,setSale]=useState<{patient?:string;preset?:{kind:'service'|'package';name:string;employee?:string}[];appointment?:string;row?:Row;invoiceId?:string}|null>(null);
@@ -220,7 +220,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  const canDo=(a:string)=>!!res&&meta.can(res.key,a);
  // a doctor changes or signs only their own notes and prescriptions; a colleague's stays readable and printable (the server enforces the same)
  const othersNote=useCallback((r:Row)=>{const lc=(v:any)=>String(v??'').trim().toLowerCase();return user?.role==='doctor'&&(res?.key==='encounters'||res?.key==='prescriptions')&&lc(r.payload.doctor)!==''&&lc(r.payload.doctor)!==lc(user.name);},[user,res]);
- const rowActions=useCallback((r:Row)=>(res?.actions||[]).filter(a=>a.scope==='row'&&meta.allowed(res!.key,a)&&(!a.from||a.from.includes(r.status))&&!(a.key==='redeem_package'&&!(Number(r.hints?.packageSessions)>0))&&!(othersNote(r)&&!['print','dispense'].includes(a.key))),[res,meta,othersNote]);
+ const rowActions=useCallback((r:Row)=>(res?.actions||[]).filter(a=>a.scope==='row'&&meta.allowed(res!.key,a)&&(!a.from||a.from.includes(r.status))&&!(a.key==='redeem_package'&&!(Number(r.hints?.packageSessions)>0))&&a.key!=='running_late'&&!(othersNote(r)&&!['print','dispense'].includes(a.key))),[res,meta,othersNote]);
  const pageActions=useMemo(()=>(res?.actions||[]).filter(a=>a.scope==='page'&&meta.allowed(res!.key,a)),[res,meta]);
  const editable=(r:Row)=>!!res&&!res.immutable&&canDo('edit')&&!othersNote(r)&&!(res.lockedStatuses?.includes(r.status)&&!res.lockedAllow?.length&&false);
 
@@ -1672,7 +1672,7 @@ export default function ResourcePage({mod,sub,embed}:{mod:Mod;sub:Sub;embed?:{op
  {rxView&&<RxModal kind={rxView.kind} id={rxView.id} onClose={()=>setRxView(null)}/>}
  {apPop&&res&&<AppointmentPopover row={apPop} res={res} busy={apBusy} allowed={a=>meta.allowed(res.key,a)} onClose={()=>setApPop(null)} onChanged={bump}
    onAction={a=>{const r0=apPop;setApPop(null);startAction(a,r0);}} onEdit={()=>{const r0=apPop;setApPop(null);openForm('edit',r0);}}
-   onCard={()=>{setPtCard({name:String(apPop.payload.customer||apPop.payload.patient||'')});setApPop(null);}}
+   onCard={o=>{setPtCard({name:String(apPop.payload.customer||apPop.payload.patient||''),id:o?.id,tab:o?.tab,form:o?.form});setApPop(null);}}
    onRx={user?.role==='doctor'?()=>{const r0=apPop;setApPop(null);router.push(`/module/prescription/write?patient=${encodeURIComponent(String(r0.payload.patientId||r0.payload.customer||''))}&doctor=${encodeURIComponent(String(r0.payload.doctor||''))}`);}:undefined}
    onRebook={()=>{const r0=apPop;setApPop(null);rebook(r0);}}
    onCheckout={async()=>{const r0=apPop;const nm=String(r0.payload.customer||r0.payload.patient||'');setApBusy(true);try{const l:any=await api(`/modules/invoices?q=${encodeURIComponent(nm)}&limit=200`);const open=(l.data||[]).find((i:Row)=>String(i.payload.appointment||'')===r0.id&&!['cancelled','refunded','paid'].includes(i.status));setApPop(null);

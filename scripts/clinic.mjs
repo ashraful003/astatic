@@ -36,6 +36,10 @@ function keep(name,args,cwd,port){
  const it={name,port,child:null,wait:1000,note:false};
  it.start=async()=>{if(stopping||it.child)return;
   if(await open(port)){if(!it.note){it.note=true;say(name,`port ${port} is already in use: using what runs there`);}setTimeout(it.start,15_000);return;}
+  // Next keeps the pages it has made in .next/server/route-cache, named by route alone, not by build. A page the old web
+  // program saved while a new build was being made points at style and script files that build removed, and would come up
+  // unstyled on every device: start each time with that cache empty (Next makes the pages again as they are opened).
+  if(name==='Web')try{fs.rmSync(path.join(cwd,'.next','server','route-cache'),{recursive:true,force:true});}catch{}
   it.note=false;const at=Date.now();const c=spawn(process.execPath,args,{cwd,stdio:['ignore','pipe','pipe'],windowsHide:true,env:{...process.env,NODE_ENV:name==='Web'?'production':process.env.NODE_ENV||env.NODE_ENV||'production'}});it.child=c;running.add(c);
   for(const s of [c.stdout,c.stderr])s.on('data',b=>{for(const l of String(b).split(/\r?\n/))if(l.trim())say(name,l);});
   c.on('error',e=>say(name,e.message));

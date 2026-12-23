@@ -530,11 +530,14 @@ H['appointments.reschedule']=async({rec,input,actor})=>{
  return {patch:{dateTime:input.dateTime,duration:p.duration,rescheduleHistory:hist},status:'rescheduled',activity:['Rescheduled',`${String(rec.payload.dateTime).replace('T',' ')} → ${String(input.dateTime).replace('T',' ')} (${input.reason})`],message:'Rescheduled. The original booking is kept in history.'};
 };
 H['appointments.cancel']=async({input,actor,rec})=>{await notify(actor,rec.payload.doctor||'receptionist','Appointment cancelled',`${rec.payload.customer}: ${input.reason}`,'appointment');return {patch:{cancelReason:input.reason},status:'cancelled',activity:['Cancelled',input.reason],message:'Cancelled and slot released'};};
-// bring back a cancelled or missed booking, as long as the doctor is still free at that time
-H['appointments.reinstate']=async({rec,actor})=>{
+// a cancelled or missed booking comes back only while the doctor is still free at that time
+async function stillFree(rec:Row){
  const start=Date.parse(String(rec.payload.dateTime||''));const dur=Number(rec.payload.duration)||30;
  if(Number.isFinite(start)){const clash=await find('appointments',r=>r.id!==rec.id&&ACTIVE_APPT.includes(r.status)&&same(r.payload.doctor,rec.payload.doctor)&&(()=>{const s2=Date.parse(String(r.payload.dateTime||''));const e2=s2+(Number(r.payload.duration)||30)*60000;return Number.isFinite(s2)&&s2<start+dur*60000&&e2>start;})());
   if(clash)throw new HttpError(409,`${rec.payload.doctor} already has ${clash.payload.customer} at ${String(clash.payload.dateTime).replace('T',' ')}. Reschedule this booking instead.`);}
+}
+H['appointments.reinstate']=async({rec})=>{
+ await stillFree(rec);
  const was=rec.status;return {patch:{cancelReason:''},status:'confirmed',activity:['Reinstated',was==='no_show'?'Was a no-show':`Was cancelled${rec.payload.cancelReason?': '+rec.payload.cancelReason:''}`],message:'Appointment reinstated'};};
 // a note on the booking itself, stamped with who wrote it and when
 H['appointments.add_note']=async({rec,input,actor})=>{const note=String(input.note||'').trim();if(!note)throw new HttpError(400,'Write the note first.');
@@ -705,6 +708,25 @@ H['customerpackages.assign']=async({input,actor})=>{
  const {cp,inv,paid}=await sellPackage(pkg,cust.payload.name,input.paymentMethod,actor);
  return {created:[link(cp),link(inv)],message:paid?`Assigned. Invoice ${inv.payload.invoiceNo} paid; sessions are ready to use.`:`Assigned. Invoice ${inv.payload.invoiceNo} issued; sessions unlock once it is paid.`};
 };
+// the drawer's status buttons: staff move a booking to any step, back as well as forward. A step's own work runs the first
+// time the booking gets there: the confirmation (from a new booking), the check-in time, the EMR note, the follow-up task.
+const STEP_LABEL:Record<string,string>={pending:'Waiting',confirmed:'Waiting',rescheduled:'Waiting',checked_in:'Arrived',in_progress:'In Theatre',completed:'Complete',follow_up:'Complete',no_show:'No Show'};
+H['appointments.set_status']=async(ctx)=>{
+ const {rec}=ctx;const to=String(ctx.input.status||'');const from=rec.status;const name=(s:string)=>STEP_LABEL[s]||s.replace(/_/g,' ');
+ if(!['confirmed','checked_in','in_progress','completed','no_show'].includes(to))throw new HttpError(400,'Choose Waiting, Arrived, In Theatre, Complete or No Show.');
+ if(from==='cancelled')throw new HttpError(409,'This appointment was cancelled. Reinstate it first.');
+ if(name(from)===name(to)&&!(to==='confirmed'&&from!=='confirmed'))throw new HttpError(409,`This appointment is already ${name(to)}.`);
+ if(from==='no_show')await stillFree(rec);
+ let out:any={};
+ if(to==='confirmed'&&['pending','rescheduled'].includes(from))out=await H['appointments.confirm'](ctx);
+ if(to==='checked_in')out={patch:{checkedInAt:rec.payload.checkedInAt||nowIso()}};
+ if(to==='in_progress')out=await H['appointments.start_consultation'](ctx);
+ if(to==='completed'){const before=rec.payload.completedAt||(Array.isArray(rec.payload.activity)?rec.payload.activity:[]).some((a:any)=>a?.action==='Completed');
+  out=before?{}:await H['appointments.complete'](ctx);out.patch={...(out.patch||{}),completedAt:rec.payload.completedAt||nowIso()};}
+ const step=`${name(from)} → ${name(to)}`;
+ return {...out,status:to,activity:[name(to),out.activity?.[1]?`${step} · ${out.activity[1]}`:step],message:out.message||`Marked ${name(to)}.`};
+};
+H['appointments.running_late']=async({input})=>{const v=!!input.late;return {patch:{runningLate:v},activity:[v?'Running late':'Running late cleared',''],message:v?'Marked running late.':'Running late cleared.'};};
 H['appointments.redeem_package']=async({rec,actor})=>{
  const pkgs=await findAll('customerpackages',r=>same(r.payload.customer,rec.payload.customer)&&r.status==='active'&&avail(r.payload)>0&&!r.payload.awaitingPayment);
  let target:Row|null=null;

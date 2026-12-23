@@ -1,7 +1,7 @@
 // Analytics hub: the report catalogue plus each user's favourites, folders, saved custom reports,
 // reports shared by colleagues and an export history. Everything is stored in resource_records.
 import {Actor,Row,loadAll,loadOne,insertRow,saveRow,removeRow} from './store';
-import {can} from './permissions';
+import {can,folderOnly} from './permissions';
 import {resourceByKey,FieldDef} from '../modules/registry';
 import {HttpError} from './record.service';
 import {catalog} from './reports';
@@ -20,6 +20,8 @@ const kind=(t:FieldDef['type'])=>t==='currency'?'money':t==='number'?'num':t==='
 function fieldsOf(key:string){const d=resourceByKey(key);if(!d)return [];
  return [...d.fields.filter(f=>!SKIP.includes(f.type)).map(f=>({key:f.key,label:f.label,type:kind(f.type),options:f.options||[]})),{key:'status',label:'Status',type:'text',options:d.statuses},{key:'created_at',label:'Created',type:'date',options:[]}];}
 export async function sources(actor:Actor){
+ // a nurse builds no reports of their own: a source would show the bookings' contact details and the money
+ if(await folderOnly(actor.role))return [];
  const out=[];for(const [key,label] of SOURCES)if(await can(actor.role,key,'view'))out.push({key,label,fields:fieldsOf(key)});return out;
 }
 
@@ -79,7 +81,7 @@ async function checkRef(ref:string,actor:Actor){
  const [t,id]=String(ref||'').split(':');
  if(t==='std'&&id==='link'){const l=LINKS[String(ref).split(':')[2]||''];if(!l||!(await can(actor.role,l.perm,'view')))throw new HttpError(404,'Report not found');return;}
  if(t==='std'){const ok=(await catalog(actor.role)).some(c=>c.reports.some(r=>r.key===id));if(!ok)throw new HttpError(404,'Report not found');return;}
- if(t==='custom'){const r=await loadOne(CUSTOM,id,actor);if(!r||r.status!=='active'||(r.payload.owner!==me(actor)&&(r.payload.share!=='everyone'||!(await can(actor.role,r.payload.source,'view')))))throw new HttpError(404,'Report not found');return;}
+ if(t==='custom'){const r=await loadOne(CUSTOM,id,actor);if(!r||(await folderOnly(actor.role))||r.status!=='active'||(r.payload.owner!==me(actor)&&(r.payload.share!=='everyone'||!(await can(actor.role,r.payload.source,'view')))))throw new HttpError(404,'Report not found');return;}
  throw new HttpError(400,'Unknown report');
 }
 export async function toggleFavourite(actor:Actor,ref:string){
@@ -136,7 +138,7 @@ function test(r:Row,f:Filter){
  return true;
 }
 export async function runCustom(actor:Actor,raw:any){
- const spec=clean(raw);if(!(await can(actor.role,spec.source,'view')))throw new HttpError(403,'Your role cannot see this source.');
+ const spec=clean(raw);if((await folderOnly(actor.role))||!(await can(actor.role,spec.source,'view')))throw new HttpError(403,'Your role cannot see this source.');
  const [from,to]=rangeOf(spec.range);const day=DATE[spec.source]||((r:Row)=>clinicDay(r.created_at));
  const defs=new Map(fieldsOf(spec.source).map(f=>[f.key,f]));
  const rows=(await loadAll(spec.source,actor)).filter(r=>r.status!=='archived').filter(r=>{const d=day(r);return (!from||d>=from)&&(!to||d<=to);}).filter(r=>spec.filters.every(f=>test(r,f)));

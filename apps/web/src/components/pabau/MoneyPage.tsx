@@ -11,7 +11,10 @@ import {useMeta,Row} from '@/lib/meta';
 import {useToast} from '../ui';
 import {Badge,Btn,Card,Empty,Loading,PageHead,PERIODS,Pick,SearchBox,Stat,Tabs,dateOnly,inPeriod,monthStart,todayStr,useRows} from './kit';
 
-const TABS=[{key:'overview',label:'Overview'},{key:'invoices',label:'Invoices'},{key:'payments',label:'Payments'},{key:'sales',label:'Sales history'},{key:'links',label:'Payment links'}];
+// Due Payment: the bills clients still owe money on. The payments already taken stay one click away (Overview → Latest
+// payments → View all), on a page that is no longer a tab of its own.
+const TABS=[{key:'overview',label:'Overview'},{key:'invoices',label:'Invoices'},{key:'due',label:'Due Payment'},{key:'sales',label:'Sales history'},{key:'links',label:'Payment links'}];
+const DUE_KINDS=[{key:'all',label:'All due'},{key:'overdue',label:'Past the due date'},{key:'part',label:'Partly paid'},{key:'unpaid',label:'Nothing paid yet'}];
 const BILLABLE=(s:string)=>!['draft','cancelled'].includes(s);
 const num=(v:any)=>Number(v)||0;
 const tone=(s:string):'good'|'warn'|'bad'|'info'|'neutral'=>['paid','verified','completed'].includes(s)?'good':['overdue','failed','voided','refunded','cancelled'].includes(s)?'bad':['partially_paid','pending','finalized'].includes(s)?'warn':'neutral';
@@ -31,9 +34,9 @@ function MonthBars({invoices,payments}:{invoices:Row[];payments:Row[]}){
 
 export default function MoneyPage(){
  const router=useRouter();const sp=useSearchParams();const toast=useToast();const meta=useMeta();
- const tab=TABS.some(t=>t.key===sp.get('tab'))?String(sp.get('tab')):'overview';
+ const tab=[...TABS.map(t=>t.key),'payments'].includes(String(sp.get('tab')))?String(sp.get('tab')):'overview';
  const setTab=(k:string)=>router.replace(`/money?tab=${k}`);
- const [period,setPeriod]=useState('30');const [q,setQ]=useState('');const [status,setStatus]=useState('all');const [method,setMethod]=useState('all');const [itemType,setItemType]=useState('all');
+ const [period,setPeriod]=useState('30');const [q,setQ]=useState('');const [status,setStatus]=useState('all');const [method,setMethod]=useState('all');const [itemType,setItemType]=useState('all');const [dueKind,setDueKind]=useState('all');
  const [wallet,setWallet]=useState(false);
  const [share,setShare]=useState<Share|null>(null);
  const [sort,setSort]=useState<{k:string;dir:1|-1}>({k:'date',dir:-1});
@@ -43,7 +46,10 @@ export default function MoneyPage(){
  const invoices=inv.rows;const payments=pay.rows;
  const billed=useMemo(()=>invoices.filter(r=>BILLABLE(r.status)&&inPeriod(r.payload.issueDate,period)),[invoices,period]);
  const collected=useMemo(()=>payments.filter(r=>r.status==='verified'&&inPeriod(r.payload.paidAt,period)),[payments,period]);
- const open=invoices.filter(r=>BILLABLE(r.status)&&num(r.payload.balance)>0);
+ const open=useMemo(()=>invoices.filter(r=>BILLABLE(r.status)&&num(r.payload.balance)>0),[invoices]);
+ // days past the due date (0 when not yet due); an invoice already marked overdue counts as late too
+ const today=todayStr();const lateDays=(r:Row)=>{const d=dateOnly(r.payload.dueDate);return d&&d<today?Math.round((Date.parse(today)-Date.parse(d))/864e5):0;};
+ const isLate=(r:Row)=>r.status==='overdue'||lateDays(r)>0;const owed=(l:Row[])=>l.reduce((a,r)=>a+num(r.payload.balance),0);
  const overdue=invoices.filter(r=>r.status==='overdue');
  const byMethod=useMemo(()=>{const m=new Map<string,number>();for(const r of collected)m.set(r.payload.method||'other',(m.get(r.payload.method||'other')||0)+num(r.payload.amount));return [...m.entries()].sort((a,b)=>b[1]-a[1]);},[collected]);
  const sorter=<T,>(rows:T[],val:(r:T,k:string)=>any)=>[...rows].sort((a,b)=>{const x=val(a,sort.k),y=val(b,sort.k);return (typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y)))*sort.dir;});
@@ -59,37 +65,42 @@ export default function MoneyPage(){
  const sales=useMemo(()=>{const w=q.trim().toLowerCase();const out:any[]=[];
   for(const r of invoices)if(BILLABLE(r.status)&&inPeriod(r.payload.issueDate,period))for(const l of r.payload.lines||[])out.push({id:r.id,invoiceNo:r.payload.invoiceNo,customer:r.payload.customer,date:dateOnly(r.payload.issueDate),item:l.description,type:l.itemType||'service',qty:num(l.quantity),amount:num(l.amount),seller:r.payload.salesperson});
   return sorter(out.filter(s=>(itemType==='all'||s.type===itemType)&&(!w||`${s.item} ${s.customer} ${s.invoiceNo}`.toLowerCase().includes(w))),(r:any,k)=>k==='amount'?r.amount:k==='client'?r.customer:k==='item'?r.item:r.date);},[invoices,period,itemType,q,sort]);
+ const dueList=useMemo(()=>{const w=q.trim().toLowerCase();
+  const l=open.filter(r=>(dueKind==='all'||(dueKind==='overdue'?isLate(r):dueKind==='part'?num(r.payload.paid)>0:num(r.payload.paid)<=0))&&(!w||`${r.payload.invoiceNo} ${r.payload.customer}`.toLowerCase().includes(w)));
+  return sorter(l,(r,k)=>k==='balance'?num(r.payload.balance):k==='total'?num(r.payload.total):k==='no'?String(r.payload.invoiceNo):k==='client'?String(r.payload.customer):k==='late'?lateDays(r):dateOnly(r.payload.dueDate||r.payload.issueDate));},[open,dueKind,q,sort,today]);
  const links=useMemo(()=>{const w=q.trim().toLowerCase();return open.filter(r=>!w||`${r.payload.invoiceNo} ${r.payload.customer}`.toLowerCase().includes(w));},[open,q]);
 
  const shareLink=async(r:Row)=>{try{const [d,org]=await Promise.all([api<any>(`/modules/invoices/${r.id}/pay-link`,{method:'POST',body:JSON.stringify({})}),api<any>('/system/org').catch(()=>({}))]);
   setShare({url:d.url,phone:d.phone||'',email:d.email||'',customer:String(r.payload.customer||''),invoiceNo:String(r.payload.invoiceNo),balance:num(r.payload.balance),clinic:org.org_name||'our clinic'});}catch(e:any){toast.push('err',e.message);}};
  const exportCsv=()=>{
   if(tab==='invoices')downloadCsv('invoices',[{key:'invoiceNo',label:'Invoice'},{key:'customer',label:'Client'},{key:'issueDate',label:'Date'},{key:'total',label:'Total'},{key:'paid',label:'Paid'},{key:'balance',label:'Balance'},{key:'status',label:'Status'}],invList.map(r=>({...r.payload,status:r.status})));
+  else if(tab==='due')downloadCsv('due-payment',[{key:'invoiceNo',label:'Invoice'},{key:'customer',label:'Client'},{key:'issueDate',label:'Bill date'},{key:'dueDate',label:'Due date'},{key:'total',label:'Total'},{key:'paid',label:'Paid'},{key:'balance',label:'Due'},{key:'late',label:'Days late'},{key:'status',label:'Status'}],dueList.map(r=>({...r.payload,issueDate:dateOnly(r.payload.issueDate),dueDate:dateOnly(r.payload.dueDate),late:lateDays(r),status:r.status})));
   else if(tab==='payments')downloadCsv('payments',[{key:'receiptNo',label:'Receipt'},{key:'invoiceNo',label:'Invoice'},{key:'customer',label:'Client'},{key:'method',label:'Method'},{key:'amount',label:'Amount'},{key:'paidAt',label:'Paid at'},{key:'status',label:'Status'}],payList.map(r=>({...r.payload,status:r.status})));
   else if(tab==='sales')downloadCsv('sales-history',[{key:'date',label:'Date'},{key:'invoiceNo',label:'Invoice'},{key:'customer',label:'Client'},{key:'item',label:'Item'},{key:'type',label:'Type'},{key:'qty',label:'Qty'},{key:'amount',label:'Amount'}],sales);
-  else toast.push('info','Open Invoices, Payments or Sales history to export.');
+  else toast.push('info','Open Invoices, Due Payment or Sales history to export.');
  };
- const canExport=['invoices','payments','sales'].includes(tab)&&meta.can('invoices','export');
- const showPeriod=tab!=='links';
+ const canExport=['invoices','due','payments','sales'].includes(tab)&&meta.can('invoices','export');
+ const showPeriod=!['links','due'].includes(tab);// what is due is due now, whenever the bill was raised
  const SortTh=({h}:{h:{label:string;right?:boolean;sort?:string}})=>h.sort?<button onClick={()=>flip(h.sort!)} className='inline-flex items-center gap-1 hover:text-slate-900'>{h.label}<ArrowDownUp size={11} className={sort.k===h.sort?'text-[#1976D2]':'text-slate-300'}/></button>:<>{h.label}</>;
  const Head=({cols}:{cols:{label:string;right?:boolean;sort?:string}[]})=><thead><tr>{cols.map(h=><th key={h.label} className={`!bg-transparent !px-4 !py-3 !text-[12px] !normal-case !tracking-normal !font-semibold !text-slate-500 ${h.right?'text-right':'text-left'}`}><SortTh h={h}/></th>)}</tr></thead>;
- const Wrap=({cols,children,empty}:{cols:any[];children:React.ReactNode;empty:boolean})=><div className='overflow-x-auto'><table className='w-full min-w-[760px]'><Head cols={cols}/><tbody className='divide-y divide-slate-100'>{children}</tbody></table>{empty&&<Empty title='Nothing to show' sub='Try a different period, or clear the search and filters.'/>}</div>;
+ const Wrap=({cols,children,empty,none}:{cols:any[];children:React.ReactNode;empty:boolean;none?:[string,string]})=><div className='overflow-x-auto'><table className='w-full min-w-[760px]'><Head cols={cols}/><tbody className='divide-y divide-slate-100'>{children}</tbody></table>{empty&&<Empty title={none?.[0]||'Nothing to show'} sub={none?.[1]||'Try a different period, or clear the search and filters.'}/>}</div>;
 
  return <div>
   <PageHead title='Money' sub='Invoices, payments and sales, all in one place.'>
    {meta.can('refunds','view')&&<Link href='/module/invoices/refund-requests' className='inline-flex h-10 items-center rounded-full border border-slate-200 bg-white px-4 text-[14px] font-semibold text-slate-800 shadow-sm hover:bg-slate-50'>Disputes</Link>}
    {meta.can('payments','view')&&<button type='button' onClick={()=>setWallet(true)} className='inline-flex h-10 items-center gap-2 rounded-full bg-[#141B34] px-4 text-[14px] font-semibold text-white hover:bg-[#1F2847]'><WalletIcon size={15}/>Open wallet<span className='h-4 w-7 rounded-full bg-amber-400'/></button>}
    {canExport&&tab!=='payments'&&<Btn onClick={exportCsv}><Download size={15}/>Export CSV</Btn>}
-   {meta.can('invoices','create')&&<Link href='/module/invoices/invoice-list?new=1'><Btn kind='primary'>New sale</Btn></Link>}
+   {meta.can('invoices','create')&&<Link href='/module/invoices/invoice-list?new=1'><Btn kind='primary'>Gross Sales</Btn></Link>}
   </PageHead>
-  <Tabs items={TABS.map(t=>({...t,count:t.key==='invoices'?inv.total:t.key==='payments'?pay.total:t.key==='links'?open.length:undefined}))} value={tab} onChange={setTab}/>
+  <Tabs items={TABS.map(t=>({...t,count:t.key==='invoices'?inv.total:t.key==='due'?open.length:t.key==='links'?open.length:undefined}))} value={tab} onChange={setTab}/>
   {share&&<ShareModal share={share} onClose={()=>setShare(null)}/>}
   {wallet&&<WalletModal payments={payments} onClose={()=>setWallet(false)}/>}
   {tab!=='payments'&&<div className='mt-5 flex flex-wrap items-center gap-3'>
-   {tab!=='overview'&&<SearchBox className='w-full sm:w-72' value={q} onChange={setQ} placeholder={tab==='sales'?'Search item, client or invoice':'Search invoice, client or receipt'}/>}
+   {tab!=='overview'&&<SearchBox className='w-full sm:w-72' value={q} onChange={setQ} placeholder={tab==='sales'?'Search item, client or invoice':tab==='due'?'Search invoice or client':'Search invoice, client or receipt'}/>}
    {showPeriod&&<Pick label='Period' value={period} onChange={setPeriod} options={PERIODS}/>}
    {tab==='invoices'&&<Pick label='Status' value={status} onChange={setStatus} options={[{key:'all',label:'All statuses'},...['draft','finalized','partially_paid','paid','overdue','refunded','cancelled'].map(s=>({key:s,label:pretty(s)}))]}/>}
    {tab==='payments'&&<><Pick label='Method' value={method} onChange={setMethod} options={[{key:'all',label:'All methods'},...['cash','bank_transfer','bkash','nagad','card','online_gateway'].map(s=>({key:s,label:pretty(s)}))]}/><Pick label='Status' value={status} onChange={setStatus} options={[{key:'all',label:'All statuses'},...['pending','verified','failed','refunded','voided'].map(s=>({key:s,label:s}))]}/></>}
+   {tab==='due'&&<Pick label='Show' value={dueKind} onChange={setDueKind} options={DUE_KINDS}/>}
    {tab==='sales'&&<Pick label='Type' value={itemType} onChange={setItemType} options={[{key:'all',label:'All items'},{key:'service',label:'Services'},{key:'product',label:'Products'},{key:'package',label:'Packages'}]}/>}
   </div>}
 
@@ -116,7 +127,18 @@ export default function MoneyPage(){
   :tab==='invoices'?<Card><Wrap empty={!invList.length} cols={[th('Invoice','no'),th('Client','client'),th('Date','date'),th('Total','total',true),{label:'Paid',right:true},th('Balance','balance',true),{label:'Status'}]}>
     {invList.slice(0,200).map(r=><tr key={r.id} className='hover:bg-slate-50/70'><Td strong><Link className='text-[#1976D2] hover:underline' href={`/module/invoices/invoice-list?q=${encodeURIComponent(r.payload.invoiceNo)}`}>{r.payload.invoiceNo}</Link></Td><Td>{r.payload.customer}</Td><Td>{fmtDate(r.payload.issueDate)}</Td><Td right strong>{money(r.payload.total)}</Td><Td right>{money(r.payload.paid)}</Td><Td right>{num(r.payload.balance)>0?<b className='text-red-600'>{money(r.payload.balance)}</b>:money(0)}</Td><Td><Badge tone={tone(r.status)}>{pretty(r.status)}</Badge></Td></tr>)}</Wrap>
     {invList.length>200&&<p className='border-t border-slate-100 p-3 text-center text-[12.5px] text-slate-500'>Showing the first 200 of {invList.length}. Narrow the period or search to see the rest.</p>}</Card>
-  :tab==='payments'?<PaymentsPanel rows={payments} invoices={invoices} canExport={meta.can('invoices','export')}/>
+  :tab==='due'?<div className='space-y-4'>
+   <div className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
+    <Stat label='Total due' value={money(owed(open))} hint={`${open.length} bill${open.length===1?'':'s'}`} tone={open.length?'bad':undefined}/>
+    <Stat label='Past the due date' value={money(owed(open.filter(isLate)))} hint={`${open.filter(isLate).length} bill${open.filter(isLate).length===1?'':'s'}`} tone={open.some(isLate)?'bad':undefined}/>
+    <Stat label='Partly paid' value={money(owed(open.filter(r=>num(r.payload.paid)>0)))} hint={`${open.filter(r=>num(r.payload.paid)>0).length} bills, still to pay`}/>
+    <Stat label='Clients who owe' value={new Set(open.map(r=>String(r.payload.customer||'').trim().toLowerCase())).size} hint='with money still due'/>
+   </div>
+   <Card><Wrap empty={!dueList.length} none={open.length?undefined:['Nothing is due','Every bill is paid in full.']} cols={[th('Invoice','no'),th('Client','client'),{label:'Bill date'},th('Due date','date'),th('Total','total',true),{label:'Paid',right:true},th('Due','balance',true),th('Late','late',true),{label:'Status'}]}>
+    {dueList.slice(0,200).map(r=>{const late=lateDays(r);return <tr key={r.id} className='hover:bg-slate-50/70'><Td strong><Link className='text-[#1976D2] hover:underline' href={`/module/invoices/invoice-list?q=${encodeURIComponent(r.payload.invoiceNo)}`}>{r.payload.invoiceNo}</Link></Td><Td>{r.payload.customer}</Td><Td>{fmtDate(r.payload.issueDate)}</Td><Td>{r.payload.dueDate?fmtDate(r.payload.dueDate):'—'}</Td><Td right>{money(r.payload.total)}</Td><Td right>{money(r.payload.paid)}</Td><Td right><b className='text-red-600'>{money(r.payload.balance)}</b></Td><Td right>{late?`${late} day${late===1?'':'s'}`:'—'}</Td><Td><Badge tone={tone(r.status)}>{pretty(r.status)}</Badge></Td></tr>;})}</Wrap>
+    {dueList.length>200&&<p className='border-t border-slate-100 p-3 text-center text-[12.5px] text-slate-500'>Showing the first 200 of {dueList.length}. Search to see the rest.</p>}
+    {dueList.length>0&&<div className='flex justify-between border-t border-slate-100 px-4 py-3 text-[13px]'><span className='text-slate-500'>{dueList.length} bill{dueList.length===1?'':'s'}</span><b className='text-red-600'>{money(owed(dueList))}</b></div>}</Card></div>
+  :tab==='payments'?<div><button type='button' onClick={()=>setTab('overview')} className='mb-3 text-[13px] font-medium text-[#1976D2] hover:underline'>← Back to Overview</button><PaymentsPanel rows={payments} invoices={invoices} canExport={meta.can('invoices','export')}/></div>
   :tab==='sales'?<Card><Wrap empty={!sales.length} cols={[th('Date','date'),{label:'Invoice'},th('Client','client'),th('Item','item'),{label:'Type'},{label:'Qty',right:true},th('Amount','amount',true)]}>
     {sales.slice(0,300).map((s,i)=><tr key={`${s.id}-${i}`} className='hover:bg-slate-50/70'><Td>{fmtDate(s.date)}</Td><Td>{s.invoiceNo}</Td><Td>{s.customer}</Td><Td strong>{s.item}</Td><Td><span className='capitalize'>{s.type}</span></Td><Td right>{s.qty}</Td><Td right strong>{money(s.amount)}</Td></tr>)}</Wrap>
     {sales.length>0&&<div className='flex justify-between border-t border-slate-100 px-4 py-3 text-[13px]'><span className='text-slate-500'>{sales.length} lines</span><b>{money(sales.reduce((a,s)=>a+s.amount,0))}</b></div>}</Card>
@@ -127,7 +149,7 @@ export default function MoneyPage(){
  </div>;
 }
 
-// Payments tab (PDF layout): card with count, period pill, status select and search; filter chips; sortable table with
+// Payments taken (PDF layout; Overview → Latest payments → View all): card with count, period pill, status select and search; filter chips; sortable table with
 // Edit Columns, row selection and paging. Everything comes from the payments table.
 const PCOLS=[{k:'receiptNo',l:'Payment No'},{k:'invoiceNo',l:'Invoice No'},{k:'paidAt',l:'Payment Date'},{k:'customer',l:'Client'},{k:'method',l:'Type'},{k:'provider',l:'Provider'},{k:'takenBy',l:'Team'},{k:'amount',l:'Amount'},{k:'status',l:'Status'}];
 const provider=(m:string)=>m==='online_gateway'?'Online gateway':m==='bkash'||m==='nagad'?'Mobile wallet':m==='card'?'Card terminal':m==='bank_transfer'?'Bank':'In clinic';

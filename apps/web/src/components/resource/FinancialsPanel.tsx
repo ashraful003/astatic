@@ -90,7 +90,7 @@ export default function FinancialsPanel({invoices,payments,patient,onChanged}:{i
       <td className='px-3 py-3 text-right font-semibold tabular-nums'>{money(i.total)}</td>
       <td className={`px-3 py-3 text-right font-semibold tabular-nums ${n(i.balance)>0?'text-red-600':''}`}>{money(i.balance)}</td>
       <td className='relative px-3 py-3'><div className='flex items-center justify-end gap-1'>
-       <div className='absolute right-10 top-1/2 z-10 hidden -translate-y-1/2 items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-sm group-hover:flex'>
+       <div className='absolute right-10 top-1/2 z-10 hidden -translate-y-1/2 items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 shadow-sm group-hover:flex touch:static touch:flex touch:translate-y-0 touch:border-0 touch:bg-transparent touch:p-0 touch:shadow-none'>
         {n(i.balance)>0&&i.status!=='draft'&&meta.can('invoices','edit')&&<button type='button' onClick={()=>setPay(i)} className='inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-[#1976D2] px-2.5 py-1 text-[13px] font-semibold text-white'><CreditCard size={14}/> Quick pay</button>}
         <button type='button' aria-label='Preview invoice' onClick={()=>setPreview(i)} className='grid h-7 w-7 place-items-center rounded text-slate-600 hover:bg-slate-100'><Eye size={15}/></button>
         <button type='button' aria-label='Edit invoice' onClick={()=>editInv(i)} className='grid h-7 w-7 place-items-center rounded text-slate-600 hover:bg-slate-100'><Pencil size={14}/></button>

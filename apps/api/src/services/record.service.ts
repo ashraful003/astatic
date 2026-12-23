@@ -6,7 +6,11 @@ import {Actor,Row,loadAll,loadOne,insertRow,saveRow,removeRow,resetMemory as res
 import {beforeSave,afterSave,beforeList} from './hooks.service';
 import {knownOptions,loadOptionOverrides} from './options.service';
 import {packageSessionsFor} from './packagesessions.service';
-async function withHints(key:string,def:ResourceDef,rows:Row[]){const m=rows.map(r=>maskRow(def,r));if(key!=='appointments')return m;const ps=await packageSessionsFor(rows);return m.map(r=>({...r,hints:{packageSessions:ps.get(r.id)||0}}));}
+import {folderOnly} from './permissions';
+// a nurse works from the calendar: who is booked, when and for what, but not the booking's contact details, age or notes
+const FOLDER_HIDES=['phone','email','age','area','notes'];
+async function withHints(key:string,def:ResourceDef,rows:Row[],actor?:Actor){let m=rows.map(r=>maskRow(def,r));if(key!=='appointments')return m;
+ if(actor&&await folderOnly(actor.role))m=m.map(r=>{const payload={...r.payload};for(const k of FOLDER_HIDES)delete payload[k];return {...r,payload};});const ps=await packageSessionsFor(rows);return m.map(r=>({...r,hints:{packageSessions:ps.get(r.id)||0}}));}
 export type {Actor,Row};
 export class HttpError extends Error{constructor(public status:number,message:string){super(message)}}
 export const resetMemory=()=>resetStore();
@@ -85,9 +89,9 @@ export async function listRecords(key:string,actor:Actor,q='',status='',page=1,l
  rows.sort((x,y)=>{const a=val(x),b=val(y);let c:number;if(field&&(field.type==='number'||field.type==='currency'))c=(Number(a)||0)-(Number(b)||0);else c=String(a??'').localeCompare(String(b??''),undefined,{numeric:true});
   if(c===0&&seq&&sort!==seq)c=String(x.payload[seq]??'').localeCompare(String(y.payload[seq]??''),undefined,{numeric:true});return asc?c:-c;});
  const total=rows.length;
- return {data:await withHints(key,def,rows.slice((page-1)*limit,page*limit)),pagination:{page,limit,total,totalPages:Math.ceil(total/limit)}};
+ return {data:await withHints(key,def,rows.slice((page-1)*limit,page*limit),actor),pagination:{page,limit,total,totalPages:Math.ceil(total/limit)}};
 }
-export async function getRecord(key:string,id:string,actor:Actor){const def=res(key);const r=await loadOne(key,id,actor);return r?(await withHints(key,def,[r]))[0]:null;}
+export async function getRecord(key:string,id:string,actor:Actor){const def=res(key);const r=await loadOne(key,id,actor);return r?(await withHints(key,def,[r],actor))[0]:null;}
 export async function allRecords(key:string,actor:Actor){return loadAll(key,actor);}
 
 export async function createRecord(key:string,input:any,actor:Actor,opts:{system?:boolean;status?:string;skipRequired?:boolean}={}):Promise<Row&{warnings?:string[]}>{

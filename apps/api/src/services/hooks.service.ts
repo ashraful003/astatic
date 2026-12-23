@@ -15,6 +15,7 @@ export const ACTIVE_APPT=['pending','confirmed','checked_in','in_progress','resc
 export const DOCTOR_OWN=['encounters','prescriptions'];
 export const notDoctorsOwn=(key:string,row:{payload:Record<string,any>}|null,actor:Actor)=>actor.role==='doctor'&&DOCTOR_OWN.includes(key)&&!!row&&lc(row.payload.doctor)!==''&&!same(row.payload.doctor,actor.name);
 import {sendSmsNow} from './sms';
+import {hospitalAdmin,HOSPITAL_ONLY} from './permissions';
 export const PROVIDER_NOTE='Provider not configured — message logged and queued, nothing left the system.';
 export const sys=(key:string,payload:Record<string,any>,status?:string,actor:Actor=SYSTEM)=>createRecord(key,payload,actor,{system:true,status});
 export async function find(key:string,pred:(r:Row)=>boolean,actor:Actor=SYSTEM){return (await loadAll(key,actor)).find(pred)||null;}
@@ -281,6 +282,9 @@ export async function beforeSave(def:ResourceDef,p:Record<string,any>,old:Row|nu
  const k=def.key;
  // only a doctor writes a prescription: nobody else, whatever their role or permissions (the system itself is exempt for imports)
  if(k==='prescriptions'&&!old&&actor.role!=='doctor'&&actor.id!=='system')throw new HttpError(403,'Only doctors can write prescriptions.');
+ // the hospital's details (name, logo, contact, billing, bank, VIP limits) are an admin's to add or change, from Settings
+ if(k==='settings'&&actor.id!=='system'&&!hospitalAdmin(actor.role)){const {ORG_FIELDS}=await import('./orgsettings');
+  if(ORG_FIELDS.some(f=>f.key===String(p.key??'')||f.key===String(old?.payload.key??'')))throw new HttpError(403,HOSPITAL_ONLY);}
  if(actor.role==='doctor'&&DOCTOR_OWN.includes(k)){
   if(notDoctorsOwn(k,old,actor))throw new HttpError(403,`This ${def.singular.toLowerCase()} was written by ${old!.payload.doctor}. Only they can change it.`);
   if(actor.name)p.doctor=actor.name;}

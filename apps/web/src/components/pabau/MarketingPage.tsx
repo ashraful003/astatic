@@ -136,7 +136,7 @@ function Campaigns(){
  const router=useRouter();const sp=useSearchParams();const k=CH.some(c=>c.key===sp.get('ch'))?String(sp.get('ch')):'overview';
  const data=useRows('bulkmessages',{limit:1000});const count=(c:string)=>data.rows.filter(r=>r.status!=='archived'&&(r.payload.channel||'WhatsApp')===c).length;
  const go=(x:string)=>router.replace(`/marketing/campaigns${x==='overview'?'':`?ch=${x}`}`);
- return <Card className='p-5'><div className='mb-5 flex gap-1 border-b border-slate-100' role='tablist'>{CH.map(c=><button key={c.key} role='tab' aria-selected={k===c.key} type='button' onClick={()=>go(c.key)} className={`-mb-px flex items-center gap-2 border-b-2 px-3 pb-3 text-[14.5px] ${k===c.key?'border-[#1976D2] font-semibold text-[#1565C0]':'border-transparent text-slate-700'}`}>{c.ch&&<ChannelIcon ch={c.ch} size={15}/>}{c.label}{c.ch&&<span className='rounded-full bg-slate-100 px-1.5 text-[11px] text-slate-500'>{count(c.ch)}</span>}</button>)}</div>
+ return <Card className='p-5'><div className='mb-5 flex gap-1 overflow-x-auto border-b border-slate-100' role='tablist'>{CH.map(c=><button key={c.key} role='tab' aria-selected={k===c.key} type='button' onClick={()=>go(c.key)} className={`-mb-px flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 pb-3 text-[14.5px] ${k===c.key?'border-[#1976D2] font-semibold text-[#1565C0]':'border-transparent text-slate-700'}`}>{c.ch&&<ChannelIcon ch={c.ch} size={15}/>}{c.label}{c.ch&&<span className='rounded-full bg-slate-100 px-1.5 text-[11px] text-slate-500'>{count(c.ch)}</span>}</button>)}</div>
   {k==='overview'?<CampaignsOverview go={go}/>:<ChannelCampaigns key={k} ch={CH.find(c=>c.key===k)!.ch!} label={CH.find(c=>c.key===k)!.label}/>}</Card>;
 }
 

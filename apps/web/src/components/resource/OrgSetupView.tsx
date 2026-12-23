@@ -8,6 +8,7 @@ import {useAuth} from '../AuthProvider';
 import {Org,setOrg,applyTheme} from '@/lib/org';
 import SmsSettings from './SmsSettings';
 import EmailSettings from './EmailSettings';
+import HospitalLocations from './HospitalLocations';
 
 
 const Card=({icon:I,title,hint,children}:{icon:any;title:string;hint:string;children:React.ReactNode})=>
@@ -44,7 +45,7 @@ export default function OrgSetupView({refreshKey}:{refreshKey:number}){
  const dis=!canEdit;
  const [first,...rest]=String(v.org_name||'Clinic').trim().split(/\s+/);
  return <div className='space-y-6 pb-24'>
-  {!canEdit&&<div className='rounded-2xl bg-amber-50 text-amber-800 text-sm px-4 py-3'>Only admins can change these settings. You can look, but not edit.</div>}
+  {!canEdit&&<div role='note' className='rounded-2xl bg-amber-50 text-amber-800 text-sm px-4 py-3'>Only an admin can add or change the hospital information. You can look, but not edit.</div>}
 
   <Card icon={Building2} title='Your organization' hint='Shown in the sidebar, on invoices and on printed pages'>
    <div className='grid md:grid-cols-2 gap-4'>
@@ -104,6 +105,9 @@ export default function OrgSetupView({refreshKey}:{refreshKey:number}){
 
   {canEdit&&<EmailSettings/>}
   {canEdit&&<SmsSettings/>}
+
+  {/* the hospital's locations: always the last section */}
+  <HospitalLocations canEdit={canEdit}/>
 
   {canEdit&&<div className={`fixed bottom-0 left-0 right-0 z-30 transition-transform ${dirty?'translate-y-0':'translate-y-full'} no-print`}>
    <div className='mx-auto max-w-[1100px] px-4 md:px-9 pb-4'><div className='bg-white border border-slate-200 shadow-xl rounded-2xl px-5 py-3 flex items-center gap-3'>

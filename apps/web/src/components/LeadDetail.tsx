@@ -37,7 +37,7 @@ export default function LeadDetail(){
  const items:Any[]=Array.isArray(p.quoteItems)?p.quoteItems:[];
  const rows:[string,React.ReactNode][]=[['Lead ID',p.leadCode?<span className='inline-flex items-center gap-2'>{p.leadCode}<button type='button' onClick={()=>{navigator.clipboard?.writeText(p.leadCode);toast.push('ok','Copied');}} className='inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-0.5 text-[12.5px] hover:bg-slate-200'><Copy size={11}/>Copy</button></span>:''],['Mobile',p.phone],['Email',p.email],['Lead source',p.source],['Campaign',p.campaign],['Interested in',(p.interestedService||[]).join(', ')],['Priority',p.priority&&pretty(p.priority)],['Next follow-up',p.nextFollowUp&&when(p.nextFollowUp)],['Marketing consent',p.consent===undefined?'':p.consent?'Yes':'No'],['Lost reason',p.lostReason]];
  if(dlg==='services')return <LeadServices lead={r} owners={lm?.owners||[]} onClose={()=>setDlg('')} onSaved={()=>{setDlg('');load();}}/>;
- return <div className='-m-4 min-h-[calc(100vh/var(--z)-4rem)] bg-[#F4F6F9] p-4 sm:-m-6 sm:p-6'>
+ return <div className='-m-4 min-h-[calc(100vh/var(--z)-4rem)] bg-[#F4F6F9] p-4 md:-m-7 md:p-6'>
   <div className='rounded-2xl border border-slate-200 bg-white'>
    <div className='px-6 pt-4'><Link href='/leads' className='inline-flex items-center gap-1 text-[15px] text-[#1976D2] hover:underline'><ChevronLeft size={16}/>Leads</Link></div>
    <div className='flex flex-wrap items-center gap-3 px-6 pb-3 pt-2'>

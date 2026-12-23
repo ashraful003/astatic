@@ -1,7 +1,8 @@
 'use client';
 // Patient card (Pabau "client card"): profile on the left (Personal / Relationships / Medical),
 // sections across the top (Summary, Appointments, EMR, Images, Financials, Communications, Memberships, Packages, More) and a
-// Summary of widgets the user can arrange and switch on or off (kept in their preferences).
+// Summary of widgets the user can arrange and switch on or off (kept in their preferences). A nurse, who may not open
+// client records, gets ClientFolder instead: the client's name and ID, then their consent forms, images and packages.
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {Gift,CreditCard,Activity,Clock3,FlaskConical,Pill,RefreshCw,TrendingUp,BadgeCheck,Package,AlertTriangle,ArrowDown,ArrowUp,Bell,CalendarDays,CalendarPlus,ChevronDown,ChevronLeft,ChevronRight,ClipboardList,Copy,ExternalLink,FileText,GripVertical,HeartPulse,LayoutGrid,Leaf,Mail,MessageSquare,Minimize2,MoreHorizontal,Pencil,PhoneCall,Plus,Receipt,Send,ShieldCheck,SlidersHorizontal,Sparkles,StickyNote,Stethoscope,User,Users,X} from 'lucide-react';
@@ -41,7 +42,7 @@ const Chip=({s}:{s:string})=>{const t=tone(s);return <span className={`inline-fl
 const Empty=({text}:{text:string})=><p className='rounded-2xl border border-dashed border-slate-200 py-10 text-center text-sm text-muted'>{text}</p>;
 const Stat=({v,l,c}:{v:React.ReactNode;l:string;c?:string})=><div className='min-w-[96px]'><p className='text-[26px] font-semibold leading-none tabular-nums text-slate-900' style={{color:c}}>{v}</p><p className='mt-1.5 text-[12.5px] text-slate-600'>{l}</p></div>;
 
-export default function PatientCard({name,id,formId,initialTab='summary',onClose,onEdit,onSale,onRaiseInvoice,onRebookAppt}:{name?:string;id?:string;formId?:string;initialTab?:Tab;onClose:()=>void;onEdit?:()=>void;onSale?:()=>void;onRaiseInvoice?:(list:Any[])=>void;onRebookAppt?:(a:Any)=>void}){
+function FullCard({name,id,formId,initialTab='summary',onClose,onEdit,onSale,onRaiseInvoice,onRebookAppt}:{name?:string;id?:string;formId?:string;initialTab?:Tab;onClose:()=>void;onEdit?:()=>void;onSale?:()=>void;onRaiseInvoice?:(list:Any[])=>void;onRebookAppt?:(a:Any)=>void}){
  const org=useOrg();
  const router=useRouter();const {user,savePrefs}=useAuth();const meta=useMeta();const toast=useToast();const [menu,setMenu]=useState(false);
  const [d,setD]=useState<Card|null>(null);const [err,setErr]=useState('');const [tab,setTab]=useState<Tab>(initialTab);
@@ -139,7 +140,7 @@ export default function PatientCard({name,id,formId,initialTab='summary',onClose
   <div className='mb-2 flex items-center justify-between'><p className='text-[12px] font-semibold uppercase tracking-[.12em] text-slate-700'>{label} <span className='ml-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500'>{list.length}</span></p>{can&&<button type='button' aria-label={`Add ${label.toLowerCase()}`} onClick={()=>kind==='allergies'?setCdlg('allergy'):kind==='alerts'?setCdlg('alerts'):setAdding({kind,text:''})} className='grid h-7 w-7 place-items-center rounded-full text-slate-500 hover:bg-slate-100'><Plus size={16}/></button>}</div>
   <div className='min-h-[150px] rounded-xl border border-slate-100 bg-[#FAFBFC] p-3'>
    {adding?.kind===kind&&<form onSubmit={e=>{e.preventDefault();addItem();}} className='mb-2 space-y-2'><textarea autoFocus rows={2} aria-label={`New ${label.toLowerCase()}`} value={adding.text} onChange={e=>setAdding({kind,text:e.target.value})} className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[13.5px] outline-none focus:border-[#1976D2]' placeholder={kind==='notes'?'Write a note for the team…':kind==='alerts'?'e.g. Prefers female doctor':'e.g. Penicillin'}/><div className='flex justify-end gap-1.5'><button type='button' onClick={()=>setAdding(null)} className='rounded-lg px-3 py-1.5 text-[13px] text-slate-600 hover:bg-slate-100'>Cancel</button><button type='submit' disabled={busy||!adding.text.trim()} className='rounded-lg bg-[#1976D2] px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-50'>{busy?'Saving…':'Add'}</button></div></form>}
-   {list.length?<ul className='space-y-1.5'>{list.map((x,i)=><li key={i} className={`group flex items-start gap-2 rounded-lg px-2.5 py-2 text-[13.5px] ${kind==='alerts'?'bg-amber-50 text-amber-900':kind==='allergies'?'bg-red-50 text-red-800':'bg-white text-slate-800 ring-1 ring-slate-100'}`}><span className='min-w-0 flex-1 whitespace-pre-wrap'>{x.text}{x.sub&&<span className='mt-0.5 block text-[11.5px] text-slate-500'>{x.sub}</span>}</span>{kind!=='notes'&&can&&<button type='button' aria-label={`Remove ${x.text}`} onClick={()=>removeItem(kind,i)} className='opacity-0 transition group-hover:opacity-100 focus:opacity-100'><X size={14}/></button>}</li>)}</ul>
+   {list.length?<ul className='space-y-1.5'>{list.map((x,i)=><li key={i} className={`group flex items-start gap-2 rounded-lg px-2.5 py-2 text-[13.5px] ${kind==='alerts'?'bg-amber-50 text-amber-900':kind==='allergies'?'bg-red-50 text-red-800':'bg-white text-slate-800 ring-1 ring-slate-100'}`}><span className='min-w-0 flex-1 whitespace-pre-wrap'>{x.text}{x.sub&&<span className='mt-0.5 block text-[11.5px] text-slate-500'>{x.sub}</span>}</span>{kind!=='notes'&&can&&<button type='button' aria-label={`Remove ${x.text}`} onClick={()=>removeItem(kind,i)} className='opacity-0 transition group-hover:opacity-100 focus:opacity-100 touch:opacity-100'><X size={14}/></button>}</li>)}</ul>
    :adding?.kind!==kind&&<div className='grid place-items-center py-5 text-center'><span className='grid h-11 w-11 place-items-center rounded-full bg-white text-slate-500 ring-1 ring-slate-200'><I size={19}/></span><p className='mt-2 text-[14px] font-semibold text-slate-800'>{emptyT}</p><p className='mt-1 max-w-[220px] text-[12.5px] text-slate-500'>{emptyS}</p></div>}
   </div></div>;
 
@@ -328,5 +329,50 @@ export default function PatientCard({name,id,formId,initialTab='summary',onClose
   {cdlg==='fields'&&p.id&&<CustomFieldsEditor patient={p} onClose={()=>setCdlg('')} onSaved={load}/>}
   {cdlg==='access'&&p.id&&<VisibilityDialog patient={p} onClose={()=>setCdlg('')} onSaved={load}/>}
   {cdlg==='mail'&&p.id&&<NewMailDialog patient={p} onClose={()=>setCdlg('')} onSent={load}/>}
+ </div>;
+}
+
+type CardProps=React.ComponentProps<typeof FullCard>;
+export default function PatientCard(props:CardProps){
+ const meta=useMeta();
+ const folder=!meta.can('patients','view')&&(meta.can('consents','view')||meta.can('patientfiles','view'));
+ return folder?<ClientFolder {...props}/>:<FullCard {...props}/>;
+}
+
+type FolderTab='consentforms'|'images'|'packages';
+/** a nurse's view of a client (Calendar → appointment): nothing about the client but their consent forms, images and packages */
+function ClientFolder({name,id,formId,initialTab,onClose}:CardProps){
+ const meta=useMeta();
+ const [d,setD]=useState<Card|null>(null);const [err,setErr]=useState('');
+ const [tab,setTab]=useState<FolderTab>(initialTab==='images'||initialTab==='packages'?initialTab:'consentforms');
+ const load=useCallback(()=>{const q=id?`id=${encodeURIComponent(id)}`:`name=${encodeURIComponent(name||'')}`;return api<Card>(`/modules/patients/card?${q}`).then(setD).catch(e=>setErr(e.message));},[id,name]);
+ useEffect(()=>{load();},[load]);
+ // the photo viewer, camera and package dialogs catch their own Escape first
+ useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose();};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k);},[onClose]);
+ const p=d?.patient||{};const nm=String(p.name||name||'');
+ const canForms=meta.can('consents','view'),seePhotos=meta.can('patientfiles','view');const canImages=!!p.id&&seePhotos;const imgs=useClientImages(canImages?String(p.id):'');
+ const live=(d?.customerpackages||[]).filter(c=>!['expired','completed','cancelled','refunded'].includes(c.status)).length;
+ const tabs:{k:FolderTab;label:string;I:React.ComponentType<{size?:number}>;n:number|null;on:boolean}[]=[
+  {k:'consentforms',label:'Consent forms',I:FileText,n:null,on:canForms},
+  {k:'images',label:'Images',I:Images,n:imgs.data?imgs.data.photos.length:null,on:seePhotos},
+  {k:'packages',label:'Packages',I:Package,n:d?.customerpackages?live:null,on:d?.customerpackages!==null}];
+ return <div className='fixed inset-0 z-[70] flex bg-slate-900/30' role='dialog' aria-modal='true' aria-label={`Client — ${nm}`}>
+  <div className='relative m-0 flex h-full w-full flex-col overflow-hidden bg-[#F4F7FA] md:m-4 md:ml-16 md:h-[calc(100%-2rem)] md:rounded-3xl md:shadow-2xl'>
+   <header className='border-b border-slate-200 bg-white px-4 pb-3 pt-4 md:px-6'>
+    <div className='flex items-center gap-3'>
+     <span className='grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#28393F] text-[15px] font-semibold text-white'>{initials(nm)}</span>
+     <div className='min-w-0 flex-1'><p className='truncate text-[17px] font-semibold text-slate-900'>{nm||'Client'}</p><p className='truncate text-[12.5px] text-slate-500'>{p.patientCode?`ID ${p.patientCode}`:'Client'}</p></div>
+     <button type='button' onClick={onClose} aria-label='Close client' title='Close' className='grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#1F2A33] text-white hover:bg-black'><X size={18}/></button>
+    </div>
+    <nav aria-label='Client sections' className='mt-3 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'>{tabs.filter(x=>x.on).map(x=>{const on=tab===x.k;return <button key={x.k} type='button' onClick={()=>setTab(x.k)} aria-current={on?'page':undefined}
+     className={`inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-[14px] font-medium transition ${on?'bg-[#1976D2] text-white shadow-sm':'text-slate-700 hover:bg-slate-100'}`}><x.I size={16}/>{x.label}{x.n!==null&&<span className={`rounded-full px-2 py-0.5 text-[11.5px] ${on?'bg-white/20':'bg-slate-100 text-slate-600'}`}>{x.n}</span>}</button>;})}</nav>
+   </header>
+   <div className='flex-1 overflow-y-auto p-4 md:p-6'>
+    {err?<p role='alert' className='rounded-lg bg-red-50 p-3 text-sm text-red-700'>{err}</p>:!d?<div className='h-40 animate-pulse rounded-2xl bg-white'/>
+    :tab==='consentforms'?(canForms&&p.id?<ConsentFormsPanel patientId={String(p.id)} openId={formId}/>:<Empty text='Your role cannot see consent forms.'/>)
+    :tab==='images'?(canImages?<ClientImages patientId={String(p.id)} name={nm} data={imgs.data} error={imgs.error} reload={imgs.reload} todayService='' onChanged={()=>{}}/>:<Empty text='Your role cannot see client images.'/>)
+    :<PackagesPanel packages={d.customerpackages} ledger={d.packageledger} invoices={d.invoices} onChanged={load}/>}
+   </div>
+  </div>
  </div>;
 }

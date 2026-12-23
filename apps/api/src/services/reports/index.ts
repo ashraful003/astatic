@@ -1,5 +1,5 @@
 import {Actor} from '../store';
-import {can} from '../permissions';
+import {can,folderOnly} from '../permissions';
 import {pool} from '../../db/pool';
 import {loadAll} from '../store';
 import './cat-a';import './cat-b';import './cat-c';import './cat-d';
@@ -13,7 +13,9 @@ CATS.length=0;PLAN.forEach(([k,l])=>CATS.push([k,l]));
 
 export {REPORTS,CATS};
 const MANAGEMENT=new Set(["cc-agent-distribution","cc-agent-performance","cc-agent-conversion","sales-salesperson","lead-to-payment","rec-performance","lead-employee"]);
-const allowed=async(role:string,r:{key:string;perm:string})=>!(MANAGEMENT.has(r.key)&&["call_center_agent","doctor"].includes(role))&&await can(role,r.perm,"view");
+// a nurse (calendar, and a client's consent forms, images and packages) gets the appointment and package reports, none with money
+const FOLDER_REPORTS=new Set(["apt-daily","apt-monthly","apt-doctor","apt-service","apt-cancelled","apt-noshow","apt-completed","apt-utilization","apt-source","doc-appointments","pkg-active","pkg-expired","pkg-session-usage","pkg-remaining","pkg-expiry-upcoming"]);
+const allowed=async(role:string,r:{key:string;perm:string})=>!(MANAGEMENT.has(r.key)&&["call_center_agent","doctor"].includes(role))&&(FOLDER_REPORTS.has(r.key)||!(await folderOnly(role)))&&await can(role,r.perm,"view");
 export async function catalog(role:string){
  const out=[];
  for(const [key,label] of CATS){

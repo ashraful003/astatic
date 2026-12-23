@@ -7,13 +7,14 @@ import {useRouter,useSearchParams} from 'next/navigation';
 import {ChevronLeft,Printer} from 'lucide-react';
 import Shell from '@/components/Shell';
 import {api} from '@/lib/api';
+import {useMeta} from '@/lib/meta';
 import {useToast} from '@/components/ui';
 import ConsentFormSheet,{BLANK_CONSENT} from '@/components/resource/ConsentFormSheet';
 
 type Any=Record<string,any>;
 const nowLocal=()=>{const d=new Date();const p=(n:number)=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;};
 function ConsentPage(){
- const id=useSearchParams().get('appointment')||'';const toast=useToast();const router=useRouter();
+ const id=useSearchParams().get('appointment')||'';const toast=useToast();const router=useRouter();const perms=useMeta();
  const [meta,setMeta]=useState<Any|null>(null);const [v,setV]=useState<Any>({...BLANK_CONSENT});const [busy,setBusy]=useState(false);const [err,setErr]=useState('');const [done,setDone]=useState('');
  // the client this form is for (from the appointment's profile) and the current date & time; every field stays editable
  const fill=(m:Any|null)=>{const p=m?.patient;const a=m?.appointment;const now=nowLocal();const doc=a&&(m?.doctors||[]).includes(a.doctor)?a.doctor:'';
@@ -22,7 +23,8 @@ function ConsentPage(){
  useEffect(()=>{api<Any>(`/modules/consent-forms/meta?appointment=${encodeURIComponent(id)}`).then(m=>{setMeta(m);setV(fill(m));}).catch(e=>{setErr(e.message);setV(fill(null));});},[id]);// eslint-disable-line react-hooks/exhaustive-deps
  const submit=async()=>{setBusy(true);setErr('');try{const r=await api<Any>('/modules/consent-forms',{method:'POST',body:JSON.stringify({appointmentId:id,data:v})});toast.push('ok',r.message);setDone(r.message);
   // saved on the server: open the client's profile on this form, shown as it was filled in
-  router.push(`/module/patients/patient-list?client=${encodeURIComponent(meta?.patient?.id||'')}&card=consentforms&form=${encodeURIComponent(r.id)}`);}catch(e:any){setErr(e.message);setBusy(false);}};
+  // (a nurse cannot open the client list, so they go back to the calendar with the client's consent forms open)
+  router.push(`${perms.can('patients','view')?'/module/patients/patient-list':'/module/appointments/calendar'}?client=${encodeURIComponent(meta?.patient?.id||'')}&card=consentforms&form=${encodeURIComponent(r.id)}`);}catch(e:any){setErr(e.message);setBusy(false);}};
  const a=meta?.appointment;
  return <div className='mx-auto max-w-[900px] pb-10'>
   <div className='mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden'>

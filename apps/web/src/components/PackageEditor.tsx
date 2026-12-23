@@ -97,7 +97,7 @@ export default function PackageEditor(){
      <span className='text-[14px] tabular-nums text-slate-700'>{money(s.price)}</span>{f.services[slot]===s.name&&<Check size={15} className='text-[#1976D2]'/>}</button></li>;})}
      {!filtered.length&&<li className='px-4 py-6 text-center text-[14px] text-slate-500'>No service matches “{pq}”.</li>}</ul></div>}</div>;};
 
- return <div className='-m-4 flex min-h-[calc(100vh/var(--z)-82px)] flex-col bg-[#F4F7FA] md:-m-9'>
+ return <div className='-m-4 flex min-h-[calc(100vh/var(--z)-82px)] flex-col bg-[#F4F7FA] md:-m-7'>
   <div className='sticky top-[var(--shell-top,64px)] z-10 border-b border-slate-200 bg-white'>
    <div className='flex flex-wrap items-center gap-3 px-5 pt-4 sm:px-8'>
     <button type='button' aria-label='Back to packages' onClick={leave} className='grid h-9 w-9 place-items-center rounded-full text-slate-600 hover:bg-slate-100'><ArrowLeft size={19}/></button>

@@ -37,7 +37,7 @@ export default function ClaimDetail(){
  const stepLabel=(a:any)=>{const t=String(a.action);return /remittance|paid/i.test(t)?['Received by insurer','Remittance']:/approv/i.test(t)?['Approved by insurer','Acknowledgement']:/reject/i.test(t)?['Rejected by insurer','Acknowledgement']:/submit/i.test(t)?['Claim submitted','Submission']:['Claim created','Draft'];};
  const billed=n(p.claimAmount),paid=n(p.paidAmount);const since=steps[0]?.at||c.created_at;
  const acts=(ACTS[c.status]||[]).filter(()=>meta.can('claims','edit'));
- return <div className='-m-4 min-h-screen bg-[#F6F8FB] md:-m-8'>
+ return <div className='-m-4 min-h-screen bg-[#F6F8FB] md:-m-7'>
   <div className='flex items-center gap-4 bg-[#0F1B2D] px-6 py-4 text-white'><button type='button' aria-label='Back' onClick={()=>router.back()} className='grid h-11 w-11 place-items-center rounded-lg bg-white/10 hover:bg-white/20'><ArrowLeft size={19}/></button><p className='text-[18px] font-semibold'>Claim <span className='ml-1 text-[14px] font-normal text-white/60'>· {p.patient}</span></p></div>
   <div className='mx-auto max-w-[1420px] px-4 py-6 md:px-8'>
    <div className='flex flex-wrap items-center gap-3'>

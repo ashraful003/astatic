@@ -63,6 +63,19 @@ select:not([multiple]):not([size]):not([data-native]){
 
 main article,main .grid>*{min-width:0}
 
+/* Rounded button groups (All time · Today · Tomorrow …, Morning · Afternoon …) never run past the screen: on a narrow
+   phone the group scrolls sideways instead of widening the page */
+main .inline-flex.rounded-full.bg-slate-50.border.p-1{max-width:100%;overflow-x:auto;scrollbar-width:none}
+main .inline-flex.rounded-full.bg-slate-50.border.p-1::-webkit-scrollbar{display:none}
+main .inline-flex.rounded-full.bg-slate-50.border.p-1>*{flex-shrink:0;white-space:nowrap}
+
+/* Touch screens (phones and tablets). Form fields use 16px text: iPhone and iPad Safari zoom the whole page in when a
+   field with smaller text is tapped, and it stays zoomed. Check boxes and radio buttons are at least 20px, for a finger. */
+@media (pointer:coarse){
+ input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]),select,textarea{font-size:16px!important}
+ input[type=checkbox],input[type=radio]{min-width:20px;min-height:20px}
+}
+
 /* Table titles stay on top while the rows scroll. A long table scrolls inside its own box,
    short enough to leave room for the top bar and the paging row. Not applied to print. */
 @media screen{

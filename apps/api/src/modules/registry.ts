@@ -30,7 +30,11 @@ function def(key:string,label:string,singular:string,fields:string[],statuses:st
 }
 const archive=row('archive','Archive',{confirm:'Archive this record? History is retained.',to:'archived',tone:'danger',note:'Archived'});
 const del=row('archive','Delete',{confirm:'Delete this record? It is archived (hidden) and its history is kept.',to:'archived',tone:'danger',note:'Deleted (archived)'});
-const SESSION_ROLES=['doctor','nurse','therapist','clinic_admin','branch_manager'];
+// a package session is completed or undone by a doctor or an admin only (super_admin always may); a nurse and the rest only look
+const SESSION_ROLES=['doctor','clinic_admin'];
+// who moves a booking along on the day (Waiting, Arrived, In Theatre, Complete, No Show, Running Late), back as well as
+// forward: doctors, admins and the clinic's staff (super_admin always may)
+const STATUS_ROLES=['doctor','clinic_admin','branch_manager','receptionist','nurse','therapist','call_center_agent'];
 const dup=row('duplicate','Duplicate',{});
 const note=row('add_note','Add Note',{in:['note*:x']});
 
@@ -125,7 +129,7 @@ def('appointments','Appointments','Appointment',['customer*','patientId','age*:n
  row('cancel','Cancel',{from:['pending','confirmed','rescheduled','checked_in'],in:['reason*'],tone:'danger'}),row('check_in','Check-in',{from:['pending','confirmed','rescheduled'],to:'checked_in'}),
  row('start_consultation','Start Consultation',{from:['checked_in'],to:'in_progress',roles:[...CLIN,'nurse','therapist','receptionist','branch_manager']}),
  row('complete','Complete',{from:['in_progress'],to:'completed',tone:'good'}),
- row('redeem_package','Complete Session (Package)',{from:['in_progress','completed'],roles:SESSION_ROLES,confirm:'Deduct 1 session from the customer\'s active package for this treatment?'}),row('no_show','No-show',{from:['pending','confirmed','rescheduled'],to:'no_show'}),row('reinstate','Reinstate',{from:['cancelled','no_show'],tone:'primary'}),row('add_note','Add Note',{in:['note*:x']}),row('send_sms','Send SMS',{from:['pending','confirmed','rescheduled','checked_in']}),row('send_reminder','Send Reminder SMS',{from:['pending','confirmed','rescheduled','checked_in']}),row('checkout','Checkout',{from:['pending','confirmed','rescheduled','checked_in','in_progress','completed','follow_up'],roles:['receptionist',...ADMIN,...FIN],tone:'primary'}),row('print','Print Slip',{client:'print'})],{dateField:'dateTime'});
+ row('redeem_package','Complete Session (Package)',{from:['in_progress','completed'],roles:SESSION_ROLES,confirm:'Deduct 1 session from the customer\'s active package for this treatment?'}),row('no_show','No-show',{from:['pending','confirmed','rescheduled'],to:'no_show'}),row('set_status','Set Status',{in:['status*:s(confirmed|checked_in|in_progress|completed|no_show)'],roles:STATUS_ROLES}),row('running_late','Running Late',{in:['late:b'],roles:STATUS_ROLES}),row('reinstate','Reinstate',{from:['cancelled','no_show'],tone:'primary'}),row('add_note','Add Note',{in:['note*:x']}),row('send_sms','Send SMS',{from:['pending','confirmed','rescheduled','checked_in']}),row('send_reminder','Send Reminder SMS',{from:['pending','confirmed','rescheduled','checked_in']}),row('checkout','Checkout',{from:['pending','confirmed','rescheduled','checked_in','in_progress','completed','follow_up'],roles:['receptionist',...ADMIN,...FIN],tone:'primary'}),row('print','Print Slip',{client:'print'})],{dateField:'dateTime'});
 def('schedules','Doctor Schedules','Schedule',['doctor*','type:s(available|blocked|leave|holiday)','day:s(Mon|Tue|Wed|Thu|Fri|Sat|Sun)','startTime:tm','endTime:tm','slotMinutes:n','branch','dateFrom:d','dateTo:d','reason'],['active','archived'],['doctor','type','day','startTime','endTime','dateFrom','dateTo','status'],[
  page('add_availability','Add Availability',{client:'create',preset:{type:'available'}}),page('block','Block Time',{client:'create',preset:{type:'blocked'}}),exportPage,
  row('copy','Copy Schedule',{in:['toDoctor*']}),row('view_appointments','View Appointments',{client:'link',link:'@appointments:appointment-list'}),archive]);
@@ -238,7 +242,7 @@ def('reconciliations','Reconciliation','Reconciliation',['method*:s(cash|bank_tr
  page('reconcile','Reconcile',{in:['method*:s(cash|bank_transfer|bkash|nagad|card|online_gateway)','statementDate*:d','statementAmount*:c'],tone:'primary'}),exportPage],{noCreate:true,immutable:true});
 
 def('branches','Branches','Branch',['name*','code*','phone:p','email:e','address','manager','timezone','openingHours','holidays','services:l','invoicePrefix'],['active','inactive'],['name','code','phone','manager','timezone','status'],[
- page('create','Add Branch',{client:'create',roles:['super_admin']}),exportPage,row('assign_manager','Assign Manager',{in:['manager*']}),row('configure_hours','Configure Hours',{in:['openingHours*','holidays']}),row('configure_services','Configure Services',{in:['services*']}),
+ page('create','Add Location',{client:'create',roles:['clinic_admin']}),exportPage,row('assign_manager','Assign Manager',{in:['manager*']}),row('configure_hours','Configure Hours',{in:['openingHours*','holidays']}),row('configure_services','Configure Services',{in:['services*']}),
  row('activate','Activate',{from:['inactive'],to:'active',tone:'good'}),row('deactivate','Deactivate',{from:['active'],to:'inactive',confirm:'Deactivate branch? New operations are blocked but history is preserved.',tone:'danger'})],{archiveOnly:true});
 def('users','Users','User',['name*','email*:e','role*:s('+ROLES.join('|')+')','branch','phone:p','mfaEnabled:b','lastLogin:dt!'],['invited','active','disabled'],['name','email','role','branch','mfaEnabled','lastLogin','status'],[
  page('invite','Create Login',{in:['name*','email*:e','password','role*:s('+ROLES.join('|')+')'],tone:'primary',roles:ADMIN}),exportPage,
@@ -364,5 +368,5 @@ export const MODULES:ModuleDef[]=[
  {key:'integrations',label:'Settings',group:'Administration',icon:'Settings',submodules:[
   S('integration-hub','Integration Hub','integrations',{view:'hub',help:'The outside services your clinic connects to.'}),
   S('social-channels','Social Channels','socialaccounts',{view:'platforms',help:'Connect Facebook, Instagram and WhatsApp once. Leads and messages then flow into the CRM automatically.'}),
-  S('general-settings','Organization Setup','settings',{view:'orgsetup',help:'Your clinic name, logo, colours, contact details and billing basics.'})]}
+  S('general-settings','Organization Setup','settings',{view:'orgsetup',help:'Your hospital’s name, logo, colours, contact details, locations and billing basics. Only an admin can add or change them.'})]}
 ];

@@ -14,10 +14,11 @@ import {Hero} from './ClientExtras';
 type Any=Record<string,any>;
 const n=(v:any)=>Number(v||0);
 const Empty=({text}:{text:string})=><p className='rounded-2xl border border-dashed border-slate-200 py-10 text-center text-sm text-muted'>{text}</p>;
-const done=(c:Any)=>['expired','completed','cancelled','refunded'].includes(c.status);
+export const done=(c:Any)=>['expired','completed','cancelled','refunded'].includes(c.status);
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const ADMINS=['super_admin','clinic_admin','branch_manager'];
-const count=(c:Any)=>{const tot=n(c.purchased)+n(c.adjustments),used=n(c.redeemed);return {tot,used,left:Math.max(0,tot-used-n(c.expired)-n(c.refunded)),late:c.status==='expired'||(!!c.expiryDate&&String(c.expiryDate).slice(0,10)<today())};};
+/** sessions bought, used and left on a client's package, and whether it is past its expiry date */
+export const count=(c:Any)=>{const tot=n(c.purchased)+n(c.adjustments),used=n(c.redeemed);return {tot,used,left:Math.max(0,tot-used-n(c.expired)-n(c.refunded)),late:c.status==='expired'||(!!c.expiryDate&&String(c.expiryDate).slice(0,10)<today())};};
 
 export default function PackagesPanel({packages,ledger,invoices,onChanged,onCreate}:{packages:Any[]|null;ledger?:Any[]|null;invoices:Any[]|null;onChanged:()=>Promise<any>|void;onCreate?:()=>void}){
  const meta=useMeta2();const {user}=useAuth();const toast=useToast();
@@ -30,7 +31,7 @@ export default function PackagesPanel({packages,ledger,invoices,onChanged,onCrea
  const whyNot=(c:Any)=>{const {left,late}=count(c);
   if(c.awaitingPayment)return 'Sessions unlock when the invoice is paid.';if(['suspended','cancelled','refunded'].includes(c.status))return `This package is ${pretty(c.status).toLowerCase()}.`;
   if(left<=0)return 'All sessions are used.';if(late&&!isAdmin)return 'Expired. An admin can extend it or allow one more session.';
-  return canComplete?'':'Only doctors and authorised staff can complete a session.';};
+  return canComplete?'':'Only a doctor or an admin can complete a session.';};
  const list=packages.filter(x=>tab==='active'?!done(x):done(x));const usage=packages.find(x=>x.id===usageId),asked=packages.find(x=>x.id===ask?.id);
  const run=async(c:Any,kind:'complete'|'undo',text:string)=>{const {late}=count(c);
   const x:any=await api(`/modules/customerpackages/${c.id}/actions/${kind==='undo'?'undo_session':'redeem'}`,{method:'POST',body:JSON.stringify(kind==='undo'?{reason:text}:{...(text?{note:text}:{}),...(late?{adminOverride:true}:{})})});
