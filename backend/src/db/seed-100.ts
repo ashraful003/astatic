@@ -1,5 +1,5 @@
 // Tops every screen up to at least 100 records in MySQL (resource_records).
-// Safe to run again: it only adds what is missing. Run: npm run db:seed:100 -w apps/api
+// Safe to run again: it only adds what is missing. Run: npm run db:seed:100 -w backend
 import dotenv from 'dotenv'; dotenv.config();
 import { randomUUID } from 'crypto';
 import { pool } from './pool';

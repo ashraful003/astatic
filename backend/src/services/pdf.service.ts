@@ -25,7 +25,7 @@ export function pdfBrowser():string{
 
 export async function htmlToPdf(html:string):Promise<Buffer>{
  const bin=pdfBrowser();
- if(!bin)throw new HttpError(503,'Cannot make the PDF: Google Chrome or Microsoft Edge was not found on the server. Install one, or set PDF_BROWSER in apps/api/.env to its path.');
+ if(!bin)throw new HttpError(503,'Cannot make the PDF: Google Chrome or Microsoft Edge was not found on the server. Install one, or set PDF_BROWSER in backend/.env to its path.');
  const dir=await fs.mkdtemp(join(tmpdir(),'revere-pdf-'));
  const src=join(dir,'doc.html'),out=join(dir,'doc.pdf');
  try{

@@ -1,5 +1,5 @@
-// npm run db:backup -w apps/api            make a backup now
-// npm run db:backup -w apps/api -- --list  show the backups there are
+// npm run db:backup -w backend            make a backup now
+// npm run db:backup -w backend -- --list  show the backups there are
 import dotenv from 'dotenv';dotenv.config();
 import {rawPool} from './pool';
 import {ensureSyncTables,loadState} from '../sync/state';

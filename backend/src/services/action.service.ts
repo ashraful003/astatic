@@ -983,7 +983,7 @@ H['jobs.resolve']=async({input})=>({activity:['Resolved',input.note||'']});
 const apiBase=()=>process.env.PUBLIC_API_URL||`http://localhost:${process.env.PORT||4000}`;
 H['socialaccounts.oauth']=async({actor})=>{
  const {META_APP_ID:id,META_APP_SECRET:s,META_REDIRECT_URI:redirect}=process.env;
- if(!id||!s||!redirect)throw new HttpError(409,'Meta app is not configured. Set META_APP_ID, META_APP_SECRET and META_REDIRECT_URI in apps/api/.env (see README → Social Media Integration). Alternatively use “Connect Account” on an account with a System User access token, or demo mode.');
+ if(!id||!s||!redirect)throw new HttpError(409,'Meta app is not configured. Set META_APP_ID, META_APP_SECRET and META_REDIRECT_URI in backend/.env (see README → Social Media Integration). Alternatively use “Connect Account” on an account with a System User access token, or demo mode.');
  const state=jwt.sign({uid:actor.id},process.env.JWT_SECRET||'dev-only-secret',{expiresIn:'10m'});
  const u=new URL('https://www.facebook.com/v21.0/dialog/oauth');u.searchParams.set('client_id',id);u.searchParams.set('redirect_uri',redirect);u.searchParams.set('state',state);u.searchParams.set('response_type','code');
  u.searchParams.set('scope','pages_show_list,pages_read_engagement,pages_manage_metadata,pages_messaging,leads_retrieval,instagram_basic,instagram_manage_messages,whatsapp_business_management,whatsapp_business_messaging,business_management');

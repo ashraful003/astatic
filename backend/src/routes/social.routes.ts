@@ -77,7 +77,7 @@ export const socialRouter=Router();socialRouter.use(auth);
 socialRouter.get('/meta/connect',wrap(async(req,res)=>{
  if(!(await can(req.user!.role,'socialaccounts','manage')))throw new HttpError(403,'Only admins can connect a Meta account');
  const {META_APP_ID:id,META_APP_SECRET:s,META_REDIRECT_URI:redirect}=process.env;
- if(!id||!s||!redirect)throw new HttpError(409,'Meta app is not configured. Set META_APP_ID, META_APP_SECRET and META_REDIRECT_URI in apps/api/.env (see README → Social Media Integration), or use “Connect Account” with a System User access token.');
+ if(!id||!s||!redirect)throw new HttpError(409,'Meta app is not configured. Set META_APP_ID, META_APP_SECRET and META_REDIRECT_URI in backend/.env (see README → Social Media Integration), or use “Connect Account” with a System User access token.');
  const state=jwt.sign({uid:req.user!.id},process.env.JWT_SECRET||'dev-only-secret',{expiresIn:'10m'});
  const u=new URL('https://www.facebook.com/v21.0/dialog/oauth');u.searchParams.set('client_id',id);u.searchParams.set('redirect_uri',redirect);u.searchParams.set('state',state);u.searchParams.set('scope',SCOPES);u.searchParams.set('response_type','code');
  res.json({url:u.toString()});

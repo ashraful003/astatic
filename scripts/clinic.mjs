@@ -8,7 +8,7 @@ import net from 'node:net';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');const api=path.join(root,'apps','api'),web=path.join(root,'apps','web');
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');const api=path.join(root,'backend'),web=path.join(root,'apps','web');
 const env=(()=>{const out={};try{for(const l of fs.readFileSync(path.join(api,'.env'),'utf8').replace(/^\uFEFF/,'').split(/\r?\n/)){const m=/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(l);if(m)out[m[1]]=m[2].replace(/^(["'])(.*)\1$/,'$2');}}catch{}return {...out,...process.env};})();
 const API=Number(env.API_PORT||4000),WEB=Number(env.WEB_PORT||3000),DB={host:env.DB_HOST||'127.0.0.1',port:Number(env.DB_PORT||3306)};
 const local=['localhost','127.0.0.1','::1'].includes(DB.host);
@@ -21,7 +21,7 @@ const mysqld=[env.MYSQLD,'C:/xampp/mysql/bin/mysqld.exe','C:/laragon/bin/mysql/c
 let asked=0;
 async function database(){
  if(await open(DB.port,local?'127.0.0.1':DB.host))return true;
- if(!local||!mysqld){if(Date.now()-asked>60_000){asked=Date.now();say('MySQL',local?'is not running, and mysqld.exe was not found. Start MySQL yourself, or set MYSQLD in apps/api/.env.':`at ${DB.host} cannot be reached.`);}return false;}
+ if(!local||!mysqld){if(Date.now()-asked>60_000){asked=Date.now();say('MySQL',local?'is not running, and mysqld.exe was not found. Start MySQL yourself, or set MYSQLD in backend/.env.':`at ${DB.host} cannot be reached.`);}return false;}
  if(Date.now()-asked<30_000)return false;asked=Date.now();say('MySQL','is not running: starting it');
  const ini=path.join(path.dirname(mysqld),'my.ini');
  // on its own, not as a child: it goes on when this window is closed

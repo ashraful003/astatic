@@ -13,7 +13,7 @@ const WORDS=['Amber','Cedar','Coral','Delta','Ember','Falcon','Harbor','Indigo',
 const newPassword=()=>`${WORDS[randomInt(WORDS.length)]}-${WORDS[randomInt(WORDS.length)]}-${randomInt(1000,9999)}`;
 
 // optional: --only <email or role>[,...] makes logins for just those people, e.g.
-// npm run db:staff-logins -w apps/api -- --only dr.tareq.hasan@revere.local,call_center_agent
+// npm run db:staff-logins -w backend -- --only dr.tareq.hasan@revere.local,call_center_agent
 const onlyArg=(()=>{const i=process.argv.indexOf('--only');const v=i>=0?process.argv[i+1]:process.argv.find(a=>a.startsWith('--only='))?.slice(7);return new Set(String(v||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean));})();
 
 async function main(){
@@ -38,8 +38,8 @@ async function main(){
   have.add(email);created.push({name,email,role,password});
  }
  if(created.length){
-  const file=path.resolve(__dirname,'../../../../STAFF-LOGINS.local.md');
-  const head=fs.existsSync(file)?'':'# Staff logins (local only, git-ignored)\n\nCreated by `npm run db:staff-logins -w apps/api`. Change these passwords before going live.\n';
+  const file=path.resolve(__dirname,'../../../STAFF-LOGINS.local.md');
+  const head=fs.existsSync(file)?'':'# Staff logins (local only, git-ignored)\n\nCreated by `npm run db:staff-logins -w backend`. Change these passwords before going live.\n';
   const rows=created.map(c=>`| ${c.name} | ${c.role} | ${c.email} | ${c.password} |`).join('\n');
   fs.appendFileSync(file,`${head}\n## ${new Date().toISOString().slice(0,16).replace('T',' ')}\n\n| Name | Role | Email | Password |\n|---|---|---|---|\n${rows}\n`);
   console.log(`Created ${created.length} login(s); passwords saved to ${file}`);

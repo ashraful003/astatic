@@ -14,5 +14,5 @@ dotenv.config();
  const envFile=path.resolve(__dirname,'../../.env');let env=fs.existsSync(envFile)?fs.readFileSync(envFile,'utf8'):'';
  const set=(k:string,v:string)=>{env=new RegExp(`^${k}=.*$`,'m').test(env)?env.replace(new RegExp(`^${k}=.*$`,'m'),`${k}=${v}`):env+`${env.endsWith('\n')||!env?'':'\n'}${k}=${v}\n`;};
  set('DB_USER',user);set('DB_PASSWORD',pw);fs.writeFileSync(envFile,env);
- console.log(`MySQL user "${user}" can now use only the "${db}" database. DB_USER and DB_PASSWORD were saved in apps/api/.env. Restart the API.`);
+ console.log(`MySQL user "${user}" can now use only the "${db}" database. DB_USER and DB_PASSWORD were saved in backend/.env. Restart the API.`);
 })().catch(e=>{console.error('Could not create the database user:',e.message);process.exit(1);});

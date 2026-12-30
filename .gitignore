@@ -10,4 +10,4 @@ coverage
 *.tsbuildinfo
 *.local.md
 # client photos (client card → Images) stay on the server, never in git
-apps/api/storage/
+backend/storage/

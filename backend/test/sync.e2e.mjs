@@ -1,4 +1,4 @@
-// npm run test:sync -w apps/api
+// npm run test:sync -w backend
 // The whole sync, for real: its own MariaDB (never the clinic's), a host server and two clinic computers, with a line
 // between them that this test cuts, slows and breaks. It checks what must hold afterwards: every copy the same, stock
 // equal to its movements, invoices equal to their payments, and nothing lost or counted twice.
@@ -125,7 +125,7 @@ let shop={};
 
 step('set up: the clinic’s computer has data, the host is empty',async()=>{
  execFileSync(exe('mariadb-install-db'),[`--datadir=${path.join(DIR,'data')}`],{stdio:'ignore',windowsHide:true});await startDb();
- if(!process.env.DIST)execFileSync(process.execPath,[path.join(API,'..','..','node_modules','typescript','bin','tsc'),'-p',path.join(API,'tsconfig.json'),'--outDir',DIST],{stdio:'inherit'});
+ if(!process.env.DIST)execFileSync(process.execPath,[path.join(API,'..','node_modules','typescript','bin','tsc'),'-p',path.join(API,'tsconfig.json'),'--outDir',DIST],{stdio:'inherit'});
  vault=await import(`file://${path.join(DIST,'sync','vault.js').replace(/\\/g,'/')}`);vault=vault.default||vault;
  for(const n of ['host','a','b'])run(n,'db/setup');run('a','db/seed');
  shop.code=/code: (\S+)/.exec(run('host','db/host-init'))[1];

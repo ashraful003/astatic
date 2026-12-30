@@ -53,7 +53,7 @@ export async function logoSrc(src:string):Promise<string>{
  try{
   if(src.startsWith('/')){
    // the default logo is a file of the web app (apps/web/public/brand/…)
-   const pub=resolve(__dirname,'..','..','..','web','public');const file=resolve(pub,'.'+src);const ext=(file.split('.').pop()||'').toLowerCase();
+   const pub=resolve(__dirname,'..','..','..','apps','web','public');const file=resolve(pub,'.'+src);const ext=(file.split('.').pop()||'').toLowerCase();
    if(file.startsWith(pub+sep)&&MIME[ext]){const buf=await fs.readFile(file).catch(()=>null);if(buf)return `data:${MIME[ext]};base64,${buf.toString('base64')}`;}
    const web=String(process.env.WEB_ORIGIN||'').split(',')[0].trim().replace(/\/$/,'');if(!web)return '';
    src=web+src;

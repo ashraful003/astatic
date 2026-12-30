@@ -1,7 +1,7 @@
 import dotenv from 'dotenv';dotenv.config();import {app} from './app';
 process.on('unhandledRejection',(e:any)=>{console.error('[unhandled]',e?.code||e?.message||e);});
 const port=Number(process.env.API_PORT||4000);
-if(process.env.NODE_ENV==='production'){if(!process.env.DB_USER||process.env.DB_USER==='root'||!process.env.DB_PASSWORD){console.error('FATAL: do not run the API as the MySQL "root" user or with an empty password. Run `npm run db:app-user -w apps/api` to create a limited database login.');process.exit(1);}
+if(process.env.NODE_ENV==='production'){if(!process.env.DB_USER||process.env.DB_USER==='root'||!process.env.DB_PASSWORD){console.error('FATAL: do not run the API as the MySQL "root" user or with an empty password. Run `npm run db:app-user -w backend` to create a limited database login.');process.exit(1);}
  const k=String(process.env.JWT_SECRET||'');if(k.length<32||/replace-this|dev-only|secret$/i.test(k)){console.error('FATAL: set JWT_SECRET to a long random value (32+ characters) before running in production.');process.exit(1);}}
 // MySQL may start after this program (both start with the computer): try again until it is there
 const prepare=async()=>{const s=await import('./sync/start');await s.prepareSync();{const m=await import('./db/migrate');await m.ensureAuthColumns();await m.ensureIndexes();

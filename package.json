@@ -3,17 +3,17 @@
   "private": true,
   "version": "1.0.0",
   "workspaces": [
-    "apps/api",
+    "backend",
     "apps/web"
   ],
   "scripts": {
-    "dev": "concurrently \"npm run dev -w apps/api\" \"npm run dev -w apps/web\"",
-    "build": "npm run build -w apps/api && npm run build -w apps/web",
-    "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/web",
-    "test": "npm run test -w apps/api",
+    "dev": "concurrently \"npm run dev -w backend\" \"npm run dev -w apps/web\"",
+    "build": "npm run build -w backend && npm run build -w apps/web",
+    "typecheck": "npm run typecheck -w backend && npm run typecheck -w apps/web",
+    "test": "npm run test -w backend",
     "clinic": "node scripts/clinic.mjs",
-    "db:setup": "npm run db:setup -w apps/api",
-    "db:seed": "npm run db:seed -w apps/api"
+    "db:setup": "npm run db:setup -w backend",
+    "db:seed": "npm run db:seed -w backend"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

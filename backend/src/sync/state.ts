@@ -53,8 +53,8 @@ export async function loadState(){
   phase:hostRole?'':(m.get('phase')||''),hostId:m.get('host_id')||'',epoch:m.get('host_epoch')||''});
  const lock=state.role==='device'||m.get('encrypt')==='on';
  // never make a new key when the database was locked with one that is gone: nothing would open, and it would look like lost data
- if(m.get('key_print')&&!keyExists())throw Object.assign(new Error('The data key of this computer (storage/keys/data.key) is missing, so its data cannot be opened. Put it back with the recovery key: npm run db:key -w apps/api'),{code:'NO_KEY'});
- if(lock&&m.get('key_print')&&m.get('key_print')!==keyPrint())throw Object.assign(new Error('The data key of this computer does not belong to its database. Put the right one back with the recovery key: npm run db:key -w apps/api'),{code:'WRONG_KEY'});
+ if(m.get('key_print')&&!keyExists())throw Object.assign(new Error('The data key of this computer (storage/keys/data.key) is missing, so its data cannot be opened. Put it back with the recovery key: npm run db:key -w backend'),{code:'NO_KEY'});
+ if(lock&&m.get('key_print')&&m.get('key_print')!==keyPrint())throw Object.assign(new Error('The data key of this computer does not belong to its database. Put the right one back with the recovery key: npm run db:key -w backend'),{code:'WRONG_KEY'});
  setLocking(lock);
 }
 /** scripts (seeds, one-off jobs) use the same save functions without starting the server: work out the role once */

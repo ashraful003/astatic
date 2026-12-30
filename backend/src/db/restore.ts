@@ -1,4 +1,4 @@
-// npm run db:restore -w apps/api -- <backup file> [--recovery]
+// npm run db:restore -w backend -- <backup file> [--recovery]
 // Puts a backup back. Stop the software first. The present data is saved to its own backup before anything is changed.
 // --recovery: the backup comes from another computer; asks for the recovery key (or reads it from RECOVERY_KEY).
 import dotenv from 'dotenv';dotenv.config();

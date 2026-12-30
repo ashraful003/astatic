@@ -1,6 +1,6 @@
 // Client card → Images: photos of a client, taken with the camera during a treatment or added from the computer.
 // Each photo is a Patient Files record (kind 'photo'), so EMR → Photos counts it too, but the picture itself is kept on
-// the server's disk (PATIENT_PHOTOS_DIR, by default apps/api/storage/patient-photos, which git leaves out), not in
+// the server's disk (PATIENT_PHOTOS_DIR, by default backend/storage/patient-photos, which git leaves out), not in
 // MySQL: its max_allowed_packet (1 MB on XAMPP) is smaller than a photo. Pictures only go out through the API, to
 // signed-in staff whose role may view Patient Files and who may see that client (routes/patientphotos.routes.ts).
 // A photo can only be added once the client has given photo consent (a granted 'photo' consent that has not expired),

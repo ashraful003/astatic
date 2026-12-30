@@ -10,10 +10,10 @@
 7. **CLINIC_TZ** — keep `Asia/Dhaka` unless the clinic is elsewhere.
 8. **VAT rate** — Settings → Organization Setup → billing basics. Applies to every new invoice.
 9. **Backups** — made by the app every 6 hours, encrypted and checked. Set `BACKUP_DIR` to another disk, write down the recovery key (Setup → Offline & sync → Protection & backups), and test a restore. See `docs/OFFLINE-SYNC.md`.
-10. **Database user** — never run as root: `npm run db:app-user -w apps/api` creates a limited `revere_app` user. In production the API refuses to start as root or with an empty DB password.
+10. **Database user** — never run as root: `npm run db:app-user -w backend` creates a limited `revere_app` user. In production the API refuses to start as root or with an empty DB password.
 11. **Two-step sign-in** — set `REQUIRE_MFA_ROLES=super_admin,clinic_admin`. Those people set up an authenticator app at first sign-in. The Owner can clear a lost device with *Reset Two-Step* on the user.
 12. **SMTP** — fill `SMTP_*` to send supplier reorder emails. WhatsApp/SMS/email to customers is only *queued* until a provider is connected.
-13. **Several computers, or work without internet** — set up a host server and connect each computer: `docs/OFFLINE-SYNC.md`. Before going live run `npm run test:sync -w apps/api`.
+13. **Several computers, or work without internet** — set up a host server and connect each computer: `docs/OFFLINE-SYNC.md`. Before going live run `npm run test:sync -w backend`.
 
 ## Sign-in security (built in)
 - Session is an httpOnly cookie (not readable by scripts), SameSite=Lax, Secure in production; writes also need the `X-Requested-With: revere` header.

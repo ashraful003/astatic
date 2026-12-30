@@ -5,7 +5,7 @@
  * also takes its client's phone, so the calendar card shows the right number. Bookings already linked to a client are left as they are.
  * What changed is written to storage/demo-data/link-booking-clients-<date>.json, so it can be undone.
  *
- * Run from apps/api:  ../../node_modules/.bin/tsx src/db/link-booking-clients.ts [--dry]
+ * Run from backend:  ../node_modules/.bin/tsx src/db/link-booking-clients.ts [--dry]
  */
 import dotenv from 'dotenv'; dotenv.config();
 import fs from 'fs';

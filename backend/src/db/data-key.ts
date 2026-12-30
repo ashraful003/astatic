@@ -1,4 +1,4 @@
-// npm run db:key -w apps/api
+// npm run db:key -w backend
 // Puts this computer's data key back from the recovery key (after Windows was installed again, or on a new computer that
 // takes over the database). It never replaces a key that is there.
 import dotenv from 'dotenv';dotenv.config();

@@ -1,5 +1,5 @@
 // Makes sure every screen has at least 10 demo records. Safe to run again: it only adds what is missing.
-// Run: npm run db:seed:min10 -w apps/api
+// Run: npm run db:seed:min10 -w backend
 import dotenv from 'dotenv'; dotenv.config();
 import { randomUUID } from 'crypto';
 import { pool } from './pool';

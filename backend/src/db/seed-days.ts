@@ -7,7 +7,7 @@
 // Nothing is sent out of the clinic: no e-mail, SMS or WhatsApp; new stock items have no supplier, so no reorder
 // e-mail; no price change is scheduled; no connection is marked connected; new automations are paused.
 // The ids of every record added are written to storage/demo-data/, so the demo data can be taken out again.
-// Run from apps/api:  npx tsx src/db/seed-days.ts [--dry] [--only=section,section] [--force]
+// Run from backend:  npx tsx src/db/seed-days.ts [--dry] [--only=section,section] [--force]
 import dotenv from 'dotenv'; dotenv.config();
 import fs from 'fs';
 import path from 'path';

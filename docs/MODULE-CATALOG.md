@@ -1,6 +1,6 @@
 # Module Catalog
 
-Generated from `apps/api/src/modules/registry.ts` — the menu exactly as the app shows it.
+Generated from `backend/src/modules/registry.ts` — the menu exactly as the app shows it.
 
 ## Leads & Calls
 **Group:** CRM

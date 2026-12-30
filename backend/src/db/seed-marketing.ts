@@ -1,6 +1,6 @@
 // Adds data for the Marketing, Money and Activities screens (gift cards, loyalty, promotions, referrals,
 // activity boards, capture forms, review replies). Safe to run again: it only fills what is empty.
-// Run: npm run db:seed:marketing -w apps/api
+// Run: npm run db:seed:marketing -w backend
 import dotenv from 'dotenv'; dotenv.config();
 import { randomUUID } from 'crypto';
 import { pool } from './pool';

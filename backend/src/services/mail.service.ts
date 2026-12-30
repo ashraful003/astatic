@@ -1,6 +1,6 @@
 // The clinic's own email account. Invoices (with the PDF attached), supplier restock requests and scheduled reports
 // are emailed from it. An admin connects it once in Setup → Organization Setup → Clinic email (for Gmail: the address
-// and an App password), or right from an invoice's Send. The developer can instead put SMTP_* in apps/api/.env, which
+// and an App password), or right from an invoice's Send. The developer can instead put SMTP_* in backend/.env, which
 // is used when nothing is connected in Setup. The password is kept in the integration's secret field and is never sent
 // back to the browser.
 import nodemailer from 'nodemailer';

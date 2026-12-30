@@ -6,9 +6,9 @@ Full-stack starter implementation aligned with `REVERE_Full_SRS_v1.0`:
 - Database: MySQL 8+
 - Authentication: JWT + bcrypt
 - Data model: organization/branch-scoped records, role permissions, audit trail
-- Seed data: ~920 demo records across 55 data sources (`npm run db:seed -w apps/api -- --reset` rebuilds demo data)
-- Modules, sub-modules, page buttons and their behaviour are defined once in `apps/api/src/modules/registry.ts` (from the SRS §6/§7) and
-  executed by `apps/api/src/services/action.service.ts`; the web app loads the same definitions from `GET /api/modules`.
+- Seed data: ~920 demo records across 55 data sources (`npm run db:seed -w backend -- --reset` rebuilds demo data)
+- Modules, sub-modules, page buttons and their behaviour are defined once in `backend/src/modules/registry.ts` (from the SRS §6/§7) and
+  executed by `backend/src/services/action.service.ts`; the web app loads the same definitions from `GET /api/modules`.
 
 ## Important scope note
 This is a runnable, extensible MVP foundation, not a certified production clinical/financial system.
@@ -49,7 +49,7 @@ Create a MySQL database (or let the API create it if your DB user has permission
 ```sql
 CREATE DATABASE revere_clinic CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
-Copy `apps/api/.env.example` to `apps/api/.env` and set DB credentials and JWT secret.
+Copy `backend/.env.example` to `backend/.env` and set DB credentials and JWT secret.
 
 ### 2. Install
 ```bash
@@ -84,7 +84,7 @@ Module **Social Media Integration** + **Communication Center → Unified Inbox**
 - Facebook leads: `leadgen_id` → Graph API → CRM lead (name, phone, email, campaign, ad, form, source). Messages create a lead + Unified Inbox conversation; repeat contacts reuse the existing lead.
 - Replies go back through the Meta APIs and follow the 24-hour messaging window (WhatsApp outside it needs an approved template). Messenger/Instagram usually give no phone number: use **Customer Info** in the inbox.
 - Aliases for the spec: `/api/inbox/conversations`, `/api/inbox/messages`, `/api/inbox/reply`, `/api/crm/leads`, `/api/integrations/meta/connect`, `/api/integrations/meta/callback`.
-- Setup: copy the `META_*` / `PUBLIC_API_URL` variables from `apps/api/.env.example`, expose the API over public HTTPS (e.g. ngrok), paste the callback URL + verify token from *Webhook Status* into the Meta App dashboard, and complete Meta App Review for the permissions.
+- Setup: copy the `META_*` / `PUBLIC_API_URL` variables from `backend/.env.example`, expose the API over public HTTPS (e.g. ngrok), paste the callback URL + verify token from *Webhook Status* into the Meta App dashboard, and complete Meta App Review for the permissions.
 - **Without Meta credentials** use *Connect Account → demo mode* and *Send Test Event*: it runs the same pipeline with realistic Meta payloads (records are tagged `test`, nothing is sent to Meta).
 - Not verified against live Meta here (needs your Meta app, review and accounts). Access tokens are stored in the database and masked in the API; use a secrets manager in production. Voice calls on Messenger/Instagram are not delivered as webhooks: log them as a manual lead / call.
 
@@ -95,7 +95,7 @@ Module **Social Media Integration** + **Communication Center → Unified Inbox**
 - Go-live steps: see `docs/PRODUCTION-CHECKLIST.md`.
 
 ## Reports & Analytics
-79 reports in 9 groups on one Reports page (Business overview, Leads & calls, Customers, Appointments, Patients & treatments, Doctors, Services & packages, Inventory & purchases, Sales & payments). Each report is computed live from the module data (`apps/api/src/services/reports/*`), has its own chart (bar / line / pie), shows definitions/assumptions, and supports date presets, branch / employee / doctor / service / package / keyword filters, summary cards, sortable tables, PDF (print), Excel (.xls) and CSV export. The dashboard reads the same reports, so the numbers always match. An expense counts once it is approved or paid.
+79 reports in 9 groups on one Reports page (Business overview, Leads & calls, Customers, Appointments, Patients & treatments, Doctors, Services & packages, Inventory & purchases, Sales & payments). Each report is computed live from the module data (`backend/src/services/reports/*`), has its own chart (bar / line / pie), shows definitions/assumptions, and supports date presets, branch / employee / doctor / service / package / keyword filters, summary cards, sortable tables, PDF (print), Excel (.xls) and CSV export. The dashboard reads the same reports, so the numbers always match. An expense counts once it is approved or paid.
 - API: `GET /api/system/reports/catalog`, `/reports/options`, `/reports/run/:key?from&to&branch&employee&doctor&service&package&q&days` (permission-checked per report).
 - Commission uses the settings `commission_rate_doctor`; VAT uses `vat_rate`. 
 
